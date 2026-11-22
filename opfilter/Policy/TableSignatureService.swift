@@ -82,6 +82,12 @@ struct TableSignatureService: Sendable {
         ratchetStore.setEpoch(epoch, forTable: table)
     }
 
+    /// Used when the keychain items belong to another opfilter build. The
+    /// epochs of that build cannot be read, and an update keeps its ACL.
+    func removeAllEpochs() throws(KeychainItemRemovalFailure) {
+        try ratchetStore.removeAllEpochs()
+    }
+
     /// Used by the signing-key ACL migration, which runs before any table
     /// has an epoch-bound signature.
     func legacySignatureValidity(content: Data, signature: Data) -> SignatureValidity {

@@ -139,23 +139,39 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
     /// caller has already captured everything they want to re-sign under the
     /// new key.
     func rotateKey() {
+        do {
+            try Self.deleteSigningKeyPair()
+            logger.info("PolicySigner: Rotated System Keychain key")
+        } catch {
+            logger.error("PolicySigner: Could not delete the signing key during rotateKey (\(String(describing: error), privacy: .public))")
+        }
+    }
+
+    func removeSigningKey() throws(KeychainItemRemovalFailure) {
+        try Self.deleteSigningKeyPair()
+    }
+
+    func removeAclVersion() throws(KeychainItemRemovalFailure) {
+        var versionQuery: [CFString: Any] = [
+            kSecClass:       kSecClassGenericPassword,
+            kSecAttrService: Self.aclVersionService,
+            kSecAttrAccount: Self.aclVersionAccount,
+        ]
+        if let kc = Self.systemKeychain { versionQuery[kSecMatchSearchList] = [kc] as CFArray }
+        let removedCount = try KeychainItemRemoval.systemKeychain.removeEveryItem(matching: versionQuery)
+        logger.info("PolicySigner: Removed \(removedCount, privacy: .public) ACL migration version item(s)")
+    }
+
+    /// Deletes the private and the public half of the signing key. Earlier
+    /// rotations deleted only the private half and left the public half.
+    private static func deleteSigningKeyPair() throws(KeychainItemRemovalFailure) {
         var query: [CFString: Any] = [
             kSecClass:              kSecClassKey,
-            kSecAttrApplicationTag: Self.keyTag,
-            kSecAttrKeyType:        kSecAttrKeyTypeECSECPrimeRandom,
-            kSecAttrKeyClass:       kSecAttrKeyClassPrivate,
+            kSecAttrApplicationTag: keyTag,
         ]
-        if let kc = Self.systemKeychain { query[kSecUseKeychain] = kc }
-
-        let status = SecItemDelete(query as CFDictionary)
-        switch status {
-        case errSecSuccess:
-            logger.info("PolicySigner: Rotated System Keychain key")
-        case errSecItemNotFound:
-            logger.info("PolicySigner: rotateKey — no existing key")
-        default:
-            logger.error("PolicySigner: SecItemDelete during rotateKey failed (\(status, privacy: .public))")
-        }
+        if let kc = systemKeychain { query[kSecUseKeychain] = kc }
+        let removedCount = try KeychainItemRemoval.systemKeychain.removeEveryItem(matching: query)
+        logger.info("PolicySigner: Removed \(removedCount, privacy: .public) signing key item(s)")
     }
 
     private static func loadKey() throws -> SecKey {
@@ -231,7 +247,7 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
         case .notFound:
             return 0
         case .failed(let failure):
-            throw .unreadable(failure)
+            throw AclVersionReadFailure(lookupFailure: failure)
         case .found:
             break
         }

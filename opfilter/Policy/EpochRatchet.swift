@@ -18,6 +18,7 @@ import Foundation
 protocol EpochRatchetStore: Sendable {
     func epoch(forTable table: String) -> StoredEpoch
     func setEpoch(_ epoch: UInt64, forTable table: String)
+    func removeAllEpochs() throws(KeychainItemRemovalFailure)
 }
 
 enum StoredEpoch: Equatable {
