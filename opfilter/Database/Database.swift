@@ -690,6 +690,9 @@ final class Database {
             if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs {
                 try replaceRows(of: .userDisabledBaselineAllowlist, content: canonicalDisabledBaselineJSON(signingIDs)) { signingIDs.forEach(insertDisabledBaselineSigningID) }
             }
+            if case .replace(let flags) = resolution.featureFlags {
+                try replaceRows(of: .featureFlags, content: canonicalJSON(flags, id: \.id)) { flags.forEach(insertFeatureFlag) }
+            }
         }
     }
 

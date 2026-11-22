@@ -439,7 +439,8 @@ struct DatabaseTests {
             userQuietList: .keep,
             userJailRules: .keep,
             bundleUpdaterSignatures: .keep,
-            userDisabledBaselineSigningIDs: .keep
+            userDisabledBaselineSigningIDs: .keep,
+            featureFlags: .keep
         ))
 
         #expect(loadedRows(database.loadUserRulesResult()) == originalRules)
@@ -464,7 +465,8 @@ struct DatabaseTests {
             userQuietList: .replace([]),
             userJailRules: .replace(jailRules),
             bundleUpdaterSignatures: .replace(updaters),
-            userDisabledBaselineSigningIDs: .replace([])
+            userDisabledBaselineSigningIDs: .replace([]),
+            featureFlags: .keep
         ))
         let reopened = fixture.openDatabase()
 
@@ -476,6 +478,30 @@ struct DatabaseTests {
         #expect(loadedRows(reopened.loadUserDisabledBaselineSigningIDsResult()).isEmpty)
         #expect(isOK(reopened.loadUserAncestorAllowlistResult()))
         #expect(isOK(reopened.loadUserQuietListResult()))
+    }
+
+    @Test("an approved suspect feature flag table loads as verified with its flags after the resolution")
+    func approvedSuspectFeatureFlagsLoadAsVerified() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.execute("UPDATE feature_flags SET enabled = 1")
+        let suspectFlags = loadedRows(database.loadFeatureFlagsResult())
+
+        database.saveSignatureIssueResolution(SignatureIssueResolution(
+            userRules: .keep,
+            userAllowlist: .keep,
+            userAncestorAllowlist: .keep,
+            userQuietList: .keep,
+            userJailRules: .keep,
+            bundleUpdaterSignatures: .keep,
+            userDisabledBaselineSigningIDs: .keep,
+            featureFlags: .replace(suspectFlags)
+        ))
+        let reloaded = fixture.openDatabase().loadFeatureFlagsResult()
+
+        #expect(isOK(reloaded))
+        #expect(loadedRows(reloaded) == suspectFlags)
     }
 
     @Test("an approved table whose signature row was removed loads as verified after the resolution")
@@ -494,7 +520,8 @@ struct DatabaseTests {
             userQuietList: .keep,
             userJailRules: .keep,
             bundleUpdaterSignatures: .keep,
-            userDisabledBaselineSigningIDs: .keep
+            userDisabledBaselineSigningIDs: .keep,
+            featureFlags: .keep
         ))
 
         #expect(isOK(fixture.openDatabase().loadUserRulesResult()))

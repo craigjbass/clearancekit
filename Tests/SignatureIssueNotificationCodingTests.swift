@@ -20,6 +20,8 @@ private func makeJailRule() -> JailRule {
     )
 }
 
+private let advancedModeFlag = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
+
 @Suite("SignatureIssueNotification secure coding")
 struct SignatureIssueNotificationCodingTests {
 
@@ -33,7 +35,8 @@ struct SignatureIssueNotificationCodingTests {
             suspectQuietListData: try json([QuietListEntry]()),
             suspectJailRulesData: try json([jailRule]),
             suspectBundleUpdaterSignaturesData: try json([BundleUpdaterSignature]()),
-            suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"])
+            suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"]),
+            suspectFeatureFlagsData: try json([advancedModeFlag])
         )
 
         let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
@@ -42,6 +45,7 @@ struct SignatureIssueNotificationCodingTests {
         let issue = try PendingSignatureIssue(decoding: decoded)
         #expect(issue.suspectJailRules == [jailRule])
         #expect(issue.suspectDisabledBaselineSigningIDs == ["com.apple.finder"])
+        #expect(issue.suspectFeatureFlags == [advancedModeFlag])
     }
 
     @Test("a notification from an older opfilter decodes with empty new tables")
@@ -61,6 +65,7 @@ struct SignatureIssueNotificationCodingTests {
         #expect(issue.suspectQuietList.isEmpty)
         #expect(issue.suspectBundleUpdaterSignatures.isEmpty)
         #expect(issue.suspectDisabledBaselineSigningIDs.isEmpty)
+        #expect(issue.suspectFeatureFlags.isEmpty)
     }
 
     @Test("an older app decodes a notification from a newer opfilter")
@@ -73,7 +78,8 @@ struct SignatureIssueNotificationCodingTests {
             suspectQuietListData: try json([QuietListEntry]()),
             suspectJailRulesData: try json([makeJailRule()]),
             suspectBundleUpdaterSignaturesData: try json([BundleUpdaterSignature]()),
-            suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"])
+            suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"]),
+            suspectFeatureFlagsData: try json([advancedModeFlag])
         )
         let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
 
@@ -93,10 +99,49 @@ struct SignatureIssueNotificationCodingTests {
             suspectQuietListData: nil,
             suspectJailRulesData: Data("not json".utf8) as NSData,
             suspectBundleUpdaterSignaturesData: nil,
-            suspectDisabledBaselineSigningIDsData: nil
+            suspectDisabledBaselineSigningIDsData: nil,
+            suspectFeatureFlagsData: nil
         )
 
         #expect(throws: DecodingError.self) { try PendingSignatureIssue(decoding: notification) }
+    }
+
+    @Test("suspect feature flags that do not decode throw a decoding error")
+    func malformedSuspectFeatureFlagsThrow() {
+        let notification = SignatureIssueNotification(
+            suspectRulesData: nil,
+            suspectAllowlistData: nil,
+            suspectAncestorAllowlistData: nil,
+            suspectQuietListData: nil,
+            suspectJailRulesData: nil,
+            suspectBundleUpdaterSignaturesData: nil,
+            suspectDisabledBaselineSigningIDsData: nil,
+            suspectFeatureFlagsData: Data("not json".utf8) as NSData
+        )
+
+        #expect(throws: DecodingError.self) { try PendingSignatureIssue(decoding: notification) }
+    }
+
+    @Test("the suspect feature flags use the coder key suspectFeatureFlagsData")
+    func suspectFeatureFlagsCoderKey() throws {
+        let flagsData = try json([advancedModeFlag])
+        let notification = SignatureIssueNotification(
+            suspectRulesData: nil,
+            suspectAllowlistData: nil,
+            suspectAncestorAllowlistData: nil,
+            suspectQuietListData: nil,
+            suspectJailRulesData: nil,
+            suspectBundleUpdaterSignaturesData: nil,
+            suspectDisabledBaselineSigningIDsData: nil,
+            suspectFeatureFlagsData: flagsData
+        )
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
+
+        let unarchiver = try NSKeyedUnarchiver(forReadingFrom: archive)
+        unarchiver.setClass(KeyProbe.self, forClassName: "SignatureIssueNotification")
+        let root = try #require(unarchiver.decodeObject(of: [KeyProbe.self], forKey: NSKeyedArchiveRootObjectKey) as? KeyProbe)
+
+        #expect(root.featureFlagsData == flagsData)
     }
 }
 
@@ -124,5 +169,22 @@ private final class OlderOpfilterSignatureIssueNotification: NSObject, NSSecureC
     func encode(with coder: NSCoder) {
         coder.encode(rulesData, forKey: "suspectRulesData")
         coder.encode(allowlistData, forKey: "suspectAllowlistData")
+    }
+}
+
+/// Reads the archived SignatureIssueNotification by its literal coder key.
+@objc(SignatureIssueNotificationKeyProbe)
+private final class KeyProbe: NSObject, NSSecureCoding {
+    static var supportsSecureCoding: Bool { true }
+
+    let featureFlagsData: NSData?
+
+    required init?(coder: NSCoder) {
+        featureFlagsData = coder.decodeObject(of: NSData.self, forKey: "suspectFeatureFlagsData")
+        super.init()
+    }
+
+    func encode(with coder: NSCoder) {
+        coder.encode(featureFlagsData, forKey: "suspectFeatureFlagsData")
     }
 }

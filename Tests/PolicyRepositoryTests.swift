@@ -71,6 +71,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
         if case .replace(let rules) = resolution.userJailRules { savedJailRules = rules }
         if case .replace(let signatures) = resolution.bundleUpdaterSignatures { savedBundleUpdaterSignatures = signatures }
         if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs { savedUserDisabledBaseline = signingIDs }
+        if case .replace(let flags) = resolution.featureFlags { savedFeatureFlags = flags }
     }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
@@ -115,6 +116,17 @@ private func makeJailRule() -> JailRule {
 
 private func makeBundleUpdater() -> BundleUpdaterSignature {
     BundleUpdaterSignature(id: UUID(), teamID: "TEAM000001", signingID: "com.example.updater")
+}
+
+/// Every flag set to the value that the protective defaults do not use.
+private func makeLeastProtectiveFeatureFlags() -> [FeatureFlag] {
+    [
+        FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true),
+        FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: false),
+        FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true),
+        FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: true),
+        FeatureFlag(id: FeatureFlagID.auditLogAllowDecisionsLogged, name: "audit_log_allow_decisions_logged", enabled: true),
+    ]
 }
 
 // MARK: - PolicyRepositoryTests
@@ -987,6 +999,71 @@ struct PolicyRepositoryTests {
         #expect(db.savedResolutions.first?.userDisabledBaselineSigningIDs == .replace([]))
     }
 
+    @Test("a suspect feature flag table sets the pending issue and uses the protective values")
+    func suspectFeatureFlagsSetPendingIssue() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .suspect(makeLeastProtectiveFeatureFlags())
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.hasPendingSignatureIssue)
+        #expect(repo.mcpEnabled == false)
+        #expect(repo.bundleProtectionEnabled == true)
+        #expect(repo.advancedModeEnabled == false)
+        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .redacted)
+        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .omitted)
+    }
+
+    @Test("approve of suspect feature flags re-signs them and applies them")
+    func approveOfSuspectFeatureFlagsAppliesThem() {
+        let suspect = makeLeastProtectiveFeatureFlags()
+        let db = FakeDatabase()
+        db.featureFlagsResult = .suspect(suspect)
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(repo.hasPendingSignatureIssue == false)
+        #expect(db.savedResolutions.first?.featureFlags == .replace(suspect))
+        #expect(repo.mcpEnabled == true)
+        #expect(repo.bundleProtectionEnabled == false)
+        #expect(repo.advancedModeEnabled == true)
+        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .visible)
+        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .logged)
+    }
+
+    @Test("reject of suspect feature flags writes an empty table and keeps the protective values")
+    func rejectOfSuspectFeatureFlagsWritesEmptyTable() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .suspect(makeLeastProtectiveFeatureFlags())
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(repo.hasPendingSignatureIssue == false)
+        #expect(db.savedResolutions.first?.featureFlags == .replace([]))
+        #expect(repo.mcpEnabled == false)
+        #expect(repo.bundleProtectionEnabled == true)
+        #expect(repo.advancedModeEnabled == false)
+        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .redacted)
+        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .omitted)
+    }
+
+    @Test("a resolution of another suspect table keeps the verified feature flags")
+    func resolutionOfAnotherTableKeepsVerifiedFeatureFlags() {
+        let flags = makeLeastProtectiveFeatureFlags()
+        let db = FakeDatabase()
+        db.featureFlagsResult = .ok(flags)
+        db.userRulesResult = .suspect([makeRule()])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(db.savedResolutions.first?.featureFlags == .keep)
+        #expect(repo.mcpEnabled == true)
+        #expect(repo.advancedModeEnabled == true)
+    }
+
     @Test("the pending notification carries the suspect contents of every table")
     func pendingNotificationCarriesEveryTable() throws {
         let jailRule = makeJailRule()
@@ -999,6 +1076,7 @@ struct PolicyRepositoryTests {
         db.userQuietListResult = .suspect([quiet])
         db.bundleUpdaterSignaturesResult = .suspect([updater])
         db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
+        db.featureFlagsResult = .suspect(makeLeastProtectiveFeatureFlags())
         let repo = PolicyRepository(database: db)
 
         let notification = try #require(repo.pendingSignatureIssueNotification())
@@ -1009,6 +1087,7 @@ struct PolicyRepositoryTests {
         #expect(try decoder.decode([QuietListEntry].self, from: try #require(notification.suspectQuietListData) as Data) == [quiet])
         #expect(try decoder.decode([BundleUpdaterSignature].self, from: try #require(notification.suspectBundleUpdaterSignaturesData) as Data) == [updater])
         #expect(try decoder.decode([String].self, from: try #require(notification.suspectDisabledBaselineSigningIDsData) as Data) == ["com.apple.finder"])
+        #expect(try decoder.decode([FeatureFlag].self, from: try #require(notification.suspectFeatureFlagsData) as Data) == makeLeastProtectiveFeatureFlags())
     }
 
     @Test("pendingSignatureIssueNotification returns nil when no issue pending")

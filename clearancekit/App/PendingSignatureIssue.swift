@@ -14,9 +14,10 @@ struct PendingSignatureIssue: Identifiable, Equatable {
     let suspectJailRules: [JailRule]
     let suspectBundleUpdaterSignatures: [BundleUpdaterSignature]
     let suspectDisabledBaselineSigningIDs: [String]
+    let suspectFeatureFlags: [FeatureFlag]
 
-    /// An older opfilter sends only the rules and the allowlist. A table
-    /// with no data decodes as empty.
+    /// An older opfilter sends only some of the tables. A table with no data
+    /// decodes as empty.
     init(decoding notification: SignatureIssueNotification) throws(DecodingError) {
         suspectRules = try decodedRows(notification.suspectRulesData)
         suspectAllowlist = try decodedRows(notification.suspectAllowlistData)
@@ -25,6 +26,7 @@ struct PendingSignatureIssue: Identifiable, Equatable {
         suspectJailRules = try decodedRows(notification.suspectJailRulesData)
         suspectBundleUpdaterSignatures = try decodedRows(notification.suspectBundleUpdaterSignaturesData)
         suspectDisabledBaselineSigningIDs = try decodedRows(notification.suspectDisabledBaselineSigningIDsData)
+        suspectFeatureFlags = try decodedRows(notification.suspectFeatureFlagsData)
     }
 
     var hasSuspectData: Bool {
@@ -35,6 +37,7 @@ struct PendingSignatureIssue: Identifiable, Equatable {
             || !suspectJailRules.isEmpty
             || !suspectBundleUpdaterSignatures.isEmpty
             || !suspectDisabledBaselineSigningIDs.isEmpty
+            || !suspectFeatureFlags.isEmpty
     }
 
     static func == (lhs: PendingSignatureIssue, rhs: PendingSignatureIssue) -> Bool {

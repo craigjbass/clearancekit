@@ -22,7 +22,7 @@ public enum XPCConstants {
 - `AncestorInfo` — parent-chain node (path, teamID, signingID, uid, gid).
 - `FolderOpenEvent` — a single allow/deny decision: operation, path, secondary path for rename/link, timestamp, PID, process identity, accessAllowed flag, decision reason string, ancestors, matched rule ID, jail rule ID.
 - `RunningProcessInfo` — snapshot row (pid, pidVersion, parentPID, parentPIDVersion, path, teamID, signingID, uid, gid).
-- `SignatureIssueNotification` — carries the suspect JSON of each user table (rules, allowlist, ancestor allowlist, quiet list, jail rules, bundle updaters, disabled baseline) for Touch-ID-gated resolution. The fields after the allowlist are optional keys, so an older app and an older opfilter still decode it.
+- `SignatureIssueNotification` — carries the suspect JSON of each user table (rules, allowlist, ancestor allowlist, quiet list, jail rules, bundle updaters, disabled baseline, feature flags) for Touch-ID-gated resolution. The fields after the allowlist are optional keys, so an older app and an older opfilter still decode it.
 - `PipelineMetricsSnapshot` — once-per-second cumulative counters (defined in `Shared/PipelineMetricsSnapshot.swift`).
 - `TamperAttemptEvent` — a denied signal or suspend/resume attempt against opfilter.
 

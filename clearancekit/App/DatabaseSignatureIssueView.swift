@@ -32,7 +32,7 @@ struct DatabaseSignatureIssueView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Every list shown here will be emptied and cannot be recovered. Lists that passed verification are not changed.")
+            Text("Every list shown here will be emptied and cannot be recovered. Suspect feature flags return to their protective defaults. Lists that passed verification are not changed.")
         }
         .alert("Authentication Failed", isPresented: Binding(
             get: { authError != nil },
@@ -126,6 +126,20 @@ struct DatabaseSignatureIssueView: View {
                             Text("\(signature.teamID):\(signature.signingID)")
                                 .font(.system(.body, design: .monospaced))
                                 .padding(.vertical, 4)
+                        }
+                    }
+                }
+                if !issue.suspectFeatureFlags.isEmpty {
+                    Section("Suspect Feature Flags (\(issue.suspectFeatureFlags.count))") {
+                        ForEach(issue.suspectFeatureFlags, id: \.id) { flag in
+                            HStack {
+                                Text(flag.name)
+                                    .font(.system(.body, design: .monospaced))
+                                Spacer()
+                                Text(flag.enabled ? "On" : "Off")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
                         }
                     }
                 }
