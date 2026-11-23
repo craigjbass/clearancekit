@@ -505,6 +505,10 @@ public protocol ServiceProtocol {
     // JSON-encoded AuditLogAllowDecisions) and pushes the setting to all GUI
     // clients. The reply is a JSON-encoded AuditLogAllowDecisionsChangeOutcome.
     func setAuditLogAllowDecisions(_ allowDecisionsData: NSData, withReply reply: @escaping (NSData) -> Void)
+    // Sets whether the MCP server exposes the quiet list tools (a JSON-encoded
+    // MCPQuietListToolsAccess) and pushes the value to all GUI clients. The
+    // reply is a JSON-encoded MCPQuietListToolsChangeOutcome.
+    func setMCPQuietListToolsAccess(_ accessData: NSData, withReply reply: @escaping (NSData) -> Void)
 }
 
 // MARK: - Client Protocol (exported by the GUI app for opfilter callbacks)
@@ -564,6 +568,10 @@ public protocol ClientProtocol {
     // Opfilter pushes the JSON-encoded AuditLogAllowDecisionsSetting on connect
     // and whenever the managed or the user value changes.
     func auditLogAllowDecisionsUpdated(_ settingData: NSData)
+    // Opfilter pushes the JSON-encoded MCPQuietListToolsAccess on connect and
+    // whenever it changes. The GUI MCP server lists and runs the quiet list
+    // tools only when the value is enabled.
+    func mcpQuietListToolsAccessUpdated(_ accessData: NSData)
     /// Opfilter calls this to request a Touch ID authorization decision from
     /// the GUI. The GUI must respond with `true` (allow and open a session)
     /// or `false` (deny) within `remainingSeconds`, otherwise opfilter fails

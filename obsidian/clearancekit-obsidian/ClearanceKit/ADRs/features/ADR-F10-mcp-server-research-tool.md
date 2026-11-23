@@ -6,6 +6,8 @@ status: Accepted
 ---
 # ADR-F10: MCP Server for App Protections Research
 
+The tool list in this ADR is superseded by [[ADRs/features/ADR-F16-mcp-quiet-list-tools-behind-setup-toggle]].
+
 ## Context
 
 Building app protection presets for macOS apps required manually inspecting running processes, matching signing IDs to apps via Activity Monitor and Console, and crafting rules — a slow, error-prone workflow repeated for each new preset. Connecting an AI assistant directly to the running policy engine would allow it to observe deny events in real time, look up process signing identities, and draft rules interactively.

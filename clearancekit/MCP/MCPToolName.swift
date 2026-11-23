@@ -7,8 +7,13 @@
 //
 //  Kept out of MCP on purpose, because each one lets a model widen who may
 //  bypass protection: the global allowlist, the ancestor allowlist, jail
-//  rules, managed policy, the quiet list, feature flags and authorization
-//  sessions.
+//  rules, managed policy, feature flags and authorization sessions.
+//
+//  The quiet list tools are exposed only when the user turns on the Setup
+//  toggle for them (MCPToolAvailability). The toggle is off by default, and
+//  MCP cannot change it. A quiet entry stops the deny notification for a
+//  process, so an agent could use the tools to hide its own denies. opfilter
+//  still denies and logs the access.
 //
 
 enum MCPToolName: String, CaseIterable {
@@ -18,4 +23,7 @@ enum MCPToolName: String, CaseIterable {
     case updateRule  = "update_rule"
     case removeRule  = "remove_rule"
     case listPresets = "list_presets"
+    case listQuietEntries = "list_quiet_entries"
+    case addQuietEntry    = "add_quiet_entry"
+    case removeQuietEntry = "remove_quiet_entry"
 }

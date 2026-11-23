@@ -17,6 +17,9 @@ struct MCPToolNameTests {
             "update_rule",
             "remove_rule",
             "list_presets",
+            "list_quiet_entries",
+            "add_quiet_entry",
+            "remove_quiet_entry",
         ])
     }
 

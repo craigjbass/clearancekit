@@ -1205,3 +1205,75 @@ struct PolicyRepositoryAuditLogAllowDecisionsTests {
         #expect(repo.auditLogAllowDecisionsSetting().managedAllowDecisions == nil)
     }
 }
+
+// MARK: - MCP quiet list tools
+
+@Suite("PolicyRepository MCP quiet list tools")
+struct PolicyRepositoryMCPQuietListToolsTests {
+    private let quietListToolsFlagID = FeatureFlagID.mcpQuietListToolsEnabled
+
+    @Test("the quiet list tools are disabled when the database has no flag")
+    func disabledWithoutFlag() {
+        let repo = PolicyRepository(database: FakeDatabase())
+
+        #expect(repo.mcpQuietListToolsAccess == .disabled)
+    }
+
+    @Test("an enabled flag enables the quiet list tools")
+    func enabledFlagLoadsEnabled() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .ok([FeatureFlag(id: quietListToolsFlagID, name: "mcp_quiet_list_tools_enabled", enabled: true)])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.mcpQuietListToolsAccess == .enabled)
+    }
+
+    @Test("a suspect feature flag table keeps the quiet list tools disabled")
+    func suspectFlagsKeepDisabled() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .suspect([FeatureFlag(id: quietListToolsFlagID, name: "mcp_quiet_list_tools_enabled", enabled: true)])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.mcpQuietListToolsAccess == .disabled)
+    }
+
+    @Test("setting the access saves the flag with the other flags")
+    func setAccessSavesFlag() {
+        let db = FakeDatabase()
+        let advancedMode = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
+        db.featureFlagsResult = .ok([advancedMode])
+        let repo = PolicyRepository(database: db)
+
+        repo.setMCPQuietListToolsAccess(.enabled)
+
+        #expect(db.savedFeatureFlags == [
+            advancedMode,
+            FeatureFlag(id: quietListToolsFlagID, name: "mcp_quiet_list_tools_enabled", enabled: true),
+        ])
+        #expect(repo.mcpQuietListToolsAccess == .enabled)
+    }
+
+    @Test("setting the access twice keeps one flag")
+    func setAccessTwiceKeepsOneFlag() {
+        let db = FakeDatabase()
+        let repo = PolicyRepository(database: db)
+
+        repo.setMCPQuietListToolsAccess(.enabled)
+        repo.setMCPQuietListToolsAccess(.disabled)
+
+        #expect(db.savedFeatureFlags == [
+            FeatureFlag(id: quietListToolsFlagID, name: "mcp_quiet_list_tools_enabled", enabled: false),
+        ])
+        #expect(repo.mcpQuietListToolsAccess == .disabled)
+    }
+
+    @Test("the encoded access is the JSON string of the access")
+    func encodedAccess() {
+        let repo = PolicyRepository(database: FakeDatabase())
+        repo.setMCPQuietListToolsAccess(.enabled)
+
+        #expect(String(data: repo.encodedMCPQuietListToolsAccess() as Data, encoding: .utf8) == #""enabled""#)
+    }
+}
