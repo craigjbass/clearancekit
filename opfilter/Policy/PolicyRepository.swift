@@ -80,16 +80,22 @@ final class PolicyRepository: @unchecked Sendable {
         var userJailRules: [JailRule] = []
         var pendingSuspectTables = SuspectTables()
         var featureFlags: [FeatureFlag] = []
-        var mcpEnabled: Bool = false
-        var bundleProtectionEnabled: Bool = true
-        var advancedModeEnabled: Bool = false
         var bundleUpdaterSignatures: [BundleUpdaterSignature] = []
 
-        mutating func adoptFeatureFlags(_ flags: [FeatureFlag]) {
-            featureFlags = flags
-            mcpEnabled = flags.first(where: { $0.id == FeatureFlagID.mcpServerEnabled })?.enabled ?? false
-            bundleProtectionEnabled = flags.first(where: { $0.id == FeatureFlagID.bundleProtectionEnabled })?.enabled ?? true
-            advancedModeEnabled = flags.first(where: { $0.id == FeatureFlagID.advancedModeEnabled })?.enabled ?? false
+        var mcpEnabled: Bool {
+            isFeatureFlagEnabled(FeatureFlagID.mcpServerEnabled, whenMissing: false)
+        }
+
+        var bundleProtectionEnabled: Bool {
+            isFeatureFlagEnabled(FeatureFlagID.bundleProtectionEnabled, whenMissing: true)
+        }
+
+        var advancedModeEnabled: Bool {
+            isFeatureFlagEnabled(FeatureFlagID.advancedModeEnabled, whenMissing: false)
+        }
+
+        private func isFeatureFlagEnabled(_ id: UUID, whenMissing: Bool) -> Bool {
+            featureFlags.first(where: { $0.id == id })?.enabled ?? whenMissing
         }
     }
 
@@ -156,10 +162,10 @@ final class PolicyRepository: @unchecked Sendable {
 
         switch database.loadFeatureFlagsResult() {
         case .ok(let flags):
-            initialState.adoptFeatureFlags(flags)
+            initialState.featureFlags = flags
         case .suspect(let flags):
             initialState.pendingSuspectTables.featureFlags = flags
-            initialState.adoptFeatureFlags(State.protectiveFeatureFlags)
+            initialState.featureFlags = State.protectiveFeatureFlags
             logger.warning("PolicyRepository: Signature issue for feature_flags — using protective flags, awaiting GUI resolution")
         }
 
@@ -354,7 +360,6 @@ final class PolicyRepository: @unchecked Sendable {
 
     func setMCPEnabled(_ enabled: Bool) {
         let flags = storage.withLock { state -> [FeatureFlag] in
-            state.mcpEnabled = enabled
             if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.mcpServerEnabled }) {
                 state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: enabled)
             } else {
@@ -371,7 +376,6 @@ final class PolicyRepository: @unchecked Sendable {
 
     func setBundleProtectionEnabled(_ enabled: Bool) {
         let flags = storage.withLock { state -> [FeatureFlag] in
-            state.bundleProtectionEnabled = enabled
             if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.bundleProtectionEnabled }) {
                 state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: enabled)
             } else {
@@ -388,7 +392,6 @@ final class PolicyRepository: @unchecked Sendable {
 
     func setAdvancedModeEnabled(_ enabled: Bool) {
         let flags = storage.withLock { state -> [FeatureFlag] in
-            state.advancedModeEnabled = enabled
             if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.advancedModeEnabled }) {
                 state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: enabled)
             } else {
@@ -446,7 +449,7 @@ final class PolicyRepository: @unchecked Sendable {
             if let entries = resolved.userAncestorAllowlist { state.userAncestorAllowlist = entries }
             if let entries = resolved.userQuietList { state.userQuietList = entries }
             if let rules = resolved.userJailRules { state.userJailRules = rules }
-            if let flags = resolved.featureFlags { state.adoptFeatureFlags(flags) }
+            if let flags = resolved.featureFlags { state.featureFlags = flags }
             if let signatures = resolved.bundleUpdaterSignatures { state.bundleUpdaterSignatures = signatures }
             return resolved
         }
