@@ -120,65 +120,37 @@ final class PolicyRepository: @unchecked Sendable {
         // A suspect table stays inactive until the user approves it in the
         // GUI. Ancestor allowlist entries bypass all policy rules, so they
         // must never become active without that approval.
-        switch database.loadUserRulesResult() {
-        case .ok(let rules):
-            initialState.userRules = rules
-        case .suspect(let rules):
-            initialState.pendingSuspectTables.userRules = rules
-            logger.warning("PolicyRepository: Signature issue for user_rules — awaiting GUI resolution")
-        }
+        PolicyRepository.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.userRules, suspect: \.userRules, into: &initialState)
+        PolicyRepository.loadSignedTable(database.loadUserAllowlistResult(), table: "user_allowlist", active: \.userAllowlist, suspect: \.userAllowlist, into: &initialState)
+        PolicyRepository.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, suspect: \.userAncestorAllowlist, into: &initialState)
+        PolicyRepository.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, suspect: \.userQuietList, into: &initialState)
+        PolicyRepository.loadSignedTable(database.loadUserJailRulesResult(), table: "user_jail_rules", active: \.userJailRules, suspect: \.userJailRules, into: &initialState)
+        PolicyRepository.loadSignedTable(database.loadFeatureFlagsResult(), table: "feature_flags", active: \.featureFlags, suspect: \.featureFlags, into: &initialState)
+        PolicyRepository.loadSignedTable(database.loadBundleUpdaterSignaturesResult(), table: "bundle_updater_signatures", active: \.bundleUpdaterSignatures, suspect: \.bundleUpdaterSignatures, into: &initialState)
 
-        switch database.loadUserAllowlistResult() {
-        case .ok(let entries):
-            initialState.userAllowlist = entries
-        case .suspect(let entries):
-            initialState.pendingSuspectTables.userAllowlist = entries
-            logger.warning("PolicyRepository: Signature issue for user_allowlist — awaiting GUI resolution")
-        }
-
-        switch database.loadUserAncestorAllowlistResult() {
-        case .ok(let entries):
-            initialState.userAncestorAllowlist = entries
-        case .suspect(let entries):
-            initialState.pendingSuspectTables.userAncestorAllowlist = entries
-            logger.warning("PolicyRepository: Signature issue for user_ancestor_allowlist — awaiting GUI resolution")
-        }
-
-        switch database.loadUserQuietListResult() {
-        case .ok(let entries):
-            initialState.userQuietList = entries
-        case .suspect(let entries):
-            initialState.pendingSuspectTables.userQuietList = entries
-            logger.warning("PolicyRepository: Signature issue for user_quiet_list — awaiting GUI resolution")
-        }
-
-        switch database.loadUserJailRulesResult() {
-        case .ok(let rules):
-            initialState.userJailRules = rules
-        case .suspect(let rules):
-            initialState.pendingSuspectTables.userJailRules = rules
-            logger.warning("PolicyRepository: Signature issue for user_jail_rules — awaiting GUI resolution")
-        }
-
-        switch database.loadFeatureFlagsResult() {
-        case .ok(let flags):
-            initialState.featureFlags = flags
-        case .suspect(let flags):
-            initialState.pendingSuspectTables.featureFlags = flags
+        if initialState.pendingSuspectTables.featureFlags != nil {
             initialState.featureFlags = State.protectiveFeatureFlags
-            logger.warning("PolicyRepository: Signature issue for feature_flags — using protective flags, awaiting GUI resolution")
-        }
-
-        switch database.loadBundleUpdaterSignaturesResult() {
-        case .ok(let signatures):
-            initialState.bundleUpdaterSignatures = signatures
-        case .suspect(let signatures):
-            initialState.pendingSuspectTables.bundleUpdaterSignatures = signatures
-            logger.warning("PolicyRepository: Signature issue for bundle_updater_signatures — awaiting GUI resolution")
+            logger.warning("PolicyRepository: Using protective feature flags until the GUI resolves the signature issue")
         }
 
         self.storage = OSAllocatedUnfairLock(initialState: initialState)
         self.database = database
+    }
+
+    private static func loadSignedTable<Row>(
+        _ result: DatabaseLoadResult<Row>,
+        table: String,
+        active: WritableKeyPath<State, [Row]>,
+        suspect: WritableKeyPath<SuspectTables, [Row]?>,
+        into state: inout State
+    ) {
+        switch result {
+        case .ok(let rows):
+            state[keyPath: active] = rows
+        case .suspect(let rows):
+            state.pendingSuspectTables[keyPath: suspect] = rows
+            logger.warning("PolicyRepository: Signature issue for \(table, privacy: .public) — awaiting GUI resolution")
+        }
     }
 
     // MARK: - Resync
