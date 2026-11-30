@@ -37,46 +37,27 @@ protocol PolicyDatabaseProtocol: AnyObject {
     func saveUserQuietList(_ entries: [QuietListEntry])
 }
 
+// MARK: - SuspectTables clearing
+
+private extension SuspectTables {
+    /// The content that replaces each suspect table when the user clears
+    /// the database: no rows, and protective feature flags.
+    func cleared(protectiveFeatureFlags: [FeatureFlag]) -> SuspectTables {
+        SuspectTables(
+            userRules: userRules.map { _ in [] },
+            userAllowlist: userAllowlist.map { _ in [] },
+            userAncestorAllowlist: userAncestorAllowlist.map { _ in [] },
+            userQuietList: userQuietList.map { _ in [] },
+            userJailRules: userJailRules.map { _ in [] },
+            featureFlags: featureFlags.map { _ in protectiveFeatureFlags },
+            bundleUpdaterSignatures: bundleUpdaterSignatures.map { _ in [] }
+        )
+    }
+}
+
 // MARK: - PolicyRepository
 
 final class PolicyRepository: @unchecked Sendable {
-    /// Tables whose signature failed to verify, held back until the user
-    /// approves or clears them. A nil table verified; an empty table is
-    /// suspect and has no rows, and still needs a new signature.
-    private struct SuspectTables {
-        var userRules: [FAARule]?
-        var userAllowlist: [AllowlistEntry]?
-        var userAncestorAllowlist: [AncestorAllowlistEntry]?
-        var userQuietList: [QuietListEntry]?
-        var userJailRules: [JailRule]?
-        var featureFlags: [FeatureFlag]?
-        var bundleUpdaterSignatures: [BundleUpdaterSignature]?
-
-        var isEmpty: Bool {
-            userRules == nil
-                && userAllowlist == nil
-                && userAncestorAllowlist == nil
-                && userQuietList == nil
-                && userJailRules == nil
-                && featureFlags == nil
-                && bundleUpdaterSignatures == nil
-        }
-
-        /// The content that replaces each suspect table when the user
-        /// clears the database: no rows, and protective feature flags.
-        func cleared() -> SuspectTables {
-            SuspectTables(
-                userRules: userRules.map { _ in [] },
-                userAllowlist: userAllowlist.map { _ in [] },
-                userAncestorAllowlist: userAncestorAllowlist.map { _ in [] },
-                userQuietList: userQuietList.map { _ in [] },
-                userJailRules: userJailRules.map { _ in [] },
-                featureFlags: featureFlags.map { _ in State.protectiveFeatureFlags },
-                bundleUpdaterSignatures: bundleUpdaterSignatures.map { _ in [] }
-            )
-        }
-    }
-
     private struct State {
         /// Used while the stored feature flags are suspect: MCP server off,
         /// bundle protection on, and advanced mode off.
@@ -446,15 +427,10 @@ final class PolicyRepository: @unchecked Sendable {
     func pendingSignatureIssueNotification() -> SignatureIssueNotification? {
         let suspect = storage.withLock { $0.pendingSuspectTables }
         guard !suspect.isEmpty else { return nil }
-        return SignatureIssueNotification(
-            suspectRulesData: encodedSuspectTable(suspect.userRules),
-            suspectAllowlistData: encodedSuspectTable(suspect.userAllowlist),
-            suspectAncestorAllowlistData: encodedSuspectTable(suspect.userAncestorAllowlist),
-            suspectQuietListData: encodedSuspectTable(suspect.userQuietList),
-            suspectJailRulesData: encodedSuspectTable(suspect.userJailRules),
-            suspectFeatureFlagsData: encodedSuspectTable(suspect.featureFlags),
-            suspectBundleUpdaterSignaturesData: encodedSuspectTable(suspect.bundleUpdaterSignatures)
-        )
+        guard let data = try? JSONEncoder().encode(suspect) else {
+            fatalError("PolicyRepository: Failed to encode suspect tables — this is a bug")
+        }
+        return SignatureIssueNotification(suspectTablesData: data as NSData)
     }
 
     /// Approve activates every suspect table and signs it with the current
@@ -464,7 +440,7 @@ final class PolicyRepository: @unchecked Sendable {
         let resolved = storage.withLock { state -> SuspectTables in
             let suspect = state.pendingSuspectTables
             state.pendingSuspectTables = SuspectTables()
-            let resolved = approved ? suspect : suspect.cleared()
+            let resolved = approved ? suspect : suspect.cleared(protectiveFeatureFlags: State.protectiveFeatureFlags)
             if let rules = resolved.userRules { state.userRules = rules }
             if let entries = resolved.userAllowlist { state.userAllowlist = entries }
             if let entries = resolved.userAncestorAllowlist { state.userAncestorAllowlist = entries }
@@ -481,14 +457,6 @@ final class PolicyRepository: @unchecked Sendable {
         if let rules = resolved.userJailRules { database.saveUserJailRules(rules) }
         if let flags = resolved.featureFlags { database.saveFeatureFlags(flags) }
         if let signatures = resolved.bundleUpdaterSignatures { database.saveBundleUpdaterSignatures(signatures) }
-    }
-
-    private func encodedSuspectTable<Element: Encodable>(_ table: [Element]?) -> NSData? {
-        guard let table else { return nil }
-        guard let data = try? JSONEncoder().encode(table) else {
-            fatalError("PolicyRepository: Failed to encode suspect \(Element.self) table — this is a bug")
-        }
-        return data as NSData
     }
 
     // MARK: - Encoded views for broadcasting

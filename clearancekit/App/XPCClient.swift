@@ -15,58 +15,12 @@ import os
 
 struct PendingSignatureIssue: Identifiable, Equatable {
     let id = UUID()
-    let suspectRules: [FAARule]
-    let suspectAllowlist: [AllowlistEntry]
-    let suspectAncestorAllowlist: [AncestorAllowlistEntry]
-    let suspectQuietList: [QuietListEntry]
-    let suspectJailRules: [JailRule]
-    let suspectFeatureFlags: [FeatureFlag]
-    let suspectBundleUpdaterSignatures: [BundleUpdaterSignature]
+    let suspectTables: SuspectTables
 
-    var hasNoSuspectEntries: Bool {
-        suspectRules.isEmpty
-            && suspectAllowlist.isEmpty
-            && suspectAncestorAllowlist.isEmpty
-            && suspectQuietList.isEmpty
-            && suspectJailRules.isEmpty
-            && suspectFeatureFlags.isEmpty
-            && suspectBundleUpdaterSignatures.isEmpty
-    }
-
-    var suspectEntryCount: Int {
-        suspectRules.count
-            + suspectAllowlist.count
-            + suspectAncestorAllowlist.count
-            + suspectQuietList.count
-            + suspectJailRules.count
-            + suspectFeatureFlags.count
-            + suspectBundleUpdaterSignatures.count
-    }
-
-    /// Returns nil when a table does not decode, which means the GUI and
-    /// opfilter versions differ.
-    init?(notification: SignatureIssueNotification) {
-        guard let rules: [FAARule] = Self.decodedTable(notification.suspectRulesData),
-              let allowlist: [AllowlistEntry] = Self.decodedTable(notification.suspectAllowlistData),
-              let ancestorAllowlist: [AncestorAllowlistEntry] = Self.decodedTable(notification.suspectAncestorAllowlistData),
-              let quietList: [QuietListEntry] = Self.decodedTable(notification.suspectQuietListData),
-              let jailRules: [JailRule] = Self.decodedTable(notification.suspectJailRulesData),
-              let featureFlags: [FeatureFlag] = Self.decodedTable(notification.suspectFeatureFlagsData),
-              let bundleUpdaterSignatures: [BundleUpdaterSignature] = Self.decodedTable(notification.suspectBundleUpdaterSignaturesData)
-        else { return nil }
-        suspectRules = rules
-        suspectAllowlist = allowlist
-        suspectAncestorAllowlist = ancestorAllowlist
-        suspectQuietList = quietList
-        suspectJailRules = jailRules
-        suspectFeatureFlags = featureFlags
-        suspectBundleUpdaterSignatures = bundleUpdaterSignatures
-    }
-
-    /// A nil field is a table that verified, so it has no suspect entries.
-    private static func decodedTable<Element: Decodable>(_ data: NSData?) -> [Element]? {
-        guard let data else { return [] }
-        return try? JSONDecoder().decode([Element].self, from: data as Data)
+    /// Throws `DecodingError` when the tables do not decode, which means the
+    /// GUI and opfilter versions differ.
+    init(notification: SignatureIssueNotification) throws {
+        suspectTables = try JSONDecoder().decode(SuspectTables.self, from: notification.suspectTablesData as Data)
     }
 
     static func == (lhs: PendingSignatureIssue, rhs: PendingSignatureIssue) -> Bool {
@@ -784,12 +738,17 @@ extension XPCClient: ClientProtocol {
     }
 
     nonisolated func signatureIssueDetected(_ issue: SignatureIssueNotification) {
-        guard let pending = PendingSignatureIssue(notification: issue) else {
-            logger.fault("XPCClient: Failed to decode suspect data — version mismatch, invalidating connection")
+        let pending: PendingSignatureIssue
+        do {
+            pending = try PendingSignatureIssue(notification: issue)
+        } catch let error as DecodingError {
+            logger.fault("XPCClient: Failed to decode suspect tables — version mismatch, invalidating connection: \(String(describing: error), privacy: .public)")
             Task { @MainActor in self.handleServiceVersionMismatch() }
             return
+        } catch {
+            fatalError("XPCClient: Unexpected error decoding suspect tables: \(error)")
         }
-        logger.warning("XPCClient: Signature issue received — \(pending.suspectEntryCount) suspect entry/entries")
+        logger.warning("XPCClient: Signature issue received — \(pending.suspectTables.entryCount) suspect entry/entries")
         Task { @MainActor in
             self.pendingSignatureIssue = pending
         }

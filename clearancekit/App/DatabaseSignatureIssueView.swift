@@ -71,7 +71,8 @@ struct DatabaseSignatureIssueView: View {
 
     @ViewBuilder
     private var suspectDataList: some View {
-        if issue.hasNoSuspectEntries {
+        let tables = issue.suspectTables
+        if tables.entryCount == 0 {
             VStack {
                 Spacer()
                 Text("No rules, allowlist entries or settings found in the suspect data.")
@@ -80,17 +81,17 @@ struct DatabaseSignatureIssueView: View {
             }
         } else {
             List {
-                if !issue.suspectRules.isEmpty {
-                    Section("Suspect Rules (\(issue.suspectRules.count))") {
-                        ForEach(issue.suspectRules) { rule in
+                if let rules = tables.userRules, !rules.isEmpty {
+                    Section("Suspect Rules (\(rules.count))") {
+                        ForEach(rules) { rule in
                             SuspectRuleRow(rule: rule)
                                 .padding(.vertical, 4)
                         }
                     }
                 }
-                if !issue.suspectAllowlist.isEmpty {
-                    Section("Suspect Allowlist Entries (\(issue.suspectAllowlist.count))") {
-                        ForEach(issue.suspectAllowlist) { entry in
+                if let entries = tables.userAllowlist, !entries.isEmpty {
+                    Section("Suspect Allowlist Entries (\(entries.count))") {
+                        ForEach(entries) { entry in
                             SuspectProcessEntryRow(
                                 signingID: entry.signingID,
                                 processPath: entry.processPath,
@@ -101,9 +102,9 @@ struct DatabaseSignatureIssueView: View {
                         }
                     }
                 }
-                if !issue.suspectAncestorAllowlist.isEmpty {
-                    Section("Suspect Ancestor Allowlist Entries (\(issue.suspectAncestorAllowlist.count))") {
-                        ForEach(issue.suspectAncestorAllowlist) { entry in
+                if let entries = tables.userAncestorAllowlist, !entries.isEmpty {
+                    Section("Suspect Ancestor Allowlist Entries (\(entries.count))") {
+                        ForEach(entries) { entry in
                             SuspectProcessEntryRow(
                                 signingID: entry.signingID,
                                 processPath: entry.processPath,
@@ -114,9 +115,9 @@ struct DatabaseSignatureIssueView: View {
                         }
                     }
                 }
-                if !issue.suspectQuietList.isEmpty {
-                    Section("Suspect Quiet List Entries (\(issue.suspectQuietList.count))") {
-                        ForEach(issue.suspectQuietList) { entry in
+                if let entries = tables.userQuietList, !entries.isEmpty {
+                    Section("Suspect Quiet List Entries (\(entries.count))") {
+                        ForEach(entries) { entry in
                             SuspectProcessEntryRow(
                                 signingID: entry.signingID,
                                 processPath: entry.processPath,
@@ -127,26 +128,26 @@ struct DatabaseSignatureIssueView: View {
                         }
                     }
                 }
-                if !issue.suspectJailRules.isEmpty {
-                    Section("Suspect Jail Rules (\(issue.suspectJailRules.count))") {
-                        ForEach(issue.suspectJailRules) { rule in
+                if let rules = tables.userJailRules, !rules.isEmpty {
+                    Section("Suspect Jail Rules (\(rules.count))") {
+                        ForEach(rules) { rule in
                             SuspectJailRuleRow(rule: rule)
                                 .padding(.vertical, 4)
                         }
                     }
                 }
-                if !issue.suspectBundleUpdaterSignatures.isEmpty {
-                    Section("Suspect Updater Signatures (\(issue.suspectBundleUpdaterSignatures.count))") {
-                        ForEach(issue.suspectBundleUpdaterSignatures) { signature in
+                if let signatures = tables.bundleUpdaterSignatures, !signatures.isEmpty {
+                    Section("Suspect Updater Signatures (\(signatures.count))") {
+                        ForEach(signatures) { signature in
                             Text("\(signature.teamID):\(signature.signingID)")
                                 .font(.system(.body, design: .monospaced))
                                 .padding(.vertical, 4)
                         }
                     }
                 }
-                if !issue.suspectFeatureFlags.isEmpty {
-                    Section("Suspect Settings (\(issue.suspectFeatureFlags.count))") {
-                        ForEach(issue.suspectFeatureFlags, id: \.id) { flag in
+                if let flags = tables.featureFlags, !flags.isEmpty {
+                    Section("Suspect Settings (\(flags.count))") {
+                        ForEach(flags, id: \.id) { flag in
                             HStack {
                                 Text(flag.name)
                                     .font(.system(.body, design: .monospaced))
