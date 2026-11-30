@@ -530,23 +530,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         applyJailRulesToFilter()
         context.faaInteractor.bundleProtectionSettingChanged()
         context.adapter.clearCache()
-        let repository = context.policyRepository
-        let mcpEnabled = repository.mcpEnabled
-        let bundleProtectionEnabled = repository.bundleProtectionEnabled
-        let advancedModeEnabled = repository.advancedModeEnabled
-        broadcaster.broadcastToAllClients { $0.mcpEnabledUpdated(mcpEnabled) }
-        broadcaster.broadcastToAllClients { $0.bundleProtectionEnabledUpdated(bundleProtectionEnabled) }
-        broadcaster.broadcastToAllClients { $0.advancedModeEnabledUpdated(advancedModeEnabled) }
-        broadcaster.broadcastToAllClients { $0.auditLogPrivacyUpdated(repository.encodedAuditLogPrivacySetting()) }
-        broadcaster.broadcastToAllClients { $0.auditLogAllowDecisionsUpdated(repository.encodedAuditLogAllowDecisionsSetting()) }
-        broadcaster.broadcastToAllClients { $0.mcpQuietListToolsAccessUpdated(repository.encodedMCPQuietListToolsAccess()) }
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(repository.encodedUserRules()) }
-        broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(repository.encodedUserAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(repository.encodedUserAncestorAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.quietListUpdated(repository.encodedUserQuietList()) }
-        broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(repository.encodedUserJailRules()) }
-        broadcaster.broadcastToAllClients { $0.bundleUpdaterSignaturesUpdated(repository.encodedBundleUpdaterSignatures()) }
-        broadcaster.broadcastToAllClients { $0.disabledBaselineAllowlistUpdated(repository.encodedDisabledBaselineAllowlist()) }
+        broadcaster.broadcastToAllClients { pushPolicySnapshot(to: $0, context: context) }
     }
 
     // MARK: - Resync
