@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-and-notarize:
-    runs-on: macos-27
+    runs-on: xcode-27
     permissions:
       id-token: write
       contents: write
