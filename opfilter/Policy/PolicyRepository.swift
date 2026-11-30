@@ -120,6 +120,34 @@ private extension PolicyRepository.State {
         featureFlags.first(where: { $0.id == id })?.enabled ?? whenMissing
     }
 
+    /// AR-19: a table that protects as well as allows stays in force with no
+    /// allow criteria while it is suspect. Suspect user rules get the same
+    /// treatment in `mergedRules`, from the pending rules.
+    mutating func applyFailClosedValuesForSuspectTables() {
+        if let rules = pendingSuspectUserJailRules {
+            userJailRules = rules.map(\.lockedDown)
+            logger.fault("PolicyRepository: Keeping \(rules.count) suspect jail rule(s) applied with no allowed paths")
+        }
+        if pendingSuspectUserDisabledBaselineSigningIDs != nil {
+            userDisabledBaselineSigningIDs = Set(baselineAllowlist.map(\.signingID))
+            logger.fault("PolicyRepository: Disabling every baseline allowlist entry while the user disabled baseline list is suspect")
+        }
+        if pendingSuspectFeatureFlags != nil {
+            // Disable MCP (safe default), keep bundle protection ON (the
+            // kill-switch defaults to maximum protection), and turn advanced
+            // mode OFF (matches first-launch default). The audit log flags are
+            // left out, so the audit log redacts the sensitive fields and
+            // writes denied accesses only. The MCP quiet list tools flag is
+            // left out, so the quiet list tools stay disabled.
+            featureFlags = [
+                FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: PolicyRepository.mcpServerFlagName, enabled: false),
+                FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: PolicyRepository.bundleProtectionFlagName, enabled: true),
+                FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: PolicyRepository.advancedModeFlagName, enabled: false),
+            ]
+            logger.warning("PolicyRepository: Using the protective feature flags while the feature flag table is suspect")
+        }
+    }
+
     var disabledBaselineAllowlist: DisabledBaselineAllowlist {
         DisabledBaselineAllowlist(
             managedSigningIDs: managedDisabledBaselineSigningIDs,
@@ -191,89 +219,53 @@ final class PolicyRepository: @unchecked Sendable {
         initialState.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
         initialState.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
 
-        switch database.loadUserRulesResult() {
-        case .ok(let rules):
-            initialState.userRules = rules
-        case .suspect(let rules):
-            initialState.pendingSuspectUserRules = rules
-            logger.warning("PolicyRepository: Signature issue for user_rules — awaiting GUI resolution")
-        }
-
-        switch database.loadUserAllowlistResult() {
-        case .ok(let entries):
-            initialState.userAllowlist = entries
-        case .suspect(let entries):
-            initialState.pendingSuspectUserAllowlist = entries
-            logger.warning("PolicyRepository: Signature issue for user_allowlist — awaiting GUI resolution")
-        }
-
-        switch database.loadUserAncestorAllowlistResult() {
-        case .ok(let entries):
-            initialState.userAncestorAllowlist = entries
-        case .suspect(let entries):
-            // Ancestor allowlist entries bypass all policy rules, so the suspect
-            // entries stay out of the filter until the GUI approves them.
-            initialState.pendingSuspectUserAncestorAllowlist = entries
-            logger.warning("PolicyRepository: Signature issue for user_ancestor_allowlist — \(entries.count) suspect entry/entries not applied, awaiting GUI resolution")
-        }
-
-        switch database.loadUserQuietListResult() {
-        case .ok(let entries):
-            initialState.userQuietList = entries
-        case .suspect(let entries):
-            initialState.pendingSuspectUserQuietList = entries
-            logger.warning("PolicyRepository: Signature issue for user_quiet_list — \(entries.count) suspect entry/entries not applied, awaiting GUI resolution")
-        }
-
-        switch database.loadUserJailRulesResult() {
-        case .ok(let rules):
-            initialState.userJailRules = rules
-        case .suspect(let rules):
-            initialState.userJailRules = rules.map(\.lockedDown)
-            initialState.pendingSuspectUserJailRules = rules
-            logger.fault("PolicyRepository: Signature issue for user_jail_rules — keeping \(rules.count) suspect rule(s) applied with no allowed paths, awaiting GUI resolution")
-        }
-
-        switch database.loadFeatureFlagsResult() {
-        case .ok(let flags):
-            initialState.featureFlags = flags
-        case .suspect(let flags):
-            initialState.pendingSuspectFeatureFlags = flags
-            // Signature failure on feature flags: disable MCP (safe default),
-            // keep bundle protection ON (kill-switch should default to maximum
-            // protection if the row is missing or tampered with), and turn
-            // advanced mode OFF (matches first-launch default). The audit log
-            // flags are left out, so the audit log redacts the sensitive fields
-            // and writes denied accesses only. The MCP quiet list tools flag is
-            // left out, so the quiet list tools stay disabled. The suspect flags
-            // stay out until the GUI approves them.
-            logger.warning("PolicyRepository: Signature issue for feature_flags — disabling MCP server, leaving bundle protection enabled, disabling advanced mode, redacting audit log paths, omitting audit log allow decisions, disabling MCP quiet list tools, awaiting GUI resolution")
-            initialState.featureFlags = [
-                FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: Self.mcpServerFlagName, enabled: false),
-                FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: Self.bundleProtectionFlagName, enabled: true),
-                FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: Self.advancedModeFlagName, enabled: false),
-            ]
-        }
-
-        switch database.loadUserDisabledBaselineSigningIDsResult() {
-        case .ok(let signingIDs):
-            initialState.userDisabledBaselineSigningIDs = Set(signingIDs)
-        case .suspect(let signingIDs):
-            initialState.userDisabledBaselineSigningIDs = Set(baselineAllowlist.map(\.signingID))
-            initialState.pendingSuspectUserDisabledBaselineSigningIDs = signingIDs
-            logger.fault("PolicyRepository: Signature issue for user_disabled_baseline_allowlist — ignoring \(signingIDs.count) suspect signing ID(s) and disabling every baseline entry, awaiting GUI resolution")
-        }
-
-        switch database.loadBundleUpdaterSignaturesResult() {
-        case .ok(let signatures):
-            initialState.bundleUpdaterSignatures = signatures
-        case .suspect(let signatures):
-            initialState.pendingSuspectBundleUpdaterSignatures = signatures
-            logger.warning("PolicyRepository: Signature issue for bundle_updater_signatures — \(signatures.count) suspect signature(s) not applied, awaiting GUI resolution")
-        }
+        // A suspect table stays out of the filter until the GUI resolves the
+        // signature issue. Ancestor allowlist entries bypass all policy rules,
+        // so they never become active without that approval.
+        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.userRules, suspect: \.pendingSuspectUserRules, into: &initialState)
+        Self.loadSignedTable(database.loadUserAllowlistResult(), table: "user_allowlist", active: \.userAllowlist, suspect: \.pendingSuspectUserAllowlist, into: &initialState)
+        Self.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, suspect: \.pendingSuspectUserAncestorAllowlist, into: &initialState)
+        Self.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, suspect: \.pendingSuspectUserQuietList, into: &initialState)
+        Self.loadSignedTable(database.loadUserJailRulesResult(), table: "user_jail_rules", active: \.userJailRules, suspect: \.pendingSuspectUserJailRules, into: &initialState)
+        Self.loadSignedTable(database.loadFeatureFlagsResult(), table: "feature_flags", active: \.featureFlags, suspect: \.pendingSuspectFeatureFlags, into: &initialState)
+        Self.loadSignedTable(database.loadUserDisabledBaselineSigningIDsResult(), table: "user_disabled_baseline_allowlist", active: \.userDisabledBaselineSigningIDs, suspect: \.pendingSuspectUserDisabledBaselineSigningIDs, into: &initialState)
+        Self.loadSignedTable(database.loadBundleUpdaterSignaturesResult(), table: "bundle_updater_signatures", active: \.bundleUpdaterSignatures, suspect: \.pendingSuspectBundleUpdaterSignatures, into: &initialState)
+        initialState.applyFailClosedValuesForSuspectTables()
 
         self.storage = OSAllocatedUnfairLock(initialState: initialState)
         self.database = database
+    }
+
+    private static func loadSignedTable<Row>(
+        _ result: DatabaseLoadResult<Row>,
+        table: String,
+        active: WritableKeyPath<State, [Row]>,
+        suspect: WritableKeyPath<State, [Row]?>,
+        into state: inout State
+    ) {
+        switch result {
+        case .ok(let rows):
+            state[keyPath: active] = rows
+        case .suspect(let rows):
+            state[keyPath: suspect] = rows
+            logger.warning("PolicyRepository: Signature issue for \(table, privacy: .public) — \(rows.count, privacy: .public) suspect row(s), awaiting GUI resolution")
+        }
+    }
+
+    private static func loadSignedTable<Row: Hashable>(
+        _ result: DatabaseLoadResult<Row>,
+        table: String,
+        active: WritableKeyPath<State, Set<Row>>,
+        suspect: WritableKeyPath<State, [Row]?>,
+        into state: inout State
+    ) {
+        switch result {
+        case .ok(let rows):
+            state[keyPath: active] = Set(rows)
+        case .suspect(let rows):
+            state[keyPath: suspect] = rows
+            logger.warning("PolicyRepository: Signature issue for \(table, privacy: .public) — \(rows.count, privacy: .public) suspect row(s), awaiting GUI resolution")
+        }
     }
 
     // MARK: - Resync
@@ -569,9 +561,9 @@ final class PolicyRepository: @unchecked Sendable {
         saveFeatureFlag(flag)
     }
 
-    private static let mcpServerFlagName = "mcp_server_enabled"
-    private static let bundleProtectionFlagName = "bundle_protection_enabled"
-    private static let advancedModeFlagName = "advanced_mode_enabled"
+    fileprivate static let mcpServerFlagName = "mcp_server_enabled"
+    fileprivate static let bundleProtectionFlagName = "bundle_protection_enabled"
+    fileprivate static let advancedModeFlagName = "advanced_mode_enabled"
 
     private func saveFeatureFlag(_ flag: FeatureFlag) {
         persistenceLock.lock()
