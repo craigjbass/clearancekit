@@ -138,24 +138,12 @@ final class FileAuthPipeline: @unchecked Sendable {
         if let evaluator = bundleProtectionEvaluator,
            let bundleWritePath = event.bundleWritePath,
            evaluator.isBundleWrite(path: bundleWritePath) {
-            let workItem = SlowWorkItem(
+            enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
                 rules: rules,
                 allowlist: allowlist,
                 ancestorAllowlist: ancestorAllowlist
-            )
-            switch slowQueue.tryEnqueue(workItem) {
-            case .enqueued:
-                metricsStorage.withLock { $0.slowQueueEnqueueCount += 1 }
-                slowSignal.signal()
-            case .full:
-                metricsStorage.withLock { $0.slowQueueDropCount += 1 }
-                logger.warning("SLOW-DROP cid=\(event.correlationID) pid=\(event.processID) path=\(event.path, privacy: .public) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
-                event.respond(true, false)
-                metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
-                let ancestors = processTree.ancestors(of: event.processIdentity)
-                postRespondHandler(event, .noRuleApplies, ancestors, 0)
-            }
+            ))
             return
         }
 
@@ -186,25 +174,28 @@ final class FileAuthPipeline: @unchecked Sendable {
             postRespondHandler(event, decision, hotAncestors, 0)
 
         case .processLevelOnly, .ancestryRequired:
-            let workItem = SlowWorkItem(
+            enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
                 rules: rules,
                 allowlist: allowlist,
                 ancestorAllowlist: ancestorAllowlist
-            )
-            let enqueueResult = slowQueue.tryEnqueue(workItem)
-            switch enqueueResult {
-            case .enqueued:
-                metricsStorage.withLock { $0.slowQueueEnqueueCount += 1 }
-                slowSignal.signal()
-            case .full:
-                metricsStorage.withLock { $0.slowQueueDropCount += 1 }
-                logger.warning("SLOW-DROP cid=\(event.correlationID) pid=\(event.processID) path=\(event.path, privacy: .public) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
-                event.respond(true, false)
-                metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
-                let ancestors = processTree.ancestors(of: event.processIdentity)
-                postRespondHandler(event, .noRuleApplies, ancestors, 0)
-            }
+            ))
+        }
+    }
+
+    private func enqueueForSlowPath(_ workItem: SlowWorkItem) {
+        switch slowQueue.tryEnqueue(workItem) {
+        case .enqueued:
+            metricsStorage.withLock { $0.slowQueueEnqueueCount += 1 }
+            slowSignal.signal()
+        case .full:
+            let event = workItem.fileEvent
+            metricsStorage.withLock { $0.slowQueueDropCount += 1 }
+            logger.warning("SLOW-DROP cid=\(event.correlationID) pid=\(event.processID) path=\(event.path, privacy: .public) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
+            event.respond(true, false)
+            metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
+            let ancestors = processTree.ancestors(of: event.processIdentity)
+            postRespondHandler(event, .noRuleApplies, ancestors, 0)
         }
     }
 

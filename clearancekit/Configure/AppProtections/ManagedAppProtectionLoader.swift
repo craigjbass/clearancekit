@@ -20,16 +20,11 @@
 //
 
 import AppKit
-import CommonCrypto
 import Foundation
 
 enum ManagedAppProtectionLoader {
     private static let preferencesDomain: CFString = XPCConstants.managedPreferencesDomain as CFString
     private static let appProtectionsKey: CFString = "AppProtections" as CFString
-
-    /// UUID v5 namespace used when deriving stable protection IDs from an app name.
-    /// This is the RFC 4122 URL namespace: 6ba7b811-9dad-11d1-80b4-00c04fd430c8
-    private static let uuidV5Namespace = UUID(uuidString: "6BA7B811-9DAD-11D1-80B4-00C04FD430C8")!
 
     /// Reads the managed AppProtections from CFPreferences.
     static func load() -> [AppProtection] {
@@ -64,7 +59,7 @@ enum ManagedAppProtectionLoader {
         if let idString = dict["ID"] as? String, let parsed = UUID(uuidString: idString) {
             id = parsed
         } else {
-            id = deterministicID(for: appName)
+            id = uuidV5(namespace: uuidV5URLNamespace, name: appName)
         }
 
         let bundleID = dict["BundleID"] as? String ?? ""
@@ -85,32 +80,5 @@ enum ManagedAppProtectionLoader {
     private static func appBundlePath(for bundleID: String) -> String {
         guard !bundleID.isEmpty else { return "" }
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path ?? ""
-    }
-
-    /// Derives a stable UUID v5 (RFC 4122, SHA-1) for a protection when no explicit
-    /// ID is provided. The name is the UTF-8 encoding of the AppName.
-    private static func deterministicID(for name: String) -> UUID {
-        var nsBytes = uuidV5Namespace.uuid
-        let nameBytes = Array(name.utf8)
-
-        var digest = [UInt8](repeating: 0, count: Int(CC_SHA1_DIGEST_LENGTH))
-        var ctx = CC_SHA1_CTX()
-        CC_SHA1_Init(&ctx)
-        withUnsafeBytes(of: &nsBytes) { ptr in
-            _ = CC_SHA1_Update(&ctx, ptr.baseAddress, CC_LONG(ptr.count))
-        }
-        CC_SHA1_Update(&ctx, nameBytes, CC_LONG(nameBytes.count))
-        CC_SHA1_Final(&digest, &ctx)
-
-        // Set version = 5 and RFC 4122 variant bits.
-        digest[6] = (digest[6] & 0x0F) | 0x50
-        digest[8] = (digest[8] & 0x3F) | 0x80
-
-        return UUID(uuid: (
-            digest[0],  digest[1],  digest[2],  digest[3],
-            digest[4],  digest[5],  digest[6],  digest[7],
-            digest[8],  digest[9],  digest[10], digest[11],
-            digest[12], digest[13], digest[14], digest[15]
-        ))
     }
 }

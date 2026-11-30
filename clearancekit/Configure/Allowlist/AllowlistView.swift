@@ -283,22 +283,12 @@ private struct AllowlistEntryRow: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    identifierText
-                    if entry.platformBinary {
-                        badge("apple")
-                    } else if !entry.teamID.isEmpty {
-                        badge(entry.teamID)
-                    }
+                    AllowlistEntryIdentity(criteria: entry.matchCriteria)
                     if source == .baseline {
-                        badge("baseline")
+                        TagBadge("baseline")
                     }
                 }
-                if !entry.signingID.isEmpty && !entry.processPath.isEmpty {
-                    Text(entry.processPath)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                AllowlistEntrySecondaryPath(criteria: entry.matchCriteria)
             }
             Spacer()
             if let url = issueURL {
@@ -309,34 +299,9 @@ private struct AllowlistEntryRow: View {
                 .controlSize(.mini)
             }
             if isEditable {
-                Button { onEdit() } label: {
-                    Image(systemName: "pencil")
-                }
-                .buttonStyle(.borderless)
-                Button { onDelete() } label: {
-                    Image(systemName: "trash")
-                        .foregroundColor(.red)
-                }
-                .buttonStyle(.borderless)
+                EditDeleteButtons(onEdit: onEdit, onDelete: onDelete)
             }
         }
-    }
-
-    private var identifierText: some View {
-        let text = entry.signingID.isEmpty ? entry.processPath : entry.signingID
-        return Text(text)
-            .font(.system(.body, design: .monospaced))
-            .lineLimit(1)
-    }
-
-    private func badge(_ label: String) -> some View {
-        Text(label)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(Color.secondary.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
     }
 }
 
@@ -355,68 +320,58 @@ private struct AncestorAllowlistEntryRow: View {
                     Image(systemName: "arrow.up.right.square")
                         .foregroundStyle(.secondary)
                         .font(.caption)
-                    identifierText
-                    if entry.platformBinary {
-                        badge("apple")
-                    } else if !entry.teamID.isEmpty {
-                        badge(entry.teamID)
-                    }
-                    badge("ancestor")
+                    AllowlistEntryIdentity(criteria: entry.matchCriteria)
+                    TagBadge("ancestor")
                 }
-                if !entry.signingID.isEmpty && !entry.processPath.isEmpty {
-                    Text(entry.processPath)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                AllowlistEntrySecondaryPath(criteria: entry.matchCriteria)
             }
             Spacer()
             if isEditable {
-                Button { onEdit() } label: {
-                    Image(systemName: "pencil")
-                }
-                .buttonStyle(.borderless)
-                Button { onDelete() } label: {
-                    Image(systemName: "trash")
-                        .foregroundColor(.red)
-                }
-                .buttonStyle(.borderless)
+                EditDeleteButtons(onEdit: onEdit, onDelete: onDelete)
             }
         }
     }
+}
 
-    private var identifierText: some View {
-        let text = entry.signingID.isEmpty ? entry.processPath : entry.signingID
-        return Text(text)
+// MARK: - Allowlist entry row parts
+
+private struct AllowlistEntryIdentity: View {
+    let criteria: ProcessMatchCriteria
+
+    var body: some View {
+        Text(criteria.signingID.isEmpty ? criteria.processPath : criteria.signingID)
             .font(.system(.body, design: .monospaced))
             .lineLimit(1)
+        if criteria.platformBinary {
+            TagBadge("apple")
+        } else if !criteria.teamID.isEmpty {
+            TagBadge(criteria.teamID)
+        }
     }
+}
 
-    private func badge(_ label: String) -> some View {
-        Text(label)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2)
-            .background(Color.secondary.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+private struct AllowlistEntrySecondaryPath: View {
+    let criteria: ProcessMatchCriteria
+
+    var body: some View {
+        if !criteria.signingID.isEmpty && !criteria.processPath.isEmpty {
+            Text(criteria.processPath)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
     }
 }
 
 // MARK: - AllowlistEntryEditView
 
+enum ProcessMatchType: String, CaseIterable {
+    case signingID = "Signing ID"
+    case processPath = "Process Path"
+}
+
 struct AllowlistEntryEditView: View {
-    enum MatchType: String, CaseIterable {
-        case signingID = "Signing ID"
-        case processPath = "Process Path"
-    }
-
-    @State private var matchType: MatchType
-    @State private var value: String
-    @State private var platformBinary: Bool
-    @State private var teamID: String
-
-    private let existing: AllowlistEntry?
+    let existing: AllowlistEntry?
     let onSave: (AllowlistEntry) -> Void
     let onCancel: () -> Void
 
@@ -424,98 +379,85 @@ struct AllowlistEntryEditView: View {
         self.existing = existing
         self.onSave = onSave
         self.onCancel = onCancel
-        if let e = existing {
-            _matchType      = State(initialValue: e.signingID.isEmpty ? .processPath : .signingID)
-            _value          = State(initialValue: e.signingID.isEmpty ? e.processPath : e.signingID)
-            _platformBinary = State(initialValue: e.platformBinary)
-            _teamID         = State(initialValue: e.teamID)
-        } else {
-            _matchType      = State(initialValue: .signingID)
-            _value          = State(initialValue: "")
-            _platformBinary = State(initialValue: false)
-            _teamID         = State(initialValue: "")
-        }
     }
 
-    private var isValid: Bool { !value.trimmingCharacters(in: .whitespaces).isEmpty }
-    private var isEditing: Bool { existing != nil }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(isEditing ? "Edit Allowlist Entry" : "Add Allowlist Entry")
-                .font(.headline)
-                .padding()
-
-            Divider()
-
-            Form {
-                Picker("Match by", selection: $matchType) {
-                    ForEach(MatchType.allCases, id: \.self) { type in
-                        Text(type.rawValue).tag(type)
-                    }
-                }
-                .pickerStyle(.segmented)
-
-                TextField(
-                    matchType == .signingID ? "com.example.app" : "/usr/bin/example",
-                    text: $value
-                )
-                .font(.system(.body, design: .monospaced))
-
-                Toggle("Platform binary (Apple)", isOn: $platformBinary)
-
-                if !platformBinary {
-                    TextField("Team ID (optional)", text: $teamID)
-                        .font(.system(.body, design: .monospaced))
-                }
-            }
-            .padding()
-
-            Divider()
-
-            HStack {
-                Spacer()
-                Button("Cancel") { onCancel() }
-                    .keyboardShortcut(.cancelAction)
-                Button(isEditing ? "Save" : "Add") {
-                    let trimmed = value.trimmingCharacters(in: .whitespaces)
-                    let entry = AllowlistEntry(
-                        id:             existing?.id ?? UUID(),
-                        signingID:      matchType == .signingID   ? trimmed : "",
-                        processPath:    matchType == .processPath ? trimmed : "",
-                        platformBinary: platformBinary,
-                        teamID:         platformBinary ? "" : teamID.trimmingCharacters(in: .whitespaces)
-                    )
-                    onSave(entry)
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!isValid)
-            }
-            .padding()
-        }
-        .frame(width: 420)
+        ProcessAllowlistEntryForm(
+            existing: existing,
+            copy: ProcessAllowlistEntryFormCopy(
+                addTitle: "Add Allowlist Entry",
+                editTitle: "Edit Allowlist Entry",
+                explanation: nil,
+                pickerLabel: "Match by",
+                signingIDPlaceholder: "com.example.app",
+                processPathPlaceholder: "/usr/bin/example"
+            ),
+            onSave: onSave,
+            onCancel: onCancel
+        )
     }
 }
 
 // MARK: - AncestorAllowlistEntryEditView
 
 struct AncestorAllowlistEntryEditView: View {
-    enum MatchType: String, CaseIterable {
-        case signingID = "Signing ID"
-        case processPath = "Process Path"
-    }
-
-    @State private var matchType: MatchType
-    @State private var value: String
-    @State private var platformBinary: Bool
-    @State private var teamID: String
-
-    private let existing: AncestorAllowlistEntry?
+    let existing: AncestorAllowlistEntry?
     let onSave: (AncestorAllowlistEntry) -> Void
     let onCancel: () -> Void
 
     init(existing: AncestorAllowlistEntry? = nil, onSave: @escaping (AncestorAllowlistEntry) -> Void, onCancel: @escaping () -> Void) {
         self.existing = existing
+        self.onSave = onSave
+        self.onCancel = onCancel
+    }
+
+    var body: some View {
+        ProcessAllowlistEntryForm(
+            existing: existing,
+            copy: ProcessAllowlistEntryFormCopy(
+                addTitle: "Add Ancestor Allowlist Entry",
+                editTitle: "Edit Ancestor Allowlist Entry",
+                explanation: "Allow access when any ancestor process in the calling chain matches this entry.",
+                pickerLabel: "Match ancestor by",
+                signingIDPlaceholder: "com.example.terminal",
+                processPathPlaceholder: "/usr/bin/bash"
+            ),
+            onSave: onSave,
+            onCancel: onCancel
+        )
+    }
+}
+
+// MARK: - ProcessAllowlistEntryForm
+
+private struct ProcessAllowlistEntryFormCopy {
+    let addTitle: String
+    let editTitle: String
+    let explanation: String?
+    let pickerLabel: String
+    let signingIDPlaceholder: String
+    let processPathPlaceholder: String
+}
+
+private struct ProcessAllowlistEntryForm<Scope: AllowlistMatchScope>: View {
+    @State private var matchType: ProcessMatchType
+    @State private var value: String
+    @State private var platformBinary: Bool
+    @State private var teamID: String
+
+    private let existing: ProcessAllowlistEntry<Scope>?
+    private let copy: ProcessAllowlistEntryFormCopy
+    let onSave: (ProcessAllowlistEntry<Scope>) -> Void
+    let onCancel: () -> Void
+
+    init(
+        existing: ProcessAllowlistEntry<Scope>?,
+        copy: ProcessAllowlistEntryFormCopy,
+        onSave: @escaping (ProcessAllowlistEntry<Scope>) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.existing = existing
+        self.copy = copy
         self.onSave = onSave
         self.onCancel = onCancel
         if let e = existing {
@@ -536,28 +478,30 @@ struct AncestorAllowlistEntryEditView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(isEditing ? "Edit Ancestor Allowlist Entry" : "Add Ancestor Allowlist Entry")
+            Text(isEditing ? copy.editTitle : copy.addTitle)
                 .font(.headline)
                 .padding()
 
-            Text("Allow access when any ancestor process in the calling chain matches this entry.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal)
-                .padding(.bottom, 4)
+            if let explanation = copy.explanation {
+                Text(explanation)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .padding(.bottom, 4)
+            }
 
             Divider()
 
             Form {
-                Picker("Match ancestor by", selection: $matchType) {
-                    ForEach(MatchType.allCases, id: \.self) { type in
+                Picker(copy.pickerLabel, selection: $matchType) {
+                    ForEach(ProcessMatchType.allCases, id: \.self) { type in
                         Text(type.rawValue).tag(type)
                     }
                 }
                 .pickerStyle(.segmented)
 
                 TextField(
-                    matchType == .signingID ? "com.example.terminal" : "/usr/bin/bash",
+                    matchType == .signingID ? copy.signingIDPlaceholder : copy.processPathPlaceholder,
                     text: $value
                 )
                 .font(.system(.body, design: .monospaced))
@@ -579,7 +523,7 @@ struct AncestorAllowlistEntryEditView: View {
                     .keyboardShortcut(.cancelAction)
                 Button(isEditing ? "Save" : "Add") {
                     let trimmed = value.trimmingCharacters(in: .whitespaces)
-                    let entry = AncestorAllowlistEntry(
+                    let entry = ProcessAllowlistEntry<Scope>(
                         id:             existing?.id ?? UUID(),
                         signingID:      matchType == .signingID   ? trimmed : "",
                         processPath:    matchType == .processPath ? trimmed : "",
@@ -654,7 +598,7 @@ private struct QuietListEntryRow: View {
 // MARK: - QuietListEntryEditView
 
 struct QuietListEntryEditView: View {
-    @State private var matchType: AllowlistEntryEditView.MatchType = .signingID
+    @State private var matchType: ProcessMatchType = .signingID
     @State private var value = ""
     @State private var platformBinary = false
     @State private var teamID = ""
@@ -693,7 +637,7 @@ struct QuietListEntryEditView: View {
 
             Form {
                 Picker("Match by", selection: $matchType) {
-                    ForEach(AllowlistEntryEditView.MatchType.allCases, id: \.self) { type in
+                    ForEach(ProcessMatchType.allCases, id: \.self) { type in
                         Text(type.rawValue).tag(type)
                     }
                 }

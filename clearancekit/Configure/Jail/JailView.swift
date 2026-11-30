@@ -125,22 +125,32 @@ private struct JailRuleRow: View {
                 Button("Edit", action: onEdit)
                 Button("Delete", role: .destructive, action: onDelete)
             }
-            Text("Jailed: \(rule.jailedSignature.description)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if rule.allowedPathPrefixes.isEmpty {
-                Text("No allowed paths — all file access denied")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            } else {
-                ForEach(rule.allowedPathPrefixes, id: \.self) { prefix in
-                    Text(prefix)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
-            }
+            JailRuleDetails(rule: rule)
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - JailRuleDetails
+
+private struct JailRuleDetails: View {
+    let rule: JailRule
+
+    var body: some View {
+        Text("Jailed: \(rule.jailedSignature.description)")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        if rule.allowedPathPrefixes.isEmpty {
+            Text("No allowed paths — all file access denied")
+                .font(.caption)
+                .foregroundStyle(.red)
+        } else {
+            ForEach(rule.allowedPathPrefixes, id: \.self) { prefix in
+                Text(prefix)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
@@ -153,20 +163,7 @@ private struct ManagedJailRuleRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(rule.name)
                 .font(.headline)
-            Text("Jailed: \(rule.jailedSignature.description)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if rule.allowedPathPrefixes.isEmpty {
-                Text("No allowed paths — all file access denied")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            } else {
-                ForEach(rule.allowedPathPrefixes, id: \.self) { prefix in
-                    Text(prefix)
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                }
-            }
+            JailRuleDetails(rule: rule)
         }
         .padding(.vertical, 4)
     }

@@ -6,7 +6,7 @@
 import SwiftUI
 import AppKit
 
-private enum ClearanceKitExportStep: Int, CaseIterable {
+private enum ClearanceKitExportStep: Int, ExportStep {
     case policy      = 1  // FAA rules + App Protections
     case enforcement = 2  // Jail rules + Allowlist
     case review      = 3  // Summary + Export
@@ -44,44 +44,13 @@ struct ClearanceKitExportView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            stepIndicator
+            ExportStepIndicator(currentStep: step)
             Divider()
             stepContent
             Divider()
             navigationFooter
         }
         .navigationTitle("Export as ClearanceKit")
-    }
-
-    // MARK: - Step indicator
-
-    private var stepIndicator: some View {
-        HStack(spacing: 0) {
-            ForEach(ClearanceKitExportStep.allCases, id: \.rawValue) { s in
-                HStack(spacing: 6) {
-                    ZStack {
-                        Circle()
-                            .fill(s.rawValue <= step.rawValue ? Color.accentColor : Color.secondary.opacity(0.3))
-                            .frame(width: 22, height: 22)
-                        Text("\(s.rawValue)")
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                    }
-                    Text(s.title)
-                        .font(.caption)
-                        .foregroundStyle(s == step ? .primary : .secondary)
-                }
-                if s != .review {
-                    Rectangle()
-                        .fill(Color.secondary.opacity(0.25))
-                        .frame(height: 1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 8)
-                }
-            }
-        }
-        .padding()
-        .background(Color(NSColor.windowBackgroundColor))
     }
 
     // MARK: - Step content

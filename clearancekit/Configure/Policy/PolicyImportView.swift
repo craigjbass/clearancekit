@@ -51,30 +51,15 @@ struct PolicyImportView: View {
                     Text(rule.protectedPathPrefix)
                         .font(.system(.body, design: .monospaced))
                         .fontWeight(.semibold)
-                    criterionGroup("Allowed signatures", rule.allowedSignatures.map(\.description))
-                    criterionGroup("Allowed process paths", rule.allowedProcessPaths)
-                    criterionGroup("Allowed ancestor signatures", rule.allowedAncestorSignatures.map(\.description))
-                    criterionGroup("Allowed ancestor paths", rule.allowedAncestorProcessPaths)
+                    CriterionGroup("Allowed signatures", rule.allowedSignatures.map(\.description))
+                    CriterionGroup("Allowed process paths", rule.allowedProcessPaths)
+                    CriterionGroup("Allowed ancestor signatures", rule.allowedAncestorSignatures.map(\.description))
+                    CriterionGroup("Allowed ancestor paths", rule.allowedAncestorProcessPaths)
                 }
                 .padding(.vertical, 4)
             }
         }
         .listStyle(.inset)
-    }
-
-    @ViewBuilder
-    private func criterionGroup(_ label: String, _ values: [String]) -> some View {
-        if !values.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                ForEach(values, id: \.self) { value in
-                    Text(value)
-                        .font(.system(.caption, design: .monospaced))
-                }
-            }
-        }
     }
 
     private var footer: some View {

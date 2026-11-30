@@ -210,13 +210,7 @@ private struct RuleRow: View {
                     .font(.system(.body, design: .monospaced))
                     .fontWeight(.semibold)
                 if !isEditable {
-                    Text("baseline")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Color.secondary.opacity(0.15))
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                    TagBadge("baseline")
                 }
                 Spacer()
                 if let source {
@@ -230,37 +224,11 @@ private struct RuleRow: View {
                     }
                 }
                 if isEditable {
-                    Button { onEdit() } label: {
-                        Image(systemName: "pencil")
-                    }
-                    .buttonStyle(.borderless)
-                    Button { onDelete() } label: {
-                        Image(systemName: "trash")
-                            .foregroundColor(.red)
-                    }
-                    .buttonStyle(.borderless)
+                    EditDeleteButtons(onEdit: onEdit, onDelete: onDelete)
                 }
             }
 
-            criterionGroup("Allowed process paths", rule.allowedProcessPaths)
-            criterionGroup("Allowed signatures", rule.allowedSignatures.map(\.description))
-            criterionGroup("Allowed ancestor paths", rule.allowedAncestorProcessPaths)
-            criterionGroup("Allowed ancestor signatures", rule.allowedAncestorSignatures.map(\.description))
-        }
-    }
-
-    @ViewBuilder
-    private func criterionGroup(_ label: String, _ values: [String]) -> some View {
-        if !values.isEmpty {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                ForEach(values, id: \.self) { value in
-                    Text(value)
-                        .font(.system(.caption, design: .monospaced))
-                }
-            }
+            RuleCriteriaList(rule: rule)
         }
     }
 }

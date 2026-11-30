@@ -50,19 +50,7 @@ enum ProcessEnumerator {
     }
 
     private static func codeSigningIDs(forPID pid: pid_t) -> (teamID: String, signingID: String) {
-        let attrs = [kSecGuestAttributePid: NSNumber(value: pid)] as CFDictionary
-        var code: SecCode?
-        guard SecCodeCopyGuestWithAttributes(nil, attrs, SecCSFlags(rawValue: 0), &code) == errSecSuccess,
-              let code else { return ("", "") }
-        var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, SecCSFlags(rawValue: 0), &staticCode) == errSecSuccess,
-              let staticCode else { return ("", "") }
-        var dict: CFDictionary?
-        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: 2), &dict) == errSecSuccess,
-              let info = dict as? [CFString: Any] else { return ("", "") }
-        let signingID = info[kSecCodeInfoIdentifier] as? String ?? ""
-        let rawTeamID = info[kSecCodeInfoTeamIdentifier] as? String ?? ""
-        let teamID = isApplePlatformBinary(staticCode) ? "apple" : rawTeamID
-        return (teamID, signingID)
+        guard let code = secCode(forPID: pid) else { return ("", "") }
+        return codeSigningInfo(for: code)
     }
 }

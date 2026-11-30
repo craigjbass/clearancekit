@@ -6,7 +6,7 @@
 import SwiftUI
 import AppKit
 
-private enum SantaExportStep: Int, CaseIterable {
+private enum SantaExportStep: Int, ExportStep {
     case selectSources = 1
     case selectRules   = 2
     case review        = 3
@@ -34,44 +34,13 @@ struct SantaExportView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            stepIndicator
+            ExportStepIndicator(currentStep: step)
             Divider()
             stepContent
             Divider()
             navigationFooter
         }
         .navigationTitle("Export as Santa")
-    }
-
-    // MARK: - Step indicator
-
-    private var stepIndicator: some View {
-        HStack(spacing: 0) {
-            ForEach(SantaExportStep.allCases, id: \.rawValue) { s in
-                HStack(spacing: 6) {
-                    ZStack {
-                        Circle()
-                            .fill(s.rawValue <= step.rawValue ? Color.accentColor : Color.secondary.opacity(0.3))
-                            .frame(width: 22, height: 22)
-                        Text("\(s.rawValue)")
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                    }
-                    Text(s.title)
-                        .font(.caption)
-                        .foregroundStyle(s == step ? .primary : .secondary)
-                }
-                if s != .review {
-                    Rectangle()
-                        .fill(Color.secondary.opacity(0.25))
-                        .frame(height: 1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.horizontal, 8)
-                }
-            }
-        }
-        .padding()
-        .background(Color(NSColor.windowBackgroundColor))
     }
 
     // MARK: - Step content

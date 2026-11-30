@@ -43,9 +43,23 @@ public struct ProcessMatchCriteria: Equatable {
     }
 }
 
-// MARK: - AllowlistEntry
+// MARK: - ProcessAllowlistEntry
 
-public struct AllowlistEntry: Identifiable, Codable {
+/// The process that a `ProcessAllowlistEntry` matches against.
+public protocol AllowlistMatchScope {}
+
+/// Matches the immediate calling process.
+public enum ImmediateProcessScope: AllowlistMatchScope {}
+
+/// Matches any ancestor in the calling-process chain. A match grants access
+/// globally — bypassing all FAA policy rules — regardless of the immediate
+/// process identity.
+public enum AncestorProcessScope: AllowlistMatchScope {}
+
+public typealias AllowlistEntry = ProcessAllowlistEntry<ImmediateProcessScope>
+public typealias AncestorAllowlistEntry = ProcessAllowlistEntry<AncestorProcessScope>
+
+public struct ProcessAllowlistEntry<Scope: AllowlistMatchScope>: Identifiable, Codable {
     public let id: UUID
     /// Signing ID to match. Empty if this is a path-based entry.
     public var signingID: String
@@ -73,49 +87,15 @@ public struct AllowlistEntry: Identifiable, Codable {
     public var matchCriteria: ProcessMatchCriteria {
         ProcessMatchCriteria(signingID: signingID, processPath: processPath, platformBinary: platformBinary, teamID: teamID)
     }
+}
 
+extension ProcessAllowlistEntry where Scope == ImmediateProcessScope {
     public func matches(processPath: String, signingID: String, teamID: String) -> Bool {
         matchCriteria.matches(processPath: processPath, signingID: signingID, teamID: teamID)
     }
 }
 
-// MARK: - AncestorAllowlistEntry
-
-/// An entry in the global ancestor allowlist.
-///
-/// When any ancestor in the calling-process chain matches this entry, access is
-/// granted globally — bypassing all FAA policy rules — regardless of the
-/// immediate process identity. This mirrors `AllowlistEntry` semantics but
-/// applies to the ancestry chain rather than the immediate caller.
-public struct AncestorAllowlistEntry: Identifiable, Codable {
-    public let id: UUID
-    /// Signing ID to match. Empty if this is a path-based entry.
-    public var signingID: String
-    /// Process executable path to match. Empty if this is a signing-ID-based entry.
-    public var processPath: String
-    /// If true, the ancestor must be an Apple platform binary (empty team ID).
-    public var platformBinary: Bool
-    /// Additional team ID constraint for non-platform-binary entries. Empty = any team.
-    public var teamID: String
-
-    public init(
-        id: UUID = UUID(),
-        signingID: String = "",
-        processPath: String = "",
-        platformBinary: Bool = false,
-        teamID: String = ""
-    ) {
-        self.id = id
-        self.signingID = signingID
-        self.processPath = processPath
-        self.platformBinary = platformBinary
-        self.teamID = teamID
-    }
-
-    public var matchCriteria: ProcessMatchCriteria {
-        ProcessMatchCriteria(signingID: signingID, processPath: processPath, platformBinary: platformBinary, teamID: teamID)
-    }
-
+extension ProcessAllowlistEntry where Scope == AncestorProcessScope {
     public func matchesAncestor(path: String, signingID: String, teamID: String) -> Bool {
         matchCriteria.matches(processPath: path, signingID: signingID, teamID: teamID)
     }
