@@ -393,23 +393,11 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func resolveSignatureIssue(approved: Bool) {
         guard let context else { return }
-        let repository = context.policyRepository
-        repository.resolveSignatureIssue(approved: approved)
+        context.policyRepository.resolveSignatureIssue(approved: approved)
         applyPolicyToFilter()
         applyJailRulesToFilter()
         applyAllowlistToFilter()
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(repository.encodedUserRules()) }
-        broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(repository.encodedUserAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(repository.encodedUserAncestorAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.quietListUpdated(repository.encodedUserQuietList()) }
-        broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(repository.encodedUserJailRules()) }
-        broadcaster.broadcastToAllClients { $0.bundleUpdaterSignaturesUpdated(repository.encodedBundleUpdaterSignatures()) }
-        let mcpEnabled = repository.mcpEnabled
-        let bundleProtectionEnabled = repository.bundleProtectionEnabled
-        let advancedModeEnabled = repository.advancedModeEnabled
-        broadcaster.broadcastToAllClients { $0.mcpEnabledUpdated(mcpEnabled) }
-        broadcaster.broadcastToAllClients { $0.bundleProtectionEnabledUpdated(bundleProtectionEnabled) }
-        broadcaster.broadcastToAllClients { $0.advancedModeEnabledUpdated(advancedModeEnabled) }
+        broadcaster.broadcastToAllClients { pushPolicySnapshot(to: $0, context: context) }
     }
 
     // MARK: - Resync
