@@ -3,7 +3,7 @@ set -euo pipefail
 
 git fetch --tags
 
-MARKETING_VERSION=$(grep -m1 'MARKETING_VERSION' clearancekit.xcodeproj/project.pbxproj | grep -oE '[0-9]+\.[0-9]+')
+MARKETING_VERSION=$(grep -m1 'MARKETING_VERSION' clearancekit.xcodeproj/project.xcproj | grep -oE '[0-9]+\.[0-9]+')
 SHORT_HASH=$(git rev-parse --short HEAD)
 
 NEXT_INCREMENT=$(git tag --list "v${MARKETING_VERSION}.*" \
