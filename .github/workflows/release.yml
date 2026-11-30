@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build-and-notarize:
-    runs-on: macos-26
+    runs-on: macos-27
     permissions:
       id-token: write      # required for GitHub attestation
       contents: write      # required to upload release assets
