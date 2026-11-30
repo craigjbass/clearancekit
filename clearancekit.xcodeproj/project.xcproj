@@ -135,7 +135,7 @@
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/clearancekit.app", "id": "4682563C2F2832C400839A1A", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/uk.craigbass.clearancekit.opfilter.systemextension", "id": "4682565C2F28331400839A1A", "type": "wrapper.system-extension", "index": false, "target-membership": [ { "build-phase": "clearancekit/copy/Embed System Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/$(PRODUCT_BUNDLE_PREFIX).opfilter.systemextension", "id": "4682565C2F28331400839A1A", "type": "wrapper.system-extension", "index": false, "target-membership": [ { "build-phase": "clearancekit/copy/Embed System Extensions", "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/clearancekitTests.xctest", "id": "EE4444444444444444440001", "type": "wrapper.cfbundle", "index": false },
       ],
     }, {
@@ -290,7 +290,7 @@
     }, {
       "name": "opfilter",
       "id": "4682565B2F28331400839A1A",
-      "product": "Products/uk.craigbass.clearancekit.opfilter.systemextension",
+      "product": "Products/$(PRODUCT_BUNDLE_PREFIX).opfilter.systemextension",
       "product-type": "system-extension",
       "build-phases": [
         {
