@@ -395,9 +395,9 @@ final class XPCServer: NSObject, @unchecked Sendable {
         guard let context else { return }
         context.policyRepository.resolveSignatureIssue(approved: approved)
         applyPolicyToFilter()
+        applyJailRulesToFilter()
         applyAllowlistToFilter()
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
-        broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(context.policyRepository.encodedUserAllowlist()) }
+        broadcaster.broadcastToAllClients { pushPolicySnapshot(to: $0, context: context) }
     }
 
     // MARK: - Resync

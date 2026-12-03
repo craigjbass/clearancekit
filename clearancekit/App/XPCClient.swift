@@ -15,8 +15,13 @@ import os
 
 struct PendingSignatureIssue: Identifiable, Equatable {
     let id = UUID()
-    let suspectRules: [FAARule]
-    let suspectAllowlist: [AllowlistEntry]
+    let suspectTables: SuspectTables
+
+    /// Throws `DecodingError` when the tables do not decode, which means the
+    /// GUI and opfilter versions differ.
+    init(notification: SignatureIssueNotification) throws {
+        suspectTables = try JSONDecoder().decode(SuspectTables.self, from: notification.suspectTablesData as Data)
+    }
 
     static func == (lhs: PendingSignatureIssue, rhs: PendingSignatureIssue) -> Bool {
         lhs.id == rhs.id
@@ -733,37 +738,19 @@ extension XPCClient: ClientProtocol {
     }
 
     nonisolated func signatureIssueDetected(_ issue: SignatureIssueNotification) {
-        let rules: [FAARule]
-        let allowlist: [AllowlistEntry]
-
-        if let data = issue.suspectRulesData {
-            guard let decoded = try? JSONDecoder().decode([FAARule].self, from: data as Data) else {
-                logger.fault("XPCClient: Failed to decode suspect rules — version mismatch, invalidating connection")
-                Task { @MainActor in self.handleServiceVersionMismatch() }
-                return
-            }
-            rules = decoded
-        } else {
-            rules = []
+        let pending: PendingSignatureIssue
+        do {
+            pending = try PendingSignatureIssue(notification: issue)
+        } catch let error as DecodingError {
+            logger.fault("XPCClient: Failed to decode suspect tables — version mismatch, invalidating connection: \(String(describing: error), privacy: .public)")
+            Task { @MainActor in self.handleServiceVersionMismatch() }
+            return
+        } catch {
+            fatalError("XPCClient: Unexpected error decoding suspect tables: \(error)")
         }
-
-        if let data = issue.suspectAllowlistData {
-            guard let decoded = try? JSONDecoder().decode([AllowlistEntry].self, from: data as Data) else {
-                logger.fault("XPCClient: Failed to decode suspect allowlist — version mismatch, invalidating connection")
-                Task { @MainActor in self.handleServiceVersionMismatch() }
-                return
-            }
-            allowlist = decoded
-        } else {
-            allowlist = []
-        }
-
-        logger.warning("XPCClient: Signature issue received — \(rules.count) suspect rule(s), \(allowlist.count) suspect allowlist entry/entries")
+        logger.warning("XPCClient: Signature issue received — \(pending.suspectTables.entryCount) suspect entry/entries")
         Task { @MainActor in
-            self.pendingSignatureIssue = PendingSignatureIssue(
-                suspectRules: rules,
-                suspectAllowlist: allowlist
-            )
+            self.pendingSignatureIssue = pending
         }
     }
 

@@ -257,24 +257,26 @@ public class RunningProcessInfo: NSObject, NSSecureCoding {
 public class SignatureIssueNotification: NSObject, NSSecureCoding {
     public static var supportsSecureCoding: Bool { true }
 
-    @objc public let suspectRulesData: NSData?
-    @objc public let suspectAllowlistData: NSData?
+    private static let suspectTablesDataKey = "suspectTablesData"
 
-    public init(suspectRulesData: NSData?, suspectAllowlistData: NSData?) {
-        self.suspectRulesData = suspectRulesData
-        self.suspectAllowlistData = suspectAllowlistData
+    /// The JSON of a `SuspectTables` value.
+    @objc public let suspectTablesData: NSData
+
+    public init(suspectTablesData: NSData) {
+        self.suspectTablesData = suspectTablesData
         super.init()
     }
 
     public required init?(coder: NSCoder) {
-        self.suspectRulesData = coder.decodeObject(of: NSData.self, forKey: "suspectRulesData")
-        self.suspectAllowlistData = coder.decodeObject(of: NSData.self, forKey: "suspectAllowlistData")
+        guard let suspectTablesData = coder.decodeObject(of: NSData.self, forKey: Self.suspectTablesDataKey) else {
+            return nil
+        }
+        self.suspectTablesData = suspectTablesData
         super.init()
     }
 
     public func encode(with coder: NSCoder) {
-        coder.encode(suspectRulesData, forKey: "suspectRulesData")
-        coder.encode(suspectAllowlistData, forKey: "suspectAllowlistData")
+        coder.encode(suspectTablesData, forKey: Self.suspectTablesDataKey)
     }
 }
 
