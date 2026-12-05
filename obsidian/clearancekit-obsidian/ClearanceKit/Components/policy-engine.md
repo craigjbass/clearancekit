@@ -84,7 +84,7 @@ See [[ADRs/features/ADR-F02-global-allowlist]].
 It conforms to the `PolicyDatabaseProtocol` seam declared in the same file and loads each tier via `DatabaseLoadResult<T>`:
 
 - `.ok(entries)` — signature verified, entries installed.
-- `.suspect(entries)` — signature failed. Suspect rules and allowlist entries are held in `pendingSuspect*` state and surfaced to the GUI as a `SignatureIssueNotification`. The GUI prompts the user with Touch ID to approve (re-sign) or reject (discard) the suspect data. Ancestor-allowlist suspects and jail-rule suspects are discarded immediately rather than surfaced, because their blast radius is higher than the cost of re-adding them.
+- `.suspect(entries)` — signature failed. The suspect contents of the user rules, allowlist, ancestor allowlist, quiet list, jail rules, bundle updaters and disabled baseline list are held in `pendingSuspect*` state and sent to the GUI in one `SignatureIssueNotification`. Until the user decides, each table fails closed: suspect rules and jail rules apply with no allowed paths, every baseline allowlist entry is disabled, and the other tables apply no suspect entries. Approve (Touch ID) re-signs each suspect table as it is. Reject writes each suspect table as empty. A table that verified keeps its rows. Suspect feature flags are not in the notification; they use fail-closed defaults until the next flag change re-signs the table.
 
 ## `PolicySigner` — EC-P256 signing
 

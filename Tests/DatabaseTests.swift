@@ -347,12 +347,71 @@ struct DatabaseTests {
         database.saveUserRules(originalRules)
 
         fixture.signingKey.failSigning(afterSuccessfulSignatures: 1)
-        database.saveUserRulesAndAllowlist(
-            [makeRule(prefix: "/replacement")],
-            [AllowlistEntry(id: UUID(), signingID: "com.example.a", processPath: "", platformBinary: false, teamID: "TEAM123456")]
-        )
+        database.saveSignatureIssueResolution(SignatureIssueResolution(
+            userRules: .replace([makeRule(prefix: "/replacement")]),
+            userAllowlist: .replace([AllowlistEntry(id: UUID(), signingID: "com.example.a", processPath: "", platformBinary: false, teamID: "TEAM123456")]),
+            userAncestorAllowlist: .keep,
+            userQuietList: .keep,
+            userJailRules: .keep,
+            bundleUpdaterSignatures: .keep,
+            userDisabledBaselineSigningIDs: .keep
+        ))
 
         #expect(loadedRows(database.loadUserRulesResult()) == originalRules)
         #expect(loadedRows(database.loadUserAllowlistResult()).isEmpty)
+    }
+
+    @Test("a signature issue resolution re-signs the replaced tables and leaves kept tables unchanged")
+    func signatureIssueResolutionReplacesOnlyNamedTables() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let keptRules = [makeRule(prefix: "/kept")]
+        database.saveUserRules(keptRules)
+        let jailRules = [JailRule(id: UUID(), name: "Jail", source: .user, jailedSignature: ProcessSignature(teamID: "TEAM123456", signingID: "com.example.d"), allowedPathPrefixes: ["/tmp"])]
+        let updaters = [BundleUpdaterSignature(id: UUID(), teamID: "TEAM123456", signingID: "com.example.updater")]
+        database.execute("INSERT INTO user_disabled_baseline_allowlist (signing_id) VALUES ('com.apple.suspect')")
+
+        database.saveSignatureIssueResolution(SignatureIssueResolution(
+            userRules: .keep,
+            userAllowlist: .keep,
+            userAncestorAllowlist: .replace([]),
+            userQuietList: .replace([]),
+            userJailRules: .replace(jailRules),
+            bundleUpdaterSignatures: .replace(updaters),
+            userDisabledBaselineSigningIDs: .replace([])
+        ))
+        let reopened = fixture.openDatabase()
+
+        #expect(loadedRows(reopened.loadUserRulesResult()) == keptRules)
+        #expect(isOK(reopened.loadUserJailRulesResult()))
+        #expect(loadedRows(reopened.loadUserJailRulesResult()) == jailRules)
+        #expect(loadedRows(reopened.loadBundleUpdaterSignaturesResult()) == updaters)
+        #expect(isOK(reopened.loadUserDisabledBaselineSigningIDsResult()))
+        #expect(loadedRows(reopened.loadUserDisabledBaselineSigningIDsResult()).isEmpty)
+        #expect(isOK(reopened.loadUserAncestorAllowlistResult()))
+        #expect(isOK(reopened.loadUserQuietListResult()))
+    }
+
+    @Test("an approved table whose signature row was removed loads as verified after the resolution")
+    func approvedTableWithRemovedSignatureRowLoadsAsVerified() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let rules = [makeRule()]
+        database.saveUserRules(rules)
+        database.execute("DELETE FROM data_signatures WHERE table_name = 'user_rules'")
+
+        database.saveSignatureIssueResolution(SignatureIssueResolution(
+            userRules: .replace(rules),
+            userAllowlist: .keep,
+            userAncestorAllowlist: .keep,
+            userQuietList: .keep,
+            userJailRules: .keep,
+            bundleUpdaterSignatures: .keep,
+            userDisabledBaselineSigningIDs: .keep
+        ))
+
+        #expect(isOK(fixture.openDatabase().loadUserRulesResult()))
     }
 }

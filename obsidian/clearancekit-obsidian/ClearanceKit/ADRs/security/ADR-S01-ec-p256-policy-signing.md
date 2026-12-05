@@ -54,3 +54,12 @@ Rule:
 `EpochRatchet.unsignedTableVerdict(storedEpoch:)` holds the decision. `TableSignatureService` reads the keychain epoch, and `Database.checkSignature` calls it when no signature row exists.
 
 Consequence: a reinstall that deletes the database but keeps the System Keychain items shows the signature warning for each table that had a save. Approve in the warning re-signs the tables that the warning shows, with an epoch above the keychain epoch. A suspect `feature_flags` table keeps its fail-closed defaults until the next flag change re-signs it.
+
+## Update 2026-12-05: one signature warning for every user table
+
+The signature warning now covers the user jail rules, ancestor allowlist, quiet list, bundle updaters and disabled baseline list, in addition to the user rules and allowlist. Before this update, opfilter failed closed on these tables but only wrote a log entry.
+
+- Approve re-signs each suspect table as it is and applies it.
+- Reject writes each suspect table as empty.
+- A table that verified keeps its rows in both cases.
+- `SignatureIssueNotification` has one optional key for each new table, so an older app and an older opfilter still decode it (AR-16).

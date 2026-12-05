@@ -497,13 +497,20 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     // MARK: - Signature issue resolution
 
-    fileprivate func resolveSignatureIssue(approved: Bool) {
+    fileprivate func resolveSignatureIssue(_ decision: SignatureIssueDecision) {
         guard let context else { return logNotConfigured("resolveSignatureIssue") }
-        context.policyRepository.resolveSignatureIssue(approved: approved)
+        context.policyRepository.resolveSignatureIssue(decision)
         applyPolicyToFilter()
         applyAllowlistToFilter()
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
-        broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(context.policyRepository.encodedUserAllowlist()) }
+        applyJailRulesToFilter()
+        let repository = context.policyRepository
+        broadcaster.broadcastToAllClients { $0.userRulesUpdated(repository.encodedUserRules()) }
+        broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(repository.encodedUserAllowlist()) }
+        broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(repository.encodedUserAncestorAllowlist()) }
+        broadcaster.broadcastToAllClients { $0.quietListUpdated(repository.encodedUserQuietList()) }
+        broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(repository.encodedUserJailRules()) }
+        broadcaster.broadcastToAllClients { $0.bundleUpdaterSignaturesUpdated(repository.encodedBundleUpdaterSignatures()) }
+        broadcaster.broadcastToAllClients { $0.disabledBaselineAllowlistUpdated(repository.encodedDisabledBaselineAllowlist()) }
     }
 
     // MARK: - Resync
@@ -941,17 +948,21 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
     }
 
     func approveSignatureIssue(withReply reply: @escaping () -> Void) {
-        resolveSignatureIssue(approved: true, withReply: reply)
+        resolveSignatureIssue(.approve, withReply: reply)
     }
 
     func rejectSignatureIssue(withReply reply: @escaping () -> Void) {
-        resolveSignatureIssue(approved: false, withReply: reply)
+        resolveSignatureIssue(.reject, withReply: reply)
     }
 
     func resolveSignatureIssue(approved: Bool, withReply reply: @escaping () -> Void) {
+        resolveSignatureIssue(approved ? .approve : .reject, withReply: reply)
+    }
+
+    private func resolveSignatureIssue(_ decision: SignatureIssueDecision, withReply reply: @escaping () -> Void) {
         guard let server else { reply(); return }
         server.serverQueue.async {
-            server.resolveSignatureIssue(approved: approved)
+            server.resolveSignatureIssue(decision)
             reply()
         }
     }

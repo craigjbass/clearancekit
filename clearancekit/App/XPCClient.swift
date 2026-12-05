@@ -11,18 +11,6 @@ import UserNotifications
 import os
 
 
-// MARK: - PendingSignatureIssue
-
-struct PendingSignatureIssue: Identifiable, Equatable {
-    let id = UUID()
-    let suspectRules: [FAARule]
-    let suspectAllowlist: [AllowlistEntry]
-
-    static func == (lhs: PendingSignatureIssue, rhs: PendingSignatureIssue) -> Bool {
-        lhs.id == rhs.id
-    }
-}
-
 nonisolated(unsafe) private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "xpc-client")
 
 @MainActor
@@ -851,25 +839,18 @@ extension XPCClient: ClientProtocol {
     }
 
     nonisolated func signatureIssueDetected(_ issue: SignatureIssueNotification) {
-        let rules: [FAARule]
-        let allowlist: [AllowlistEntry]
+        let pendingIssue: PendingSignatureIssue
         do {
-            rules = try issue.suspectRulesData.map { try JSONDecoder().decode([FAARule].self, from: $0 as Data) } ?? []
-            allowlist = try issue.suspectAllowlistData.map { try JSONDecoder().decode([AllowlistEntry].self, from: $0 as Data) } ?? []
-        } catch let error as DecodingError {
+            pendingIssue = try PendingSignatureIssue(decoding: issue)
+        } catch {
             logger.fault("XPCClient: Failed to decode suspect signature issue data — \(String(describing: error), privacy: .public) — version mismatch, invalidating connection")
             Task { @MainActor in self.handleServiceVersionMismatch() }
             return
-        } catch {
-            preconditionFailure("JSONDecoder.decode threw a non-DecodingError: \(error)")
         }
 
-        logger.warning("XPCClient: Signature issue received — \(rules.count) suspect rule(s), \(allowlist.count) suspect allowlist entry/entries")
+        logger.warning("XPCClient: Signature issue received — \(pendingIssue.suspectRules.count) suspect rule(s), \(pendingIssue.suspectAllowlist.count) suspect allowlist entry/entries, \(pendingIssue.suspectJailRules.count) suspect jail rule(s)")
         Task { @MainActor in
-            self.pendingSignatureIssue = PendingSignatureIssue(
-                suspectRules: rules,
-                suspectAllowlist: allowlist
-            )
+            self.pendingSignatureIssue = pendingIssue
         }
     }
 

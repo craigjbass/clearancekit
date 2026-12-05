@@ -808,10 +808,10 @@ EQHXZ8M8AV:*                                    # Any Google-signed binary</code
 
 <p>All policy mutations — creating, editing, or deleting rules, allowlist entries, jail rules, and app protections — require Touch ID authentication. This prevents malware from programmatically modifying your policy to grant itself access.</p>
 
-<p>The user policy database is also cryptographically signed. If the signature is invalid on load (indicating potential tampering), ClearanceKit shows a dialog listing the suspect entries. You can choose to:</p>
+<p>The user policy database is also cryptographically signed. If the signature is invalid on load (indicating potential tampering), ClearanceKit shows a dialog listing the suspect entries from your rules, allowlists, quiet list, jail rules, bundle updaters and disabled baseline entries. Until you choose, ClearanceKit does not apply the suspect entries. You can choose to:</p>
 <ul>
   <li><strong>Approve &amp; Sign</strong> — accept the current data and re-sign it (requires Touch ID).</li>
-  <li><strong>Clear Database</strong> — delete all user-created rules and allowlist entries and start fresh.</li>
+  <li><strong>Discard Suspect Data</strong> — empty every list shown in the dialog. Lists that passed verification are not changed.</li>
 </ul>
 
 <!-- ═══════════════════════════════════════════ -->

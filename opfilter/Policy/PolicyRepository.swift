@@ -30,9 +30,9 @@ protocol UserAllowlistStore: AnyObject {
     func saveUserAllowlist(_ entries: [AllowlistEntry])
 }
 
-/// Resolving a signature issue replaces both tables in one transaction.
+/// Resolving a signature issue replaces every suspect table in one transaction.
 protocol SignatureIssueResolutionStore: AnyObject {
-    func saveUserRulesAndAllowlist(_ rules: [FAARule], _ entries: [AllowlistEntry])
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution)
 }
 
 protocol UserAncestorAllowlistStore: AnyObject {
@@ -80,6 +80,16 @@ typealias PolicyDatabaseProtocol = UserRuleStore
 // MARK: - PolicyRepository
 
 private extension PolicyRepository.State {
+    var hasPendingSignatureIssue: Bool {
+        pendingSuspectUserRules != nil
+            || pendingSuspectUserAllowlist != nil
+            || pendingSuspectUserAncestorAllowlist != nil
+            || pendingSuspectUserQuietList != nil
+            || pendingSuspectUserJailRules != nil
+            || pendingSuspectBundleUpdaterSignatures != nil
+            || pendingSuspectUserDisabledBaselineSigningIDs != nil
+    }
+
     var disabledBaselineAllowlist: DisabledBaselineAllowlist {
         DisabledBaselineAllowlist(
             managedSigningIDs: managedDisabledBaselineSigningIDs,
@@ -110,6 +120,11 @@ final class PolicyRepository: @unchecked Sendable {
         var userJailRules: [JailRule] = []
         var pendingSuspectUserRules: [FAARule]?
         var pendingSuspectUserAllowlist: [AllowlistEntry]?
+        var pendingSuspectUserAncestorAllowlist: [AncestorAllowlistEntry]?
+        var pendingSuspectUserQuietList: [QuietListEntry]?
+        var pendingSuspectUserJailRules: [JailRule]?
+        var pendingSuspectBundleUpdaterSignatures: [BundleUpdaterSignature]?
+        var pendingSuspectUserDisabledBaselineSigningIDs: [String]?
         var featureFlags: [FeatureFlag] = []
         var mcpEnabled: Bool = false
         var bundleProtectionEnabled: Bool = true
@@ -166,17 +181,18 @@ final class PolicyRepository: @unchecked Sendable {
         case .ok(let entries):
             initialState.userAncestorAllowlist = entries
         case .suspect(let entries):
-            // Ancestor allowlist entries bypass all policy rules, so tampering is
-            // high impact. Silently discard and log — the user will notice that their
-            // ancestor entries are gone and can re-add them after investigating.
-            logger.warning("PolicyRepository: Signature issue for user_ancestor_allowlist — discarding \(entries.count) suspect entry/entries")
+            // Ancestor allowlist entries bypass all policy rules, so the suspect
+            // entries stay out of the filter until the GUI approves them.
+            initialState.pendingSuspectUserAncestorAllowlist = entries
+            logger.warning("PolicyRepository: Signature issue for user_ancestor_allowlist — \(entries.count) suspect entry/entries not applied, awaiting GUI resolution")
         }
 
         switch database.loadUserQuietListResult() {
         case .ok(let entries):
             initialState.userQuietList = entries
         case .suspect(let entries):
-            logger.warning("PolicyRepository: Signature issue for user_quiet_list — discarding \(entries.count) suspect entry/entries")
+            initialState.pendingSuspectUserQuietList = entries
+            logger.warning("PolicyRepository: Signature issue for user_quiet_list — \(entries.count) suspect entry/entries not applied, awaiting GUI resolution")
         }
 
         switch database.loadUserJailRulesResult() {
@@ -184,7 +200,8 @@ final class PolicyRepository: @unchecked Sendable {
             initialState.userJailRules = rules
         case .suspect(let rules):
             initialState.userJailRules = rules.map(\.lockedDown)
-            logger.fault("PolicyRepository: Signature issue for user_jail_rules — keeping \(rules.count) suspect rule(s) applied with no allowed paths")
+            initialState.pendingSuspectUserJailRules = rules
+            logger.fault("PolicyRepository: Signature issue for user_jail_rules — keeping \(rules.count) suspect rule(s) applied with no allowed paths, awaiting GUI resolution")
         }
 
         switch database.loadFeatureFlagsResult() {
@@ -216,14 +233,16 @@ final class PolicyRepository: @unchecked Sendable {
             initialState.userDisabledBaselineSigningIDs = Set(signingIDs)
         case .suspect(let signingIDs):
             initialState.userDisabledBaselineSigningIDs = Set(baselineAllowlist.map(\.signingID))
-            logger.fault("PolicyRepository: Signature issue for user_disabled_baseline_allowlist — ignoring \(signingIDs.count) suspect signing ID(s) and disabling every baseline entry")
+            initialState.pendingSuspectUserDisabledBaselineSigningIDs = signingIDs
+            logger.fault("PolicyRepository: Signature issue for user_disabled_baseline_allowlist — ignoring \(signingIDs.count) suspect signing ID(s) and disabling every baseline entry, awaiting GUI resolution")
         }
 
         switch database.loadBundleUpdaterSignaturesResult() {
         case .ok(let signatures):
             initialState.bundleUpdaterSignatures = signatures
         case .suspect(let signatures):
-            logger.warning("PolicyRepository: Signature issue for bundle_updater_signatures — discarding \(signatures.count) suspect signature(s)")
+            initialState.pendingSuspectBundleUpdaterSignatures = signatures
+            logger.warning("PolicyRepository: Signature issue for bundle_updater_signatures — \(signatures.count) suspect signature(s) not applied, awaiting GUI resolution")
         }
 
         self.storage = OSAllocatedUnfairLock(initialState: initialState)
@@ -617,37 +636,43 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Signature issue
 
     var hasPendingSignatureIssue: Bool {
-        storage.withLock { $0.pendingSuspectUserRules != nil || $0.pendingSuspectUserAllowlist != nil }
+        storage.withLock { $0.hasPendingSignatureIssue }
     }
 
     func pendingSignatureIssueNotification() -> SignatureIssueNotification? {
         storage.withLock { state -> SignatureIssueNotification? in
-            guard state.pendingSuspectUserRules != nil || state.pendingSuspectUserAllowlist != nil else { return nil }
-            guard let rulesData = try? JSONEncoder().encode(state.pendingSuspectUserRules ?? []),
-                  let allowlistData = try? JSONEncoder().encode(state.pendingSuspectUserAllowlist ?? []) else {
-                logger.fault("PolicyRepository: Failed to encode suspect data for signature issue notification")
-                return nil
-            }
+            guard state.hasPendingSignatureIssue else { return nil }
             return SignatureIssueNotification(
-                suspectRulesData: rulesData as NSData,
-                suspectAllowlistData: allowlistData as NSData
+                suspectRulesData: encodedSuspectRows(state.pendingSuspectUserRules ?? []),
+                suspectAllowlistData: encodedSuspectRows(state.pendingSuspectUserAllowlist ?? []),
+                suspectAncestorAllowlistData: encodedSuspectRows(state.pendingSuspectUserAncestorAllowlist ?? []),
+                suspectQuietListData: encodedSuspectRows(state.pendingSuspectUserQuietList ?? []),
+                suspectJailRulesData: encodedSuspectRows(state.pendingSuspectUserJailRules ?? []),
+                suspectBundleUpdaterSignaturesData: encodedSuspectRows(state.pendingSuspectBundleUpdaterSignatures ?? []),
+                suspectDisabledBaselineSigningIDsData: encodedSuspectRows(state.pendingSuspectUserDisabledBaselineSigningIDs ?? [])
             )
         }
     }
 
-    func resolveSignatureIssue(approved: Bool) {
+    /// Approve writes each suspect table back with a new signature. Reject
+    /// writes each suspect table as empty. A table that verified keeps its rows.
+    func resolveSignatureIssue(_ decision: SignatureIssueDecision) {
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
-        let (rules, allowlist): ([FAARule], [AllowlistEntry]) = storage.withLock { state in
-            let rules = approved ? (state.pendingSuspectUserRules ?? []) : []
-            let allowlist = approved ? (state.pendingSuspectUserAllowlist ?? []) : []
-            state.pendingSuspectUserRules = nil
-            state.pendingSuspectUserAllowlist = nil
-            state.userRules = rules
-            state.userAllowlist = allowlist
-            return (rules, allowlist)
+        let resolution = storage.withLock { state -> SignatureIssueResolution in
+            let resolution = SignatureIssueResolution(
+                userRules: tableReplacement(forSuspect: state.pendingSuspectUserRules, decision: decision),
+                userAllowlist: tableReplacement(forSuspect: state.pendingSuspectUserAllowlist, decision: decision),
+                userAncestorAllowlist: tableReplacement(forSuspect: state.pendingSuspectUserAncestorAllowlist, decision: decision),
+                userQuietList: tableReplacement(forSuspect: state.pendingSuspectUserQuietList, decision: decision),
+                userJailRules: tableReplacement(forSuspect: state.pendingSuspectUserJailRules, decision: decision),
+                bundleUpdaterSignatures: tableReplacement(forSuspect: state.pendingSuspectBundleUpdaterSignatures, decision: decision),
+                userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision)
+            )
+            state.apply(resolution)
+            return resolution
         }
-        database.saveUserRulesAndAllowlist(rules, allowlist)
+        database.saveSignatureIssueResolution(resolution)
     }
 
     // MARK: - Encoded views for broadcasting
@@ -731,6 +756,32 @@ final class PolicyRepository: @unchecked Sendable {
         }
         return data as NSData
     }
+}
+
+private extension PolicyRepository.State {
+    mutating func apply(_ resolution: SignatureIssueResolution) {
+        if case .replace(let rules) = resolution.userRules { userRules = rules }
+        if case .replace(let entries) = resolution.userAllowlist { userAllowlist = entries }
+        if case .replace(let entries) = resolution.userAncestorAllowlist { userAncestorAllowlist = entries }
+        if case .replace(let entries) = resolution.userQuietList { userQuietList = entries }
+        if case .replace(let rules) = resolution.userJailRules { userJailRules = rules }
+        if case .replace(let signatures) = resolution.bundleUpdaterSignatures { bundleUpdaterSignatures = signatures }
+        if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs { userDisabledBaselineSigningIDs = Set(signingIDs) }
+        pendingSuspectUserRules = nil
+        pendingSuspectUserAllowlist = nil
+        pendingSuspectUserAncestorAllowlist = nil
+        pendingSuspectUserQuietList = nil
+        pendingSuspectUserJailRules = nil
+        pendingSuspectBundleUpdaterSignatures = nil
+        pendingSuspectUserDisabledBaselineSigningIDs = nil
+    }
+}
+
+private func encodedSuspectRows<Row: Encodable>(_ rows: [Row]) -> NSData {
+    guard let data = try? JSONEncoder().encode(rows) else {
+        fatalError("PolicyRepository: Failed to encode suspect \(Row.self) rows — this is a bug")
+    }
+    return data as NSData
 }
 
 private func auditLogSensitiveFields(from flags: [FeatureFlag]) -> AuditLogSensitiveFields {

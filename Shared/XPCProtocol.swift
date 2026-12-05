@@ -256,28 +256,60 @@ public class RunningProcessInfo: NSObject, NSSecureCoding {
 
 // MARK: - SignatureIssueNotification
 
+/// Each field holds the JSON of one suspect table. A table that verified
+/// holds an empty JSON array. The fields after `suspectAllowlistData` came
+/// later: an older app ignores their keys, and an older opfilter does not
+/// send them, so they decode as nil.
 @objc(SignatureIssueNotification)
 public class SignatureIssueNotification: NSObject, NSSecureCoding {
     public static var supportsSecureCoding: Bool { true }
 
     @objc public let suspectRulesData: NSData?
     @objc public let suspectAllowlistData: NSData?
+    @objc public let suspectAncestorAllowlistData: NSData?
+    @objc public let suspectQuietListData: NSData?
+    @objc public let suspectJailRulesData: NSData?
+    @objc public let suspectBundleUpdaterSignaturesData: NSData?
+    @objc public let suspectDisabledBaselineSigningIDsData: NSData?
 
-    public init(suspectRulesData: NSData?, suspectAllowlistData: NSData?) {
+    public init(
+        suspectRulesData: NSData?,
+        suspectAllowlistData: NSData?,
+        suspectAncestorAllowlistData: NSData?,
+        suspectQuietListData: NSData?,
+        suspectJailRulesData: NSData?,
+        suspectBundleUpdaterSignaturesData: NSData?,
+        suspectDisabledBaselineSigningIDsData: NSData?
+    ) {
         self.suspectRulesData = suspectRulesData
         self.suspectAllowlistData = suspectAllowlistData
+        self.suspectAncestorAllowlistData = suspectAncestorAllowlistData
+        self.suspectQuietListData = suspectQuietListData
+        self.suspectJailRulesData = suspectJailRulesData
+        self.suspectBundleUpdaterSignaturesData = suspectBundleUpdaterSignaturesData
+        self.suspectDisabledBaselineSigningIDsData = suspectDisabledBaselineSigningIDsData
         super.init()
     }
 
     public required init?(coder: NSCoder) {
         self.suspectRulesData = coder.decodeObject(of: NSData.self, forKey: "suspectRulesData")
         self.suspectAllowlistData = coder.decodeObject(of: NSData.self, forKey: "suspectAllowlistData")
+        self.suspectAncestorAllowlistData = coder.decodeObject(of: NSData.self, forKey: "suspectAncestorAllowlistData")
+        self.suspectQuietListData = coder.decodeObject(of: NSData.self, forKey: "suspectQuietListData")
+        self.suspectJailRulesData = coder.decodeObject(of: NSData.self, forKey: "suspectJailRulesData")
+        self.suspectBundleUpdaterSignaturesData = coder.decodeObject(of: NSData.self, forKey: "suspectBundleUpdaterSignaturesData")
+        self.suspectDisabledBaselineSigningIDsData = coder.decodeObject(of: NSData.self, forKey: "suspectDisabledBaselineSigningIDsData")
         super.init()
     }
 
     public func encode(with coder: NSCoder) {
         coder.encode(suspectRulesData, forKey: "suspectRulesData")
         coder.encode(suspectAllowlistData, forKey: "suspectAllowlistData")
+        coder.encode(suspectAncestorAllowlistData, forKey: "suspectAncestorAllowlistData")
+        coder.encode(suspectQuietListData, forKey: "suspectQuietListData")
+        coder.encode(suspectJailRulesData, forKey: "suspectJailRulesData")
+        coder.encode(suspectBundleUpdaterSignaturesData, forKey: "suspectBundleUpdaterSignaturesData")
+        coder.encode(suspectDisabledBaselineSigningIDsData, forKey: "suspectDisabledBaselineSigningIDsData")
     }
 }
 
@@ -423,8 +455,9 @@ public protocol ServiceProtocol {
 
     // Database signature issue resolution. The GUI calls one of these after it
     // presents the issue to the user and obtains Touch ID authorisation.
-    // approveSignatureIssue: opfilter re-signs the suspect data and loads it.
-    // rejectSignatureIssue: opfilter clears all user rules and allowlist entries.
+    // approveSignatureIssue: opfilter re-signs each suspect table and loads it.
+    // rejectSignatureIssue: opfilter writes each suspect table as empty.
+    // A table that verified keeps its rows in both cases.
     func approveSignatureIssue(withReply reply: @escaping () -> Void)
     func rejectSignatureIssue(withReply reply: @escaping () -> Void)
 

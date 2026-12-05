@@ -23,16 +23,16 @@ struct DatabaseSignatureIssueView: View {
         }
         .frame(width: 600, height: 480)
         .confirmationDialog(
-            "Clear all user rules and allowlist entries?",
+            "Discard all suspect data?",
             isPresented: $isConfirmingClear,
             titleVisibility: .visible
         ) {
-            Button("Clear Database", role: .destructive) {
+            Button("Discard Suspect Data", role: .destructive) {
                 onResolve(false)
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("All user-configured rules and allowlist entries will be permanently deleted and cannot be recovered.")
+            Text("Every list shown here will be emptied and cannot be recovered. Lists that passed verification are not changed.")
         }
         .alert("Authentication Failed", isPresented: Binding(
             get: { authError != nil },
@@ -57,7 +57,7 @@ struct DatabaseSignatureIssueView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Database Signature Issue Detected")
                     .font(.headline)
-                Text("The stored data cannot be cryptographically verified and may have been tampered with. Review the policies below that would become active if you approve, then authenticate to sign them — or clear the database to discard all suspect data.")
+                Text("The stored data cannot be cryptographically verified and may have been tampered with. Review the entries below that would become active if you approve, then authenticate to sign them — or discard all suspect data.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -71,10 +71,10 @@ struct DatabaseSignatureIssueView: View {
 
     @ViewBuilder
     private var suspectDataList: some View {
-        if issue.suspectRules.isEmpty && issue.suspectAllowlist.isEmpty {
+        if !issue.hasSuspectData {
             VStack {
                 Spacer()
-                Text("No policies or allowlist entries found in the suspect data.")
+                Text("The suspect lists are empty. Approve to sign them, or discard them.")
                     .foregroundStyle(.secondary)
                 Spacer()
             }
@@ -91,7 +91,49 @@ struct DatabaseSignatureIssueView: View {
                 if !issue.suspectAllowlist.isEmpty {
                     Section("Suspect Allowlist Entries (\(issue.suspectAllowlist.count))") {
                         ForEach(issue.suspectAllowlist) { entry in
-                            SuspectAllowlistEntryRow(entry: entry)
+                            SuspectProcessEntryRow(entry: entry.matchCriteria)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                }
+                if !issue.suspectAncestorAllowlist.isEmpty {
+                    Section("Suspect Ancestor Allowlist Entries (\(issue.suspectAncestorAllowlist.count))") {
+                        ForEach(issue.suspectAncestorAllowlist) { entry in
+                            SuspectProcessEntryRow(entry: entry.matchCriteria)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                }
+                if !issue.suspectQuietList.isEmpty {
+                    Section("Suspect Quiet List Entries (\(issue.suspectQuietList.count))") {
+                        ForEach(issue.suspectQuietList) { entry in
+                            SuspectProcessEntryRow(entry: entry.matchCriteria)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                }
+                if !issue.suspectJailRules.isEmpty {
+                    Section("Suspect Jail Rules (\(issue.suspectJailRules.count))") {
+                        ForEach(issue.suspectJailRules) { rule in
+                            SuspectJailRuleRow(rule: rule)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                }
+                if !issue.suspectBundleUpdaterSignatures.isEmpty {
+                    Section("Suspect Bundle Updaters (\(issue.suspectBundleUpdaterSignatures.count))") {
+                        ForEach(issue.suspectBundleUpdaterSignatures) { signature in
+                            Text("\(signature.teamID):\(signature.signingID)")
+                                .font(.system(.body, design: .monospaced))
+                                .padding(.vertical, 4)
+                        }
+                    }
+                }
+                if !issue.suspectDisabledBaselineSigningIDs.isEmpty {
+                    Section("Suspect Disabled Baseline Entries (\(issue.suspectDisabledBaselineSigningIDs.count))") {
+                        ForEach(issue.suspectDisabledBaselineSigningIDs, id: \.self) { signingID in
+                            Text(signingID)
+                                .font(.system(.body, design: .monospaced))
                                 .padding(.vertical, 4)
                         }
                     }
@@ -108,7 +150,7 @@ struct DatabaseSignatureIssueView: View {
             Button(role: .destructive) {
                 isConfirmingClear = true
             } label: {
-                Label("Clear Database", systemImage: "trash")
+                Label("Discard Suspect Data", systemImage: "trash")
             }
             Spacer()
             Button {
@@ -152,10 +194,10 @@ private struct SuspectRuleRow: View {
     }
 }
 
-// MARK: - SuspectAllowlistEntryRow
+// MARK: - SuspectProcessEntryRow
 
-private struct SuspectAllowlistEntryRow: View {
-    let entry: AllowlistEntry
+private struct SuspectProcessEntryRow: View {
+    let entry: ProcessMatchCriteria
 
     var body: some View {
         HStack(spacing: 8) {
@@ -174,6 +216,26 @@ private struct SuspectAllowlistEntryRow: View {
                 TagBadge("apple")
             } else if !entry.teamID.isEmpty {
                 TagBadge(entry.teamID)
+            }
+        }
+    }
+}
+
+// MARK: - SuspectJailRuleRow
+
+private struct SuspectJailRuleRow: View {
+    let rule: JailRule
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(rule.name)
+                .fontWeight(.semibold)
+            Text(rule.jailedSignature.description)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(.secondary)
+            ForEach(rule.allowedPathPrefixes, id: \.self) { prefix in
+                Text(prefix)
+                    .font(.system(.caption, design: .monospaced))
             }
         }
     }

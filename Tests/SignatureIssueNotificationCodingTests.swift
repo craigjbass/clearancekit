@@ -1,0 +1,128 @@
+//
+//  SignatureIssueNotificationCodingTests.swift
+//  clearancekitTests
+//
+
+import Foundation
+import Testing
+
+private let notificationClasses: [AnyClass] = [SignatureIssueNotification.self, NSData.self]
+
+private func json<Row: Encodable>(_ rows: [Row]) throws -> NSData {
+    try JSONEncoder().encode(rows) as NSData
+}
+
+private func makeJailRule() -> JailRule {
+    JailRule(
+        name: "Jailed tool",
+        jailedSignature: ProcessSignature(teamID: "TEAM000001", signingID: "com.example.tool"),
+        allowedPathPrefixes: ["/Users/alice"]
+    )
+}
+
+@Suite("SignatureIssueNotification secure coding")
+struct SignatureIssueNotificationCodingTests {
+
+    @Test("every table survives a secure-coding round trip")
+    func everyTableRoundTrips() throws {
+        let jailRule = makeJailRule()
+        let notification = SignatureIssueNotification(
+            suspectRulesData: try json([FAARule]()),
+            suspectAllowlistData: try json([AllowlistEntry]()),
+            suspectAncestorAllowlistData: try json([AncestorAllowlistEntry]()),
+            suspectQuietListData: try json([QuietListEntry]()),
+            suspectJailRulesData: try json([jailRule]),
+            suspectBundleUpdaterSignaturesData: try json([BundleUpdaterSignature]()),
+            suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"])
+        )
+
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
+        let decoded = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClasses: notificationClasses, from: archive) as? SignatureIssueNotification)
+
+        let issue = try PendingSignatureIssue(decoding: decoded)
+        #expect(issue.suspectJailRules == [jailRule])
+        #expect(issue.suspectDisabledBaselineSigningIDs == ["com.apple.finder"])
+    }
+
+    @Test("a notification from an older opfilter decodes with empty new tables")
+    func olderOpfilterNotificationDecodes() throws {
+        let rule = FAARule(protectedPathPrefix: "/protected")
+        let archiver = NSKeyedArchiver(requiringSecureCoding: true)
+        archiver.setClassName("SignatureIssueNotification", for: OlderOpfilterSignatureIssueNotification.self)
+        archiver.encode(OlderOpfilterSignatureIssueNotification(rulesData: try json([rule])), forKey: NSKeyedArchiveRootObjectKey)
+        archiver.finishEncoding()
+
+        let decoded = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClasses: notificationClasses, from: archiver.encodedData) as? SignatureIssueNotification)
+
+        let issue = try PendingSignatureIssue(decoding: decoded)
+        #expect(issue.suspectRules == [rule])
+        #expect(issue.suspectJailRules.isEmpty)
+        #expect(issue.suspectAncestorAllowlist.isEmpty)
+        #expect(issue.suspectQuietList.isEmpty)
+        #expect(issue.suspectBundleUpdaterSignatures.isEmpty)
+        #expect(issue.suspectDisabledBaselineSigningIDs.isEmpty)
+    }
+
+    @Test("an older app decodes a notification from a newer opfilter")
+    func olderAppDecodesNewerNotification() throws {
+        let rule = FAARule(protectedPathPrefix: "/protected")
+        let notification = SignatureIssueNotification(
+            suspectRulesData: try json([rule]),
+            suspectAllowlistData: try json([AllowlistEntry]()),
+            suspectAncestorAllowlistData: try json([AncestorAllowlistEntry]()),
+            suspectQuietListData: try json([QuietListEntry]()),
+            suspectJailRulesData: try json([makeJailRule()]),
+            suspectBundleUpdaterSignaturesData: try json([BundleUpdaterSignature]()),
+            suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"])
+        )
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
+
+        let unarchiver = try NSKeyedUnarchiver(forReadingFrom: archive)
+        unarchiver.setClass(OlderOpfilterSignatureIssueNotification.self, forClassName: "SignatureIssueNotification")
+        let decoded = try #require(unarchiver.decodeObject(of: OlderOpfilterSignatureIssueNotification.self, forKey: NSKeyedArchiveRootObjectKey))
+
+        #expect(try JSONDecoder().decode([FAARule].self, from: try #require(decoded.rulesData) as Data) == [rule])
+    }
+
+    @Test("suspect data that does not decode throws a decoding error")
+    func malformedSuspectDataThrows() {
+        let notification = SignatureIssueNotification(
+            suspectRulesData: nil,
+            suspectAllowlistData: nil,
+            suspectAncestorAllowlistData: nil,
+            suspectQuietListData: nil,
+            suspectJailRulesData: Data("not json".utf8) as NSData,
+            suspectBundleUpdaterSignaturesData: nil,
+            suspectDisabledBaselineSigningIDsData: nil
+        )
+
+        #expect(throws: DecodingError.self) { try PendingSignatureIssue(decoding: notification) }
+    }
+}
+
+/// The shape of SignatureIssueNotification before the jail rule, ancestor
+/// allowlist, quiet list, bundle updater and disabled baseline fields.
+@objc(OlderOpfilterSignatureIssueNotification)
+private final class OlderOpfilterSignatureIssueNotification: NSObject, NSSecureCoding {
+    static var supportsSecureCoding: Bool { true }
+
+    let rulesData: NSData?
+    let allowlistData: NSData?
+
+    init(rulesData: NSData) {
+        self.rulesData = rulesData
+        self.allowlistData = nil
+        super.init()
+    }
+
+    required init?(coder: NSCoder) {
+        rulesData = coder.decodeObject(of: NSData.self, forKey: "suspectRulesData")
+        allowlistData = coder.decodeObject(of: NSData.self, forKey: "suspectAllowlistData")
+        super.init()
+    }
+
+    func encode(with coder: NSCoder) {
+        coder.encode(rulesData, forKey: "suspectRulesData")
+        coder.encode(allowlistData, forKey: "suspectAllowlistData")
+    }
+}

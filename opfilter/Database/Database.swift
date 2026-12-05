@@ -330,13 +330,6 @@ final class Database {
         replace(.userAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAllowlistEntry) }
     }
 
-    func saveUserRulesAndAllowlist(_ rules: [FAARule], _ entries: [AllowlistEntry]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            try replaceRows(of: .userRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertRule) }
-            try replaceRows(of: .userAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAllowlistEntry) }
-        }
-    }
-
     private func readUserAllowlist() -> [AllowlistEntry] {
         var entries: [AllowlistEntry] = []
         query("""
@@ -646,13 +639,15 @@ final class Database {
 
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) {
         replace(.userDisabledBaselineAllowlist, content: canonicalDisabledBaselineJSON(signingIDs)) {
-            for signingID in signingIDs {
-                execute(
-                    "INSERT INTO user_disabled_baseline_allowlist (signing_id) VALUES (?)",
-                    bindings: [.text(signingID)]
-                )
-            }
+            signingIDs.forEach(insertDisabledBaselineSigningID)
         }
+    }
+
+    private func insertDisabledBaselineSigningID(_ signingID: String) {
+        execute(
+            "INSERT INTO user_disabled_baseline_allowlist (signing_id) VALUES (?)",
+            bindings: [.text(signingID)]
+        )
     }
 
     private func readUserDisabledBaselineSigningIDs() -> [String] {
@@ -668,6 +663,34 @@ final class Database {
             fatalError("Database: Failed to JSON-encode disabled baseline signing IDs — [String] must always be encodable")
         }
         return encoded
+    }
+
+    // MARK: - Signature issue resolution
+
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
+        inTransaction { () throws(SignedWriteFailure) in
+            if case .replace(let rules) = resolution.userRules {
+                try replaceRows(of: .userRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertRule) }
+            }
+            if case .replace(let entries) = resolution.userAllowlist {
+                try replaceRows(of: .userAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAllowlistEntry) }
+            }
+            if case .replace(let entries) = resolution.userAncestorAllowlist {
+                try replaceRows(of: .userAncestorAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAncestorAllowlistEntry) }
+            }
+            if case .replace(let entries) = resolution.userQuietList {
+                try replaceRows(of: .userQuietList, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertQuietListEntry) }
+            }
+            if case .replace(let rules) = resolution.userJailRules {
+                try replaceRows(of: .userJailRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertJailRule) }
+            }
+            if case .replace(let signatures) = resolution.bundleUpdaterSignatures {
+                try replaceRows(of: .bundleUpdaterSignatures, content: canonicalJSON(signatures, id: \.id)) { signatures.forEach(insertBundleUpdaterSignature) }
+            }
+            if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs {
+                try replaceRows(of: .userDisabledBaselineAllowlist, content: canonicalDisabledBaselineJSON(signingIDs)) { signingIDs.forEach(insertDisabledBaselineSigningID) }
+            }
+        }
     }
 
     // MARK: - ACL migration

@@ -16,6 +16,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     var featureFlagsResult: DatabaseLoadResult<FeatureFlag> = .ok([])
     var userQuietListResult: DatabaseLoadResult<QuietListEntry> = .ok([])
     var userDisabledBaselineResult: DatabaseLoadResult<String> = .ok([])
+    var bundleUpdaterSignaturesResult: DatabaseLoadResult<BundleUpdaterSignature> = .ok([])
 
     private(set) var savedRules: [FAARule] = []
     private(set) var savedAllowlist: [AllowlistEntry] = []
@@ -25,14 +26,15 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     private(set) var savedQuietList: [QuietListEntry] = []
     private(set) var savedUserDisabledBaseline: [String] = []
     var beforeUserRulesSave: (() -> Void)?
-    private(set) var savedRulesAndAllowlistTogether: [(rules: [FAARule], allowlist: [AllowlistEntry])] = []
+    private(set) var savedBundleUpdaterSignatures: [BundleUpdaterSignature] = []
+    private(set) var savedResolutions: [SignatureIssueResolution] = []
 
     func loadUserRulesResult() -> DatabaseLoadResult<FAARule> { userRulesResult }
     func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry> { userAllowlistResult }
     func loadUserAncestorAllowlistResult() -> DatabaseLoadResult<AncestorAllowlistEntry> { userAncestorAllowlistResult }
     func loadUserJailRulesResult() -> DatabaseLoadResult<JailRule> { userJailRulesResult }
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { featureFlagsResult }
-    func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { .ok([]) }
+    func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { bundleUpdaterSignaturesResult }
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { userQuietListResult }
     func saveUserRules(_ rules: [FAARule]) {
         requireUniqueIDs(rules.map(\.id), table: "user_rules")
@@ -45,7 +47,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
     func saveUserJailRules(_ rules: [JailRule]) { requireUniqueIDs(rules.map(\.id), table: "user_jail_rules"); savedJailRules = rules }
     func saveFeatureFlags(_ flags: [FeatureFlag]) { savedFeatureFlags = flags }
-    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {}
+    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) { savedBundleUpdaterSignatures = signatures }
     func saveUserQuietList(_ entries: [QuietListEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_quiet_list"); savedQuietList = entries }
 
     // The real tables use `id TEXT PRIMARY KEY`, and Database.execute stops
@@ -54,10 +56,15 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
         guard Set(ids).count != ids.count else { return }
         Issue.record("FakeDatabase: duplicate id saved to \(table)")
     }
-    func saveUserRulesAndAllowlist(_ rules: [FAARule], _ entries: [AllowlistEntry]) {
-        savedRulesAndAllowlistTogether.append((rules, entries))
-        savedRules = rules
-        savedAllowlist = entries
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
+        savedResolutions.append(resolution)
+        if case .replace(let rules) = resolution.userRules { savedRules = rules }
+        if case .replace(let entries) = resolution.userAllowlist { savedAllowlist = entries }
+        if case .replace(let entries) = resolution.userAncestorAllowlist { savedAncestorAllowlist = entries }
+        if case .replace(let entries) = resolution.userQuietList { savedQuietList = entries }
+        if case .replace(let rules) = resolution.userJailRules { savedJailRules = rules }
+        if case .replace(let signatures) = resolution.bundleUpdaterSignatures { savedBundleUpdaterSignatures = signatures }
+        if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs { savedUserDisabledBaseline = signingIDs }
     }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
@@ -83,6 +90,25 @@ private func makeAncestorEntry(id: UUID = UUID(), signingID: String = "com.examp
 
 private func makeQuietEntry(id: UUID = UUID(), signingID: String = "com.example.noisy") -> QuietListEntry {
     QuietListEntry(id: id, signingID: signingID, processPath: "", platformBinary: false, teamID: "TEAM123")
+}
+
+private func replacedIDs<Scope>(_ replacement: TableReplacement<ProcessAllowlistEntry<Scope>>) -> TableReplacement<UUID> {
+    switch replacement {
+    case .keep: .keep
+    case .replace(let entries): .replace(entries.map(\.id))
+    }
+}
+
+private func makeJailRule() -> JailRule {
+    JailRule(
+        name: "Jailed tool",
+        jailedSignature: ProcessSignature(teamID: "TEAM000001", signingID: "com.example.tool"),
+        allowedPathPrefixes: ["/Users/alice"]
+    )
+}
+
+private func makeBundleUpdater() -> BundleUpdaterSignature {
+    BundleUpdaterSignature(id: UUID(), teamID: "TEAM000001", signingID: "com.example.updater")
 }
 
 // MARK: - PolicyRepositoryTests
@@ -177,15 +203,15 @@ struct PolicyRepositoryTests {
         #expect(!repo.mergedAllowlist().contains { $0.id == entry.id })
     }
 
-    @Test("suspect ancestor allowlist is silently discarded")
-    func suspectAncestorAllowlistIsSilentlyDiscarded() {
+    @Test("a suspect ancestor allowlist is not applied and sets the pending issue")
+    func suspectAncestorAllowlistIsNotAppliedAndSetsPendingIssue() {
         let entry = makeAncestorEntry()
         let db = FakeDatabase()
         db.userAncestorAllowlistResult = .suspect([entry])
 
         let repo = PolicyRepository(database: db)
 
-        #expect(!repo.hasPendingSignatureIssue)
+        #expect(repo.hasPendingSignatureIssue)
         #expect(repo.mergedAncestorAllowlist().isEmpty)
     }
 
@@ -526,15 +552,15 @@ struct PolicyRepositoryTests {
         #expect(repo.mergedQuietList().contains { $0.id == entry.id })
     }
 
-    @Test("suspect user quiet list is discarded without a pending issue")
-    func suspectUserQuietListIsDiscarded() {
+    @Test("a suspect user quiet list is not applied and sets the pending issue")
+    func suspectUserQuietListIsNotAppliedAndSetsPendingIssue() {
         let entry = makeQuietEntry()
         let db = FakeDatabase()
         db.userQuietListResult = .suspect([entry])
 
         let repo = PolicyRepository(database: db)
 
-        #expect(!repo.hasPendingSignatureIssue)
+        #expect(repo.hasPendingSignatureIssue)
         #expect(repo.mergedQuietList().map(\.id) == baselineQuietList.map(\.id))
     }
 
@@ -695,7 +721,7 @@ struct PolicyRepositoryTests {
         db.userRulesResult = .suspect([suspect])
         let repo = PolicyRepository(database: db)
 
-        repo.resolveSignatureIssue(approved: true)
+        repo.resolveSignatureIssue(.approve)
 
         #expect(repo.mergedRules().filter { $0.id == suspect.id } == [suspect])
         #expect(!repo.hasPendingSignatureIssue)
@@ -709,7 +735,7 @@ struct PolicyRepositoryTests {
         db.userRulesResult = .suspect([suspect])
         let repo = PolicyRepository(database: db)
 
-        repo.resolveSignatureIssue(approved: false)
+        repo.resolveSignatureIssue(.reject)
 
         #expect(!repo.mergedRules().contains { $0.id == suspect.id })
         #expect(!repo.hasPendingSignatureIssue)
@@ -725,11 +751,11 @@ struct PolicyRepositoryTests {
         db.userAllowlistResult = .suspect([suspectEntry])
         let repo = PolicyRepository(database: db)
 
-        repo.resolveSignatureIssue(approved: true)
+        repo.resolveSignatureIssue(.approve)
 
-        #expect(db.savedRulesAndAllowlistTogether.count == 1)
-        #expect(db.savedRulesAndAllowlistTogether.first?.rules == [suspectRule])
-        #expect(db.savedRulesAndAllowlistTogether.first?.allowlist.map(\.id) == [suspectEntry.id])
+        #expect(db.savedResolutions.count == 1)
+        #expect(db.savedResolutions.first?.userRules == .replace([suspectRule]))
+        #expect(db.savedResolutions.first.map { replacedIDs($0.userAllowlist) } == .replace([suspectEntry.id]))
     }
 
     @Test("resolveSignatureIssue approved restores suspect allowlist")
@@ -739,10 +765,214 @@ struct PolicyRepositoryTests {
         db.userAllowlistResult = .suspect([suspect])
         let repo = PolicyRepository(database: db)
 
-        repo.resolveSignatureIssue(approved: true)
+        repo.resolveSignatureIssue(.approve)
 
         #expect(repo.mergedAllowlist().contains { $0.id == suspect.id })
         #expect(!repo.hasPendingSignatureIssue)
+    }
+
+    @Test("approve of a suspect allowlist keeps the verified user rules")
+    func approveOfSuspectAllowlistKeepsVerifiedRules() {
+        let verifiedRule = makeRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([verifiedRule])
+        db.userAllowlistResult = .suspect([makeEntry()])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(repo.mergedRules().contains { $0.id == verifiedRule.id })
+        #expect(db.savedResolutions.first?.userRules == .keep)
+    }
+
+    @Test("reject of a suspect jail rule table keeps the verified user rules and allowlist")
+    func rejectOfSuspectJailRulesKeepsVerifiedTables() {
+        let verifiedRule = makeRule()
+        let verifiedEntry = makeEntry()
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([verifiedRule])
+        db.userAllowlistResult = .ok([verifiedEntry])
+        db.userJailRulesResult = .suspect([makeJailRule()])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(repo.mergedRules().contains { $0.id == verifiedRule.id })
+        #expect(repo.mergedAllowlist().contains { $0.id == verifiedEntry.id })
+        #expect(db.savedResolutions.first?.userRules == .keep)
+        #expect(db.savedResolutions.first.map { replacedIDs($0.userAllowlist) } == .keep)
+    }
+
+    @Test("approve of suspect jail rules re-signs them and applies their allowed paths")
+    func approveOfSuspectJailRulesAppliesThem() {
+        let suspect = makeJailRule()
+        let db = FakeDatabase()
+        db.userJailRulesResult = .suspect([suspect])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(repo.mergedJailRules() == [suspect])
+        #expect(db.savedJailRules == [suspect])
+        #expect(!repo.hasPendingSignatureIssue)
+    }
+
+    @Test("reject of suspect jail rules removes them and writes an empty table")
+    func rejectOfSuspectJailRulesRemovesThem() {
+        let db = FakeDatabase()
+        db.userJailRulesResult = .suspect([makeJailRule()])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(repo.mergedJailRules().isEmpty)
+        #expect(db.savedResolutions.first?.userJailRules == .replace([]))
+        #expect(!repo.hasPendingSignatureIssue)
+    }
+
+    @Test("approve of a suspect ancestor allowlist re-signs it and applies it")
+    func approveOfSuspectAncestorAllowlistAppliesIt() {
+        let suspect = makeAncestorEntry()
+        let db = FakeDatabase()
+        db.userAncestorAllowlistResult = .suspect([suspect])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(repo.mergedAncestorAllowlist().map(\.id) == [suspect.id])
+        #expect(db.savedResolutions.first.map { replacedIDs($0.userAncestorAllowlist) } == .replace([suspect.id]))
+    }
+
+    @Test("reject of a suspect ancestor allowlist writes an empty table")
+    func rejectOfSuspectAncestorAllowlistWritesEmptyTable() {
+        let db = FakeDatabase()
+        db.userAncestorAllowlistResult = .suspect([makeAncestorEntry()])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(repo.mergedAncestorAllowlist().isEmpty)
+        #expect(db.savedResolutions.first.map { replacedIDs($0.userAncestorAllowlist) } == .replace([]))
+    }
+
+    @Test("approve of a suspect quiet list re-signs it and applies it")
+    func approveOfSuspectQuietListAppliesIt() {
+        let suspect = makeQuietEntry()
+        let db = FakeDatabase()
+        db.userQuietListResult = .suspect([suspect])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(repo.mergedQuietList().contains { $0.id == suspect.id })
+        #expect(db.savedQuietList == [suspect])
+    }
+
+    @Test("reject of a suspect quiet list writes an empty table")
+    func rejectOfSuspectQuietListWritesEmptyTable() {
+        let suspect = makeQuietEntry()
+        let db = FakeDatabase()
+        db.userQuietListResult = .suspect([suspect])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(!repo.mergedQuietList().contains { $0.id == suspect.id })
+        #expect(db.savedResolutions.first?.userQuietList == .replace([]))
+    }
+
+    @Test("a suspect bundle updater table is not applied and sets the pending issue")
+    func suspectBundleUpdatersAreNotAppliedAndSetPendingIssue() {
+        let db = FakeDatabase()
+        db.bundleUpdaterSignaturesResult = .suspect([makeBundleUpdater()])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.bundleUpdaterSignatures().isEmpty)
+        #expect(repo.hasPendingSignatureIssue)
+    }
+
+    @Test("approve of suspect bundle updaters re-signs them and applies them")
+    func approveOfSuspectBundleUpdatersAppliesThem() {
+        let suspect = makeBundleUpdater()
+        let db = FakeDatabase()
+        db.bundleUpdaterSignaturesResult = .suspect([suspect])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(repo.bundleUpdaterSignatures() == [suspect])
+        #expect(db.savedBundleUpdaterSignatures == [suspect])
+    }
+
+    @Test("reject of suspect bundle updaters writes an empty table")
+    func rejectOfSuspectBundleUpdatersWritesEmptyTable() {
+        let db = FakeDatabase()
+        db.bundleUpdaterSignaturesResult = .suspect([makeBundleUpdater()])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(repo.bundleUpdaterSignatures().isEmpty)
+        #expect(db.savedResolutions.first?.bundleUpdaterSignatures == .replace([]))
+    }
+
+    @Test("a suspect user disabled baseline list sets the pending issue")
+    func suspectUserDisabledBaselineSetsPendingIssue() {
+        let db = FakeDatabase()
+        db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.hasPendingSignatureIssue)
+    }
+
+    @Test("approve of a suspect user disabled baseline list re-signs it and applies it")
+    func approveOfSuspectDisabledBaselineAppliesIt() {
+        let db = FakeDatabase()
+        db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(repo.disabledBaselineAllowlist().userSigningIDs == ["com.apple.finder"])
+        #expect(db.savedUserDisabledBaseline == ["com.apple.finder"])
+    }
+
+    @Test("reject of a suspect user disabled baseline list writes an empty list")
+    func rejectOfSuspectDisabledBaselineWritesEmptyList() {
+        let db = FakeDatabase()
+        db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(repo.disabledBaselineAllowlist().userSigningIDs.isEmpty)
+        #expect(db.savedResolutions.first?.userDisabledBaselineSigningIDs == .replace([]))
+    }
+
+    @Test("the pending notification carries the suspect contents of every table")
+    func pendingNotificationCarriesEveryTable() throws {
+        let jailRule = makeJailRule()
+        let ancestor = makeAncestorEntry()
+        let quiet = makeQuietEntry()
+        let updater = makeBundleUpdater()
+        let db = FakeDatabase()
+        db.userJailRulesResult = .suspect([jailRule])
+        db.userAncestorAllowlistResult = .suspect([ancestor])
+        db.userQuietListResult = .suspect([quiet])
+        db.bundleUpdaterSignaturesResult = .suspect([updater])
+        db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
+        let repo = PolicyRepository(database: db)
+
+        let notification = try #require(repo.pendingSignatureIssueNotification())
+
+        let decoder = JSONDecoder()
+        #expect(try decoder.decode([JailRule].self, from: try #require(notification.suspectJailRulesData) as Data) == [jailRule])
+        #expect(try decoder.decode([AncestorAllowlistEntry].self, from: try #require(notification.suspectAncestorAllowlistData) as Data).map(\.id) == [ancestor.id])
+        #expect(try decoder.decode([QuietListEntry].self, from: try #require(notification.suspectQuietListData) as Data) == [quiet])
+        #expect(try decoder.decode([BundleUpdaterSignature].self, from: try #require(notification.suspectBundleUpdaterSignaturesData) as Data) == [updater])
+        #expect(try decoder.decode([String].self, from: try #require(notification.suspectDisabledBaselineSigningIDsData) as Data) == ["com.apple.finder"])
     }
 
     @Test("pendingSignatureIssueNotification returns nil when no issue pending")
