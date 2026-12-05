@@ -13,6 +13,7 @@ struct ProcessTreeWizardSheet: View {
     @State private var destination: WizardDestination?
     @State private var appProtectionDraft: ProtectionDraft?
     @State private var writeError: Error? = nil
+    @StateObject private var saveGate = WriteInProgressGate()
 
     private enum WizardDestination {
         case policyRule, jailRule, appProtection
@@ -24,14 +25,16 @@ struct ProcessTreeWizardSheet: View {
     }
 
     /// Runs a write, then closes the sheet. A failed write keeps the sheet open
-    /// and shows the error.
+    /// and shows the error. A second save while the first write runs is ignored.
     private func saveThenDismiss(_ write: @escaping () async throws -> Void) {
         Task {
-            do {
-                try await write()
-                dismiss()
-            } catch {
-                if !BiometricAuth.isUserCancellation(error) { writeError = error }
+            await saveGate.run {
+                do {
+                    try await write()
+                    dismiss()
+                } catch {
+                    if !BiometricAuth.isUserCancellation(error) { writeError = error }
+                }
             }
         }
     }
@@ -42,13 +45,13 @@ struct ProcessTreeWizardSheet: View {
         case .none:
             typePicker
         case .policyRule:
-            RuleEditView(prefilledFrom: process) { rule in
+            RuleEditView(prefilledFrom: process, isSaving: saveGate.isWriting) { rule in
                 saveThenDismiss { try await PolicyStore.shared.add(rule) }
             } onCancel: {
                 destination = nil
             }
         case .jailRule:
-            JailRuleEditView(prefilledFrom: process, onSave: { rule in
+            JailRuleEditView(prefilledFrom: process, isSaving: saveGate.isWriting, onSave: { rule in
                 saveThenDismiss { try await JailStore.shared.add(rule) }
             }, onCancel: {
                 destination = nil

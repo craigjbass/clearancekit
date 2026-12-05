@@ -140,6 +140,7 @@ struct EventRow: View {
     @State private var isExpanded = false
     @StateObject private var riskGate = AllowRiskGate()
     @State private var writeError: Error? = nil
+    @StateObject private var allowGate = WriteInProgressGate()
 
     private static let baselineRuleIDs: Set<UUID> = Set(faaPolicy.map(\.id))
 
@@ -511,11 +512,13 @@ struct EventRow: View {
             Button {
                 riskGate.submit([RiskReviewItem(label: label, risk: risk)]) {
                     Task {
-                        do {
-                            try await action()
-                            allowedItems.insert(itemKey)
-                        } catch {
-                            if !BiometricAuth.isUserCancellation(error) { writeError = error }
+                        await allowGate.run {
+                            do {
+                                try await action()
+                                allowedItems.insert(itemKey)
+                            } catch {
+                                if !BiometricAuth.isUserCancellation(error) { writeError = error }
+                            }
                         }
                     }
                 }
@@ -525,6 +528,7 @@ struct EventRow: View {
                     .foregroundColor(.red.opacity(0.8))
             }
             .buttonStyle(.borderless)
+            .disabled(allowGate.isWriting)
         }
     }
 }

@@ -9,6 +9,7 @@ struct BundleUpdaterAllowlistView: View {
     @StateObject private var store = BundleUpdaterStore.shared
     @State private var isAddingEntry = false
     @State private var authError: Error? = nil
+    @StateObject private var saveGate = WriteInProgressGate()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,13 +19,15 @@ struct BundleUpdaterAllowlistView: View {
         }
         .navigationTitle("Bundle Updater Allowlist")
         .sheet(isPresented: $isAddingEntry) {
-            BundleUpdaterEntryEditView { entry in
+            BundleUpdaterEntryEditView(isSaving: saveGate.isWriting) { entry in
                 Task {
-                    do {
-                        try await store.add(entry)
-                        isAddingEntry = false
-                    } catch {
-                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                    await saveGate.run {
+                        do {
+                            try await store.add(entry)
+                            isAddingEntry = false
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        }
                     }
                 }
             } onCancel: {
@@ -65,10 +68,12 @@ struct BundleUpdaterAllowlistView: View {
                     Spacer()
                     Button("Remove") {
                         Task {
-                            do {
-                                try await store.remove(entry)
-                            } catch {
-                                if !BiometricAuth.isUserCancellation(error) { authError = error }
+                            await saveGate.run {
+                                do {
+                                    try await store.remove(entry)
+                                } catch {
+                                    if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                }
                             }
                         }
                     }
@@ -94,10 +99,12 @@ struct BundleUpdaterEntryEditView: View {
     @State private var platformBinary: Bool
     @State private var teamID: String
 
+    private let isSaving: Bool
     let onSave: (BundleUpdaterSignature) -> Void
     let onCancel: () -> Void
 
-    init(onSave: @escaping (BundleUpdaterSignature) -> Void, onCancel: @escaping () -> Void) {
+    init(isSaving: Bool, onSave: @escaping (BundleUpdaterSignature) -> Void, onCancel: @escaping () -> Void) {
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
         _signingID      = State(initialValue: "")
@@ -142,7 +149,7 @@ struct BundleUpdaterEntryEditView: View {
                     onSave(entry)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!isValid)
+                .disabled(!isValid || isSaving)
             }
             .padding()
         }

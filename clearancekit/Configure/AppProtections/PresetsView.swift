@@ -198,6 +198,7 @@ private struct BundleProtectionToggleRow: View {
     }
 
     private func toggle(on: Bool) {
+        guard !isToggling else { return }
         isToggling = true
         Task {
             defer { isToggling = false }
@@ -206,7 +207,7 @@ private struct BundleProtectionToggleRow: View {
                     ? "Turn on App Tamper Protection"
                     : "Turn off App Tamper Protection"
                 try await BiometricAuth.authenticate(reason: reason)
-                XPCClient.shared.setBundleProtectionEnabled(on)
+                try await XPCClient.shared.setBundleProtectionEnabled(on)
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { authError = error }
             }
@@ -219,6 +220,7 @@ private struct BundleProtectionToggleRow: View {
 struct DiscoverySessionRow: View {
     @ObservedObject var session: DiscoverySession
     @State private var isFinalizing = false
+    @State private var finalizeError: Error? = nil
     @State private var showFettle = false
     @State private var fettleDraft: ProtectionDraft?
 
@@ -290,14 +292,20 @@ struct DiscoverySessionRow: View {
             }
         }
         .padding(.vertical, 6)
+        .writeFailureAlert($finalizeError)
         .sheet(isPresented: $showFettle) {
             if let draft = fettleDraft {
                 ProtectionFettleView(initialDraft: draft, saveLabel: "Create Protection") { finalDraft in
+                    guard !isFinalizing else { return }
                     showFettle = false
                     isFinalizing = true
                     Task {
                         defer { isFinalizing = false }
-                        try? await AppProtectionStore.shared.finalizeDiscovery(finalDraft, for: session)
+                        do {
+                            try await AppProtectionStore.shared.finalizeDiscovery(finalDraft, for: session)
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { finalizeError = error }
+                        }
                     }
                 } onCancel: {
                     showFettle = false
@@ -433,6 +441,7 @@ private struct CustomProtectionRow: View {
     }
 
     private func toggle(on: Bool) {
+        guard !isToggling else { return }
         isToggling = true
         Task {
             defer { isToggling = false }
@@ -577,6 +586,7 @@ private struct PresetRow: View {
     }
 
     private func toggle(on: Bool) {
+        guard !isToggling else { return }
         isToggling = true
         Task {
             defer { isToggling = false }

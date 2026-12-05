@@ -15,6 +15,7 @@ struct AllowlistView: View {
     @State private var editingEntry: AllowlistEntry? = nil
     @State private var editingAncestorEntry: AncestorAllowlistEntry? = nil
     @State private var authError: Error? = nil
+    @StateObject private var saveGate = WriteInProgressGate()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,14 +25,16 @@ struct AllowlistView: View {
         }
         .navigationTitle("Allowlist")
         .sheet(isPresented: $isAddingEntry) {
-            AllowlistEntryEditView { entry in
+            AllowlistEntryEditView(isSaving: saveGate.isWriting) { entry in
                 riskGate.submit([riskReviewItem(for: entry)]) {
                     Task {
-                        do {
-                            try await allowlistStore.add(entry)
-                            isAddingEntry = false
-                        } catch {
-                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        await saveGate.run {
+                            do {
+                                try await allowlistStore.add(entry)
+                                isAddingEntry = false
+                            } catch {
+                                if !BiometricAuth.isUserCancellation(error) { authError = error }
+                            }
                         }
                     }
                 }
@@ -41,14 +44,16 @@ struct AllowlistView: View {
             .allowRiskConfirmation(riskGate)
         }
         .sheet(isPresented: $isAddingAncestorEntry) {
-            AncestorAllowlistEntryEditView { entry in
+            AncestorAllowlistEntryEditView(isSaving: saveGate.isWriting) { entry in
                 riskGate.submit([riskReviewItem(for: entry)]) {
                     Task {
-                        do {
-                            try await allowlistStore.addAncestor(entry)
-                            isAddingAncestorEntry = false
-                        } catch {
-                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        await saveGate.run {
+                            do {
+                                try await allowlistStore.addAncestor(entry)
+                                isAddingAncestorEntry = false
+                            } catch {
+                                if !BiometricAuth.isUserCancellation(error) { authError = error }
+                            }
                         }
                     }
                 }
@@ -58,14 +63,16 @@ struct AllowlistView: View {
             .allowRiskConfirmation(riskGate)
         }
         .sheet(item: $editingEntry) { entry in
-            AllowlistEntryEditView(existing: entry) { updated in
+            AllowlistEntryEditView(existing: entry, isSaving: saveGate.isWriting) { updated in
                 riskGate.submit([riskReviewItem(for: updated)]) {
                     Task {
-                        do {
-                            try await allowlistStore.update(updated)
-                            editingEntry = nil
-                        } catch {
-                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        await saveGate.run {
+                            do {
+                                try await allowlistStore.update(updated)
+                                editingEntry = nil
+                            } catch {
+                                if !BiometricAuth.isUserCancellation(error) { authError = error }
+                            }
                         }
                     }
                 }
@@ -75,14 +82,16 @@ struct AllowlistView: View {
             .allowRiskConfirmation(riskGate)
         }
         .sheet(item: $editingAncestorEntry) { entry in
-            AncestorAllowlistEntryEditView(existing: entry) { updated in
+            AncestorAllowlistEntryEditView(existing: entry, isSaving: saveGate.isWriting) { updated in
                 riskGate.submit([riskReviewItem(for: updated)]) {
                     Task {
-                        do {
-                            try await allowlistStore.updateAncestor(updated)
-                            editingAncestorEntry = nil
-                        } catch {
-                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        await saveGate.run {
+                            do {
+                                try await allowlistStore.updateAncestor(updated)
+                                editingAncestorEntry = nil
+                            } catch {
+                                if !BiometricAuth.isUserCancellation(error) { authError = error }
+                            }
                         }
                     }
                 }
@@ -92,13 +101,15 @@ struct AllowlistView: View {
             .allowRiskConfirmation(riskGate)
         }
         .sheet(isPresented: $isAddingQuietEntry) {
-            QuietListEntryEditView { entry in
+            QuietListEntryEditView(isSaving: saveGate.isWriting) { entry in
                 Task {
-                    do {
-                        try await quietListStore.add(entry)
-                        isAddingQuietEntry = false
-                    } catch {
-                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                    await saveGate.run {
+                        do {
+                            try await quietListStore.add(entry)
+                            isAddingQuietEntry = false
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        }
                     }
                 }
             } onCancel: {
@@ -138,17 +149,19 @@ struct AllowlistView: View {
 
     private func changeBaselineEntry(_ entry: AllowlistEntry) {
         Task {
-            do {
-                switch allowlistStore.baselineEntryState(of: entry) {
-                case .enabled:
-                    try await allowlistStore.disableBaselineEntry(entry)
-                case .disabledByUser:
-                    try await allowlistStore.enableBaselineEntry(entry)
-                case .disabledByManagedProfile:
-                    return
+            await saveGate.run {
+                do {
+                    switch allowlistStore.baselineEntryState(of: entry) {
+                    case .enabled:
+                        try await allowlistStore.disableBaselineEntry(entry)
+                    case .disabledByUser:
+                        try await allowlistStore.enableBaselineEntry(entry)
+                    case .disabledByManagedProfile:
+                        return
+                    }
+                } catch {
+                    if !BiometricAuth.isUserCancellation(error) { authError = error }
                 }
-            } catch {
-                if !BiometricAuth.isUserCancellation(error) { authError = error }
             }
         }
     }
@@ -192,10 +205,12 @@ struct AllowlistView: View {
                             editingEntry = entry
                         }, onDelete: {
                             Task {
-                                do {
-                                    try await allowlistStore.remove(entry)
-                                } catch {
-                                    if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                await saveGate.run {
+                                    do {
+                                        try await allowlistStore.remove(entry)
+                                    } catch {
+                                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                    }
                                 }
                             }
                         })
@@ -224,10 +239,12 @@ struct AllowlistView: View {
                             editingAncestorEntry = entry
                         }, onDelete: {
                             Task {
-                                do {
-                                    try await allowlistStore.removeAncestor(entry)
-                                } catch {
-                                    if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                await saveGate.run {
+                                    do {
+                                        try await allowlistStore.removeAncestor(entry)
+                                    } catch {
+                                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                    }
                                 }
                             }
                         })
@@ -254,10 +271,12 @@ struct AllowlistView: View {
                     ForEach(quietListStore.userEntries) { entry in
                         QuietListEntryRow(entry: entry, source: .user) {
                             Task {
-                                do {
-                                    try await quietListStore.remove(entry)
-                                } catch {
-                                    if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                await saveGate.run {
+                                    do {
+                                        try await quietListStore.remove(entry)
+                                    } catch {
+                                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                    }
                                 }
                             }
                         }
@@ -422,11 +441,13 @@ enum ProcessMatchType: String, CaseIterable {
 
 struct AllowlistEntryEditView: View {
     let existing: AllowlistEntry?
+    let isSaving: Bool
     let onSave: (AllowlistEntry) -> Void
     let onCancel: () -> Void
 
-    init(existing: AllowlistEntry? = nil, onSave: @escaping (AllowlistEntry) -> Void, onCancel: @escaping () -> Void) {
+    init(existing: AllowlistEntry? = nil, isSaving: Bool, onSave: @escaping (AllowlistEntry) -> Void, onCancel: @escaping () -> Void) {
         self.existing = existing
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -442,6 +463,7 @@ struct AllowlistEntryEditView: View {
                 signingIDPlaceholder: "com.example.app",
                 processPathPlaceholder: "/usr/bin/example"
             ),
+            isSaving: isSaving,
             onSave: onSave,
             onCancel: onCancel
         )
@@ -452,11 +474,13 @@ struct AllowlistEntryEditView: View {
 
 struct AncestorAllowlistEntryEditView: View {
     let existing: AncestorAllowlistEntry?
+    let isSaving: Bool
     let onSave: (AncestorAllowlistEntry) -> Void
     let onCancel: () -> Void
 
-    init(existing: AncestorAllowlistEntry? = nil, onSave: @escaping (AncestorAllowlistEntry) -> Void, onCancel: @escaping () -> Void) {
+    init(existing: AncestorAllowlistEntry? = nil, isSaving: Bool, onSave: @escaping (AncestorAllowlistEntry) -> Void, onCancel: @escaping () -> Void) {
         self.existing = existing
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -472,6 +496,7 @@ struct AncestorAllowlistEntryEditView: View {
                 signingIDPlaceholder: "com.example.terminal",
                 processPathPlaceholder: "/usr/bin/bash"
             ),
+            isSaving: isSaving,
             onSave: onSave,
             onCancel: onCancel
         )
@@ -497,17 +522,20 @@ private struct ProcessAllowlistEntryForm<Scope: AllowlistMatchScope>: View {
 
     private let existing: ProcessAllowlistEntry<Scope>?
     private let copy: ProcessAllowlistEntryFormCopy
+    private let isSaving: Bool
     let onSave: (ProcessAllowlistEntry<Scope>) -> Void
     let onCancel: () -> Void
 
     init(
         existing: ProcessAllowlistEntry<Scope>?,
         copy: ProcessAllowlistEntryFormCopy,
+        isSaving: Bool,
         onSave: @escaping (ProcessAllowlistEntry<Scope>) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.existing = existing
         self.copy = copy
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
         if let e = existing {
@@ -583,7 +611,7 @@ private struct ProcessAllowlistEntryForm<Scope: AllowlistMatchScope>: View {
                     onSave(entry)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!isValid)
+                .disabled(!isValid || isSaving)
             }
             .padding()
         }
@@ -653,6 +681,7 @@ struct QuietListEntryEditView: View {
     @State private var platformBinary = false
     @State private var teamID = ""
 
+    let isSaving: Bool
     let onSave: (QuietListEntry) -> Void
     let onCancel: () -> Void
 
@@ -724,7 +753,7 @@ struct QuietListEntryEditView: View {
                     onSave(draftEntry)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!isValid)
+                .disabled(!isValid || isSaving)
             }
             .padding()
         }

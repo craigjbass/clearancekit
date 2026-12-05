@@ -426,31 +426,16 @@ final class XPCClient: NSObject, ObservableObject {
         try await sendWrite("setJailEnabled") { $0.setJailEnabled(enabled, withReply: $1) }
     }
 
-    func setMCPEnabled(_ enabled: Bool) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: setMCPEnabled error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.setMCPEnabled(enabled) { success in
-            if !success { logger.error("XPCClient: setMCPEnabled rejected by service") }
-        }
+    func setMCPEnabled(_ enabled: Bool) async throws {
+        try await sendWrite("setMCPEnabled") { $0.setMCPEnabled(enabled, withReply: $1) }
     }
 
-    func setBundleProtectionEnabled(_ enabled: Bool) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: setBundleProtectionEnabled error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.setBundleProtectionEnabled(enabled) { success in
-            if !success { logger.error("XPCClient: setBundleProtectionEnabled rejected by service") }
-        }
+    func setBundleProtectionEnabled(_ enabled: Bool) async throws {
+        try await sendWrite("setBundleProtectionEnabled") { $0.setBundleProtectionEnabled(enabled, withReply: $1) }
     }
 
-    func setAdvancedModeEnabled(_ enabled: Bool) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: setAdvancedModeEnabled error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.setAdvancedModeEnabled(enabled) { success in
-            if !success { logger.error("XPCClient: setAdvancedModeEnabled rejected by service") }
-        }
+    func setAdvancedModeEnabled(_ enabled: Bool) async throws {
+        try await sendWrite("setAdvancedModeEnabled") { $0.setAdvancedModeEnabled(enabled, withReply: $1) }
     }
 
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws {

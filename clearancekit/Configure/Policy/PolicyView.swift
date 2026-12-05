@@ -16,6 +16,7 @@ struct PolicyView: View {
     @State private var importPreview: ImportPreviewItem? = nil
     @State private var importError: String? = nil
     @State private var authError: Error? = nil
+    @StateObject private var saveGate = WriteInProgressGate()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,13 +26,15 @@ struct PolicyView: View {
         }
         .navigationTitle("Policy")
         .sheet(item: $editingRule) { rule in
-            RuleEditView(editing: rule) { updated in
+            RuleEditView(editing: rule, isSaving: saveGate.isWriting) { updated in
                 Task {
-                    do {
-                        try await policyStore.update(updated)
-                        editingRule = nil
-                    } catch {
-                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                    await saveGate.run {
+                        do {
+                            try await policyStore.update(updated)
+                            editingRule = nil
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        }
                     }
                 }
             } onCancel: {
@@ -39,13 +42,15 @@ struct PolicyView: View {
             }
         }
         .sheet(isPresented: $isAddingRule) {
-            RuleEditView { rule in
+            RuleEditView(isSaving: saveGate.isWriting) { rule in
                 Task {
-                    do {
-                        try await policyStore.add(rule)
-                        isAddingRule = false
-                    } catch {
-                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                    await saveGate.run {
+                        do {
+                            try await policyStore.add(rule)
+                            isAddingRule = false
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        }
                     }
                 }
             } onCancel: {
@@ -170,10 +175,12 @@ struct PolicyView: View {
                                 editingRule = rule
                             } onDelete: {
                                 Task {
-                                    do {
-                                        try await policyStore.remove(rule)
-                                    } catch {
-                                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                    await saveGate.run {
+                                        do {
+                                            try await policyStore.remove(rule)
+                                        } catch {
+                                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                        }
                                     }
                                 }
                             }

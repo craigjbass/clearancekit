@@ -21,24 +21,27 @@ struct RuleEditView: View {
     @State private var draft: DraftRule
     @State private var processPicker: ProcessPickerTarget?
     @StateObject private var riskGate = AllowRiskGate()
+    private let isSaving: Bool
     let onSave: (FAARule) -> Void
     let onCancel: () -> Void
 
-    init(editing rule: FAARule, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
+    init(editing rule: FAARule, isSaving: Bool, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
         self.existingID = rule.id
         self._draft = State(initialValue: DraftRule(from: rule))
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
     }
 
-    init(onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
+    init(isSaving: Bool, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
         self.existingID = nil
         self._draft = State(initialValue: DraftRule())
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
     }
 
-    init(prefilledFrom process: RunningProcessInfo, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
+    init(prefilledFrom process: RunningProcessInfo, isSaving: Bool, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
         self.existingID = nil
         let effectiveTeamID = process.teamID.isEmpty ? appleTeamID : process.teamID
         let sig = "\(effectiveTeamID):\(process.signingID.isEmpty ? "*" : process.signingID)"
@@ -46,6 +49,7 @@ struct RuleEditView: View {
         if !process.path.isEmpty { draft.allowedProcessPaths = [process.path] }
         if !process.signingID.isEmpty { draft.allowedSignatures = [sig] }
         self._draft = State(initialValue: draft)
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
     }
@@ -165,7 +169,7 @@ struct RuleEditView: View {
                         onSave(rule)
                     }
                 }
-                .disabled(!isValid)
+                .disabled(!isValid || isSaving)
                 .buttonStyle(.borderedProminent)
             }
             .padding()

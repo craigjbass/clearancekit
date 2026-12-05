@@ -51,28 +51,20 @@ struct MCPAgentsView: View {
 
 private struct MCPSecurityWarningView: View {
     @ObservedObject private var xpcClient = XPCClient.shared
+    @StateObject private var settingGate = WriteInProgressGate()
+    @State private var settingError: Error? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Toggle(isOn: Binding(
                 get: { xpcClient.mcpEnabled },
-                set: { newValue in
-                    if newValue {
-                        Task { @MainActor in
-                            do {
-                                try await BiometricAuth.authenticate(reason: "Enable the MCP server")
-                                xpcClient.setMCPEnabled(true)
-                            } catch {}
-                        }
-                    } else {
-                        xpcClient.setMCPEnabled(false)
-                    }
-                }
+                set: { newValue in changeMCPEnabled(to: newValue) }
             )) {
                 Label("Enable MCP Server", systemImage: "network")
                     .font(.headline)
             }
             .toggleStyle(.switch)
+            .disabled(settingGate.isWriting)
 
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -85,6 +77,22 @@ private struct MCPSecurityWarningView: View {
                     Text("The MCP server increases the attack surface of ClearanceKit by exposing policy management over a local socket. Disable it when not in use.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .writeFailureAlert($settingError)
+    }
+
+    private func changeMCPEnabled(to enabled: Bool) {
+        Task {
+            await settingGate.run {
+                do {
+                    if enabled {
+                        try await BiometricAuth.authenticate(reason: "Enable the MCP server")
+                    }
+                    try await xpcClient.setMCPEnabled(enabled)
+                } catch {
+                    if !BiometricAuth.isUserCancellation(error) { settingError = error }
                 }
             }
         }

@@ -53,6 +53,8 @@ struct ContentView: View {
     @StateObject private var protectionStore = AppProtectionStore.shared
     @ObservedObject private var policyStore = PolicyStore.shared
     @State private var signatureIssue: PendingSignatureIssue? = nil
+    @StateObject private var settingGate = WriteInProgressGate()
+    @State private var settingError: Error? = nil
 
     private static let basicItems: Set<SidebarItem> = [.events, .presets, .setup]
 
@@ -61,7 +63,7 @@ struct ContentView: View {
     private var advancedModeBinding: Binding<Bool> {
         Binding(
             get: { xpcClient.advancedModeEnabled },
-            set: { xpcClient.setAdvancedModeEnabled($0) }
+            set: { changeAdvancedMode(to: $0) }
         )
     }
 
@@ -78,7 +80,7 @@ struct ContentView: View {
             }
             if doubleStarCompatibilityRuleCount > 0 {
                 DoubleStarCompatibilityBanner(ruleCount: doubleStarCompatibilityRuleCount) {
-                    xpcClient.setAdvancedModeEnabled(true)
+                    changeAdvancedMode(to: true)
                     nav.selection = .policy
                 }
             }
@@ -182,6 +184,19 @@ struct ContentView: View {
                 .frame(minWidth: 500)
                 .interactiveDismissDisabled()
         }
+        .writeFailureAlert($settingError)
+    }
+
+    private func changeAdvancedMode(to enabled: Bool) {
+        Task {
+            await settingGate.run {
+                do {
+                    try await xpcClient.setAdvancedModeEnabled(enabled)
+                } catch {
+                    settingError = error
+                }
+            }
+        }
     }
 
     private var advancedModeToggle: some View {
@@ -192,6 +207,7 @@ struct ContentView: View {
             }
             .toggleStyle(.switch)
             .controlSize(.large)
+            .disabled(settingGate.isWriting)
             Spacer()
         }
         .padding(.horizontal, 12)

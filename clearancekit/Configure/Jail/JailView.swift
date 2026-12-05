@@ -14,6 +14,7 @@ struct JailView: View {
     @State private var showAddSheet = false
     @State private var showImportExport = false
     @State private var authError: Error? = nil
+    @StateObject private var saveGate = WriteInProgressGate()
 
     private var isEmpty: Bool {
         store.userRules.isEmpty && store.managedRules.isEmpty
@@ -41,10 +42,12 @@ struct JailView: View {
                             ForEach(store.userRules) { rule in
                                 JailRuleRow(rule: rule, onEdit: { editingRule = rule }, onDelete: {
                                     Task {
-                                        do {
-                                            try await store.remove(rule)
-                                        } catch {
-                                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                        await saveGate.run {
+                                            do {
+                                                try await store.remove(rule)
+                                            } catch {
+                                                if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                            }
                                         }
                                     }
                                 })
@@ -75,23 +78,29 @@ struct JailView: View {
             }
         }
         .sheet(isPresented: $showAddSheet) {
-            JailRuleEditView { rule in
+            JailRuleEditView(isSaving: saveGate.isWriting) { rule in
                 Task {
-                    do {
-                        try await store.add(rule)
-                    } catch {
-                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                    await saveGate.run {
+                        do {
+                            try await store.add(rule)
+                            showAddSheet = false
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        }
                     }
                 }
             }
         }
         .sheet(item: $editingRule) { rule in
-            JailRuleEditView(existingRule: rule) { updated in
+            JailRuleEditView(existingRule: rule, isSaving: saveGate.isWriting) { updated in
                 Task {
-                    do {
-                        try await store.update(updated)
-                    } catch {
-                        if !BiometricAuth.isUserCancellation(error) { authError = error }
+                    await saveGate.run {
+                        do {
+                            try await store.update(updated)
+                            editingRule = nil
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        }
                     }
                 }
             }
@@ -174,6 +183,7 @@ private struct ManagedJailRuleRow: View {
 struct JailRuleEditView: View {
     @Environment(\.dismiss) private var dismiss
 
+    private let isSaving: Bool
     let onSave: (JailRule) -> Void
     let onCancel: (() -> Void)?
 
@@ -184,7 +194,8 @@ struct JailRuleEditView: View {
 
     private let existingID: UUID?
 
-    init(existingRule: JailRule? = nil, onSave: @escaping (JailRule) -> Void, onCancel: (() -> Void)? = nil) {
+    init(existingRule: JailRule? = nil, isSaving: Bool, onSave: @escaping (JailRule) -> Void, onCancel: (() -> Void)? = nil) {
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
         self.existingID = existingRule?.id
@@ -193,7 +204,8 @@ struct JailRuleEditView: View {
         _allowedPrefixes = State(initialValue: existingRule?.allowedPathPrefixes ?? [])
     }
 
-    init(prefilledFrom process: RunningProcessInfo, onSave: @escaping (JailRule) -> Void, onCancel: (() -> Void)? = nil) {
+    init(prefilledFrom process: RunningProcessInfo, isSaving: Bool, onSave: @escaping (JailRule) -> Void, onCancel: (() -> Void)? = nil) {
+        self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
         self.existingID = nil
@@ -289,10 +301,9 @@ struct JailRuleEditView: View {
                         allowedPathPrefixes: allowedPrefixes
                     )
                     onSave(rule)
-                    dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!isValid)
+                .disabled(!isValid || isSaving)
             }
             .padding()
         }

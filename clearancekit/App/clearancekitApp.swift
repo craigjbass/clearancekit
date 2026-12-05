@@ -101,6 +101,7 @@ struct clearancekitApp: App {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var nav = NavigationState.shared
     @StateObject private var xpcClient = XPCClient.shared
+    @StateObject private var mcpSettingGate = WriteInProgressGate()
 
     var body: some Scene {
         Window("ClearanceKit", id: "main") {
@@ -137,8 +138,9 @@ struct clearancekitApp: App {
                 Divider()
                 Text("MCP server enabled")
                 Button("Disable MCP server") {
-                    XPCClient.shared.setMCPEnabled(false)
+                    disableMCPServer()
                 }
+                .disabled(mcpSettingGate.isWriting)
             }
             Divider()
             Button("Quit GUI") {
@@ -147,6 +149,26 @@ struct clearancekitApp: App {
         } label: {
             Image(nsImage: composedMenuBarImage())
         }
+    }
+
+    private func disableMCPServer() {
+        Task {
+            await mcpSettingGate.run {
+                do {
+                    try await xpcClient.setMCPEnabled(false)
+                } catch {
+                    showMCPDisableFailure(error)
+                }
+            }
+        }
+    }
+
+    private func showMCPDisableFailure(_ error: Error) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "MCP Server Still Enabled"
+        alert.informativeText = error.localizedDescription
+        alert.runModal()
     }
 
     private func showWindow() {
