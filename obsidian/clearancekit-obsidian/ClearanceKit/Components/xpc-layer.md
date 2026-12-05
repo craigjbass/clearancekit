@@ -34,12 +34,13 @@ public enum XPCConstants {
 - Allowlist mutations: `addAllowlistEntry`, `removeAllowlistEntry`, `addAncestorAllowlistEntry`, `removeAncestorAllowlistEntry`.
 - Jail mutations: `addJailRule`, `updateJailRule`, `removeJailRule`.
 - Process queries: `fetchProcessList`, `fetchActiveJailedProcesses`, `fetchProcessTree`.
+- Process streams: `beginActiveJailedProcessStream` (see [[ADRs/architecture/ADR-A11-active-jailed-process-push]]).
 - Modes and toggles: `beginDiscovery`, `endDiscovery`, `setJailEnabled`, `setMCPEnabled`.
 - Signature-issue resolution: `resolveSignatureIssue(approved:)`.
 
 ### `@objc ClientProtocol` (GUI exports, opfilter calls)
 
-- Event pushes: `folderOpened(_:)`, `tamperAttemptDenied(_:)`, `metricsUpdated(_:)`.
+- Event pushes: `folderOpened(_:)`, `tamperAttemptDenied(_:)`, `metricsUpdated(_:)`, `activeJailedProcessesUpdated(_:)` (subscribed clients only).
 - Authoritative snapshots: `managedRulesUpdated`, `userRulesUpdated`, `managedAllowlistUpdated`, `userAllowlistUpdated`, `managedAncestorAllowlistUpdated`, `userAncestorAllowlistUpdated`, `managedJailRulesUpdated`, `userJailRulesUpdated`.
 - State: `jailEnabledUpdated`, `mcpEnabledUpdated`, `serviceReady(_:)`, `signatureIssueDetected(_:)`.
 
