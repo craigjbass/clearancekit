@@ -331,16 +331,18 @@ public struct FAARule: Identifiable, Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
         protectedPathPrefix = try c.decode(String.self, forKey: .protectedPathPrefix)
-        source = (try? c.decode(RuleSource.self, forKey: .source)) ?? .user
-        allowedProcessPaths = (try? c.decode([String].self, forKey: .allowedProcessPaths)) ?? []
-        allowedSignatures = (try? c.decode([ProcessSignature].self, forKey: .allowedSignatures)) ?? []
-        allowedAncestorProcessPaths = (try? c.decode([String].self, forKey: .allowedAncestorProcessPaths)) ?? []
-        allowedAncestorSignatures = (try? c.decode([ProcessSignature].self, forKey: .allowedAncestorSignatures)) ?? []
-        enforceOnWriteOnly = (try? c.decode(Bool.self, forKey: .enforceOnWriteOnly)) ?? false
-        requireValidSigning = (try? c.decode(Bool.self, forKey: .requireValidSigning)) ?? false
-        authorizedSignatures = (try? c.decode([ProcessSignature].self, forKey: .authorizedSignatures)) ?? []
-        requiresAuthorization = (try? c.decode(Bool.self, forKey: .requiresAuthorization)) ?? false
-        authorizationSessionDuration = (try? c.decode(TimeInterval.self, forKey: .authorizationSessionDuration)) ?? 300
+        // The encoder omits a field that holds its default, so an absent key
+        // decodes to that default. A present key with the wrong type throws.
+        source = try c.decodeIfPresent(RuleSource.self, forKey: .source) ?? .user
+        allowedProcessPaths = try c.decodeIfPresent([String].self, forKey: .allowedProcessPaths) ?? []
+        allowedSignatures = try c.decodeIfPresent([ProcessSignature].self, forKey: .allowedSignatures) ?? []
+        allowedAncestorProcessPaths = try c.decodeIfPresent([String].self, forKey: .allowedAncestorProcessPaths) ?? []
+        allowedAncestorSignatures = try c.decodeIfPresent([ProcessSignature].self, forKey: .allowedAncestorSignatures) ?? []
+        enforceOnWriteOnly = try c.decodeIfPresent(Bool.self, forKey: .enforceOnWriteOnly) ?? false
+        requireValidSigning = try c.decodeIfPresent(Bool.self, forKey: .requireValidSigning) ?? false
+        authorizedSignatures = try c.decodeIfPresent([ProcessSignature].self, forKey: .authorizedSignatures) ?? []
+        requiresAuthorization = try c.decodeIfPresent(Bool.self, forKey: .requiresAuthorization) ?? false
+        authorizationSessionDuration = try c.decodeIfPresent(TimeInterval.self, forKey: .authorizationSessionDuration) ?? 300
         doubleStarParentMatching = try c.decodeIfPresent(DoubleStarParentMatching.self, forKey: .doubleStarParentMatching)
             ?? .implied(by: protectedPathPrefix)
         responsibleProcessChecks = try c.decodeIfPresent([ProcessSignature].self, forKey: .responsibleProcessChecks)
