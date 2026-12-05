@@ -68,7 +68,12 @@ final class ESTamperResistanceAdapter {
             let targetPID: pid_t
             switch message.pointee.event_type {
             case ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME:
-                targetPID = pid_t(message.pointee.event.proc_suspend_resume.target!.pointee.audit_token.val.5)
+                guard let target = message.pointee.event.proc_suspend_resume.target else {
+                    esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, false)
+                    esAPI.releaseMessage(message)
+                    return
+                }
+                targetPID = pid_t(target.pointee.audit_token.val.5)
             case ES_EVENT_TYPE_AUTH_SIGNAL:
                 targetPID = pid_t(message.pointee.event.signal.target.pointee.audit_token.val.5)
             default:

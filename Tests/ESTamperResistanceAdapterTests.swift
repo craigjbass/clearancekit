@@ -104,6 +104,18 @@ struct ESTamperResistanceAdapterTests {
         #expect(api.releaseCount == 1)
     }
 
+    // MARK: - Missing target
+
+    @Test("PROC_SUSPEND with no target process is allowed uncached and released")
+    func suspendWithNoTargetIsAllowedUncached() {
+        let (api, _) = makeAdapter()
+        api.simulate(type: ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME, targetPID: ownPID, sourcePID: otherPID,
+                     suspendResumeType: ES_PROC_SUSPEND_RESUME_TYPE_SUSPEND, suspendResumeTarget: .null)
+        #expect(api.lastAuthResult == ES_AUTH_RESULT_ALLOW)
+        #expect(api.lastCacheable == false)
+        #expect(api.releaseCount == 1)
+    }
+
     // MARK: - Other target (not own PID)
 
     @Test("signal targeting other PID is allowed cached")
@@ -124,6 +136,11 @@ struct ESTamperResistanceAdapterTests {
 }
 
 // MARK: - FakeEndpointSecurityAPI
+
+private enum SuspendResumeTarget {
+    case present
+    case null
+}
 
 private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     // Stable allocation used as the fake ES client handle.
@@ -178,7 +195,8 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
         sourceSigningID: String = "",
         sourceTeamID: String = "",
         sourceIsPlatformBinary: Bool = false,
-        suspendResumeType: es_proc_suspend_resume_type_t = ES_PROC_SUSPEND_RESUME_TYPE_SUSPEND
+        suspendResumeType: es_proc_suspend_resume_type_t = ES_PROC_SUSPEND_RESUME_TYPE_SUSPEND,
+        suspendResumeTarget: SuspendResumeTarget = .present
     ) {
         guard let capturedHandler else { return }
 
@@ -212,7 +230,7 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
                             messagePtr.pointee.process = sourcePtr
                             switch eventType {
                             case ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME:
-                                messagePtr.pointee.event.proc_suspend_resume.target = targetPtr
+                                messagePtr.pointee.event.proc_suspend_resume.target = suspendResumeTarget == .present ? targetPtr : nil
                                 messagePtr.pointee.event.proc_suspend_resume.type = suspendResumeType
                             case ES_EVENT_TYPE_AUTH_SIGNAL:
                                 messagePtr.pointee.event.signal.target = targetPtr
