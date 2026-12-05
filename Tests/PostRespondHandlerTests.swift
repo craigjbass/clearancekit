@@ -10,13 +10,41 @@ private final class EventCapture: @unchecked Sendable {
     var events: [FolderOpenEvent] = []
 }
 
+private final class FakeAuditLogger: AuditLogging, @unchecked Sendable {
+    struct Entry: Equatable {
+        let path: String
+        let allowed: Bool
+        let operationID: UUID
+        let sensitiveFields: AuditLogSensitiveFields
+    }
+    var entries: [Entry] = []
+
+    func log(_ decision: PolicyDecision, for fileEvent: FileAuthEvent, ancestors: [AncestorInfo], dwellNanoseconds: UInt64, operationID: UUID, sensitiveFields: AuditLogSensitiveFields) {
+        entries.append(Entry(path: fileEvent.path, allowed: decision.isAllowed, operationID: operationID, sensitiveFields: sensitiveFields))
+    }
+}
+
+private final class FakeTTYNotifier: TTYDenialNotifying, @unchecked Sendable {
+    struct Denial: Equatable {
+        let path: String
+        let ttyPath: String?
+    }
+    var denials: [Denial] = []
+
+    func writeDenial(path: String, ttyPath: String?) {
+        denials.append(Denial(path: path, ttyPath: ttyPath))
+    }
+}
+
+private let fixedTime = Date(timeIntervalSince1970: 1_700_000_000)
+
 private func deniedDecision() -> PolicyDecision {
     .denied(ruleID: UUID(), ruleName: "/protected", ruleSource: .user, allowedCriteria: "", checkedProcess: .itself)
 }
 
-private func makeFileEvent(signingID: String, teamID: String) -> FileAuthEvent {
+private func makeFileEvent(signingID: String, teamID: String, correlationID: UUID = UUID(), ttyPath: String? = nil) -> FileAuthEvent {
     FileAuthEvent(
-        correlationID: UUID(),
+        correlationID: correlationID,
         operation: .open,
         accessKind: .read,
         path: "/protected/file",
@@ -32,7 +60,7 @@ private func makeFileEvent(signingID: String, teamID: String) -> FileAuthEvent {
         signingID: signingID,
         uid: 501,
         gid: 20,
-        ttyPath: nil,
+        ttyPath: ttyPath,
         deadline: 0,
         respond: { _, _ in }
     )
@@ -45,9 +73,16 @@ private func publishedEvent(
     quietList: [QuietListEntry] = baselineQuietList
 ) -> FolderOpenEvent? {
     let queue = DispatchQueue(label: "test.post-respond")
-    let handler = PostRespondHandler(quietListProvider: { quietList }, auditLogger: AuditLogger(accountNames: .system), auditLogSensitiveFieldsProvider: { .redacted }, postRespondQueue: queue)
     let capture = EventCapture()
-    handler.onEvent = { capture.events.append($0) }
+    let handler = PostRespondHandler(
+        quietListProvider: { quietList },
+        auditLogger: FakeAuditLogger(),
+        auditLogSensitiveFieldsProvider: { .redacted },
+        ttyNotifier: FakeTTYNotifier(),
+        currentTime: { fixedTime },
+        onEvent: { capture.events.append($0) },
+        postRespondQueue: queue
+    )
 
     handler.postRespond(fileEvent: makeFileEvent(signingID: signingID, teamID: teamID), decision: decision, ancestors: [], dwellNanoseconds: 0)
     queue.sync {}
@@ -124,5 +159,60 @@ struct PostRespondHandlerResponsibleProcessTests {
         let event = publishedEvent(signingID: "com.apple.WebKit.Networking", teamID: appleTeamID, decision: decision, quietList: [quietSafari])
 
         #expect(event?.notificationPolicy == .quiet)
+    }
+}
+
+@Suite("PostRespondHandler outputs")
+struct PostRespondHandlerOutputTests {
+    private struct Outputs {
+        let auditLogger = FakeAuditLogger()
+        let ttyNotifier = FakeTTYNotifier()
+        let capture = EventCapture()
+    }
+
+    private func postRespond(_ decision: PolicyDecision, event: FileAuthEvent) -> Outputs {
+        let outputs = Outputs()
+        let queue = DispatchQueue(label: "test.post-respond.outputs")
+        let handler = PostRespondHandler(
+            quietListProvider: { [] },
+            auditLogger: outputs.auditLogger,
+            auditLogSensitiveFieldsProvider: { .redacted },
+            ttyNotifier: outputs.ttyNotifier,
+            currentTime: { fixedTime },
+            onEvent: { outputs.capture.events.append($0) },
+            postRespondQueue: queue
+        )
+        handler.postRespond(fileEvent: event, decision: decision, ancestors: [], dwellNanoseconds: 0)
+        queue.sync {}
+        return outputs
+    }
+
+    @Test("a denied event writes one audit entry and one terminal denial")
+    func deniedEventWritesAuditAndTerminal() {
+        let correlationID = UUID()
+        let event = makeFileEvent(signingID: "com.example.shell", teamID: "TEAM123", correlationID: correlationID, ttyPath: "/dev/ttys001")
+
+        let outputs = postRespond(deniedDecision(), event: event)
+
+        #expect(outputs.auditLogger.entries == [FakeAuditLogger.Entry(path: "/protected/file", allowed: false, operationID: correlationID, sensitiveFields: .redacted)])
+        #expect(outputs.ttyNotifier.denials == [FakeTTYNotifier.Denial(path: "/protected/file", ttyPath: "/dev/ttys001")])
+    }
+
+    @Test("an allowed event writes an audit entry and no terminal denial")
+    func allowedEventWritesNoTerminalDenial() {
+        let correlationID = UUID()
+        let event = makeFileEvent(signingID: "com.example.shell", teamID: "TEAM123", correlationID: correlationID, ttyPath: "/dev/ttys001")
+
+        let outputs = postRespond(.noRuleApplies, event: event)
+
+        #expect(outputs.auditLogger.entries == [FakeAuditLogger.Entry(path: "/protected/file", allowed: true, operationID: correlationID, sensitiveFields: .redacted)])
+        #expect(outputs.ttyNotifier.denials == [])
+    }
+
+    @Test("the published event has the time from the injected clock")
+    func publishedEventHasInjectedTime() {
+        let outputs = postRespond(deniedDecision(), event: makeFileEvent(signingID: "com.example.shell", teamID: "TEAM123"))
+
+        #expect(outputs.capture.events.map(\.timestamp) == [fixedTime])
     }
 }

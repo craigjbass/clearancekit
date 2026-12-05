@@ -31,8 +31,7 @@ private func esString(_ token: es_string_token_t) -> String {
 }
 
 final class ESTamperResistanceAdapter {
-    var onTamperDenied: ((TamperAttemptEvent) -> Void)?
-
+    private let onTamperDenied: (TamperAttemptEvent) -> Void
     private let ownPID: pid_t
     private let ownParentPID: pid_t
     private let esAPI: any EndpointSecurityAPI
@@ -41,8 +40,10 @@ final class ESTamperResistanceAdapter {
     init(
         ownPID: pid_t = getpid(),
         ownParentPID: pid_t = getppid(),
-        esAPI: any EndpointSecurityAPI
+        esAPI: any EndpointSecurityAPI,
+        onTamperDenied: @escaping (TamperAttemptEvent) -> Void
     ) {
+        self.onTamperDenied = onTamperDenied
         self.ownPID = ownPID
         self.ownParentPID = ownParentPID
         self.esAPI = esAPI
@@ -94,7 +95,7 @@ final class ESTamperResistanceAdapter {
                     let teamID = resolvedTeamID(rawTeamID: esString(sourceProcess.pointee.team_id), platformStatus: PlatformBinaryStatus(isPlatformBinary: sourceProcess.pointee.is_platform_binary))
                     logger.fault("Blocking spoofed expected source (event: \(message.pointee.event_type.rawValue, privacy: .public), PID \(sourcePID, privacy: .public) version \(sourcePIDVersion, privacy: .public), signingID: \(signingID, privacy: .public), teamID: \(teamID, privacy: .public))")
                     esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false)
-                    onTamperDenied?(TamperAttemptEvent(
+                    onTamperDenied(TamperAttemptEvent(
                         sourcePID: sourcePID,
                         sourcePIDVersion: UInt32(sourcePIDVersion),
                         teamID: teamID,
@@ -108,7 +109,7 @@ final class ESTamperResistanceAdapter {
                 let teamID = resolvedTeamID(rawTeamID: esString(sourceProcess.pointee.team_id), platformStatus: PlatformBinaryStatus(isPlatformBinary: sourceProcess.pointee.is_platform_binary))
                 logger.fault("Preventing tamper attempt against opfilter (event: \(message.pointee.event_type.rawValue, privacy: .public), from PID \(sourcePID, privacy: .public) version \(sourcePIDVersion, privacy: .public), signingID: \(signingID, privacy: .public), teamID: \(teamID, privacy: .public))")
                 esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false)
-                onTamperDenied?(TamperAttemptEvent(
+                onTamperDenied(TamperAttemptEvent(
                     sourcePID: sourcePID,
                     sourcePIDVersion: UInt32(sourcePIDVersion),
                     teamID: teamID,

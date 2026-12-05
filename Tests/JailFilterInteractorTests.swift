@@ -24,7 +24,14 @@ private func makeJailInteractor(
     processTree: ProcessTreeProtocol = FakeProcessTree()
 ) -> JailFilterInteractor {
     let allowlistState = AllowlistState(initialAllowlist: allowlist)
-    let postRespondHandler = PostRespondHandler(quietListProvider: { [] }, auditLogger: AuditLogger(accountNames: .system), auditLogSensitiveFieldsProvider: { .redacted })
+    let postRespondHandler = PostRespondHandler(
+        quietListProvider: { [] },
+        auditLogger: FakeAuditLogger(),
+        auditLogSensitiveFieldsProvider: { .redacted },
+        ttyNotifier: FakeTTYNotifier(),
+        currentTime: { Date(timeIntervalSince1970: 0) },
+        onEvent: { _ in }
+    )
     return JailFilterInteractor(
         initialJailRules: jailRules,
         allowlistState: allowlistState,
@@ -250,4 +257,12 @@ struct JailFilterInteractorTests {
 
         #expect(allowed == false)
     }
+}
+
+private struct FakeAuditLogger: AuditLogging {
+    func log(_ decision: PolicyDecision, for fileEvent: FileAuthEvent, ancestors: [AncestorInfo], dwellNanoseconds: UInt64, operationID: UUID, sensitiveFields: AuditLogSensitiveFields) {}
+}
+
+private struct FakeTTYNotifier: TTYDenialNotifying {
+    func writeDenial(path: String, ttyPath: String?) {}
 }

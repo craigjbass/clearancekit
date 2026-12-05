@@ -8,24 +8,30 @@ import Foundation
 final class PostRespondHandler: @unchecked Sendable {
     private static let ttyDenialDebounceInterval: TimeInterval = 2
 
-    var onEvent: ((FolderOpenEvent) -> Void)?
-
     private let postRespondQueue: DispatchQueue
     private let quietListProvider: @Sendable () -> [QuietListEntry]
-    private let auditLogger: AuditLogger
+    private let auditLogger: any AuditLogging
     private let auditLogSensitiveFieldsProvider: @Sendable () -> AuditLogSensitiveFields
-    private let ttyNotifier = TTYNotifier()
+    private let ttyNotifier: any TTYDenialNotifying
+    private let currentTime: () -> Date
+    private let onEvent: (FolderOpenEvent) -> Void
     private var ttyDenialThrottle = TTYDenialThrottle(debounceInterval: PostRespondHandler.ttyDenialDebounceInterval)
 
     init(
         quietListProvider: @escaping @Sendable () -> [QuietListEntry],
-        auditLogger: AuditLogger,
+        auditLogger: any AuditLogging,
         auditLogSensitiveFieldsProvider: @escaping @Sendable () -> AuditLogSensitiveFields,
+        ttyNotifier: any TTYDenialNotifying,
+        currentTime: @escaping () -> Date,
+        onEvent: @escaping (FolderOpenEvent) -> Void,
         postRespondQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.post-respond", qos: .background)
     ) {
         self.quietListProvider = quietListProvider
         self.auditLogger = auditLogger
         self.auditLogSensitiveFieldsProvider = auditLogSensitiveFieldsProvider
+        self.ttyNotifier = ttyNotifier
+        self.currentTime = currentTime
+        self.onEvent = onEvent
         self.postRespondQueue = postRespondQueue
     }
 
@@ -33,8 +39,7 @@ final class PostRespondHandler: @unchecked Sendable {
         postRespondQueue.async { [self] in
             let allowed = decision.isAllowed
 
-            let auditEntry = auditLogger.entry(decision, for: fileEvent, ancestors: ancestors, dwellNanoseconds: dwellNanoseconds, operationID: fileEvent.correlationID)
-            auditLogger.log(auditEntry, sensitiveFields: auditLogSensitiveFieldsProvider())
+            auditLogger.log(decision, for: fileEvent, ancestors: ancestors, dwellNanoseconds: dwellNanoseconds, operationID: fileEvent.correlationID, sensitiveFields: auditLogSensitiveFieldsProvider())
 
             if !allowed {
                 writeTTYDenial(for: fileEvent)
@@ -45,7 +50,7 @@ final class PostRespondHandler: @unchecked Sendable {
                 operation: fileEvent.operation.rawValue,
                 path: fileEvent.path,
                 secondaryPath: fileEvent.secondaryPath,
-                timestamp: Date(),
+                timestamp: currentTime(),
                 processID: fileEvent.processID,
                 processPath: fileEvent.processPath,
                 teamID: fileEvent.teamID,
@@ -62,12 +67,12 @@ final class PostRespondHandler: @unchecked Sendable {
                 notificationPolicy: resolveNotificationPolicy(for: fileEvent, decision: decision),
                 eventID: fileEvent.correlationID
             )
-            onEvent?(folderOpenEvent)
+            onEvent(folderOpenEvent)
         }
     }
 
     private func writeTTYDenial(for fileEvent: FileAuthEvent) {
-        switch ttyDenialThrottle.evaluate(process: fileEvent.processIdentity, path: fileEvent.path, at: Date()) {
+        switch ttyDenialThrottle.evaluate(process: fileEvent.processIdentity, path: fileEvent.path, at: currentTime()) {
         case .write:
             ttyNotifier.writeDenial(path: fileEvent.path, ttyPath: fileEvent.ttyPath)
         case .suppress:

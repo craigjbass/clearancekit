@@ -13,11 +13,34 @@ struct ESTamperResistanceAdapterTests {
     private let parentPID: pid_t = 1
     private let otherPID: pid_t = 99
 
+    private let deniedEvents = DeniedEventCapture()
+
     private func makeAdapter() -> (FakeEndpointSecurityAPI, ESTamperResistanceAdapter) {
         let api = FakeEndpointSecurityAPI()
-        let adapter = ESTamperResistanceAdapter(ownPID: ownPID, ownParentPID: parentPID, esAPI: api)
+        let deniedEvents = self.deniedEvents
+        let adapter = ESTamperResistanceAdapter(ownPID: ownPID, ownParentPID: parentPID, esAPI: api, onTamperDenied: { deniedEvents.events.append($0) })
         adapter.start()
         return (api, adapter)
+    }
+
+    @Test("a denied tamper attempt is reported with its source and event type")
+    func deniedAttemptIsReported() {
+        let (api, _) = makeAdapter()
+
+        api.simulate(type: ES_EVENT_TYPE_AUTH_SIGNAL, targetPID: ownPID, sourcePID: otherPID, sourceSigningID: "com.example.killer", sourceTeamID: "TEAM999")
+
+        #expect(deniedEvents.events.map(\.sourcePID) == [otherPID])
+        #expect(deniedEvents.events.map(\.signingID) == ["com.example.killer"])
+        #expect(deniedEvents.events.map(\.esEventType) == ["signal"])
+    }
+
+    @Test("an allowed signal is not reported")
+    func allowedSignalIsNotReported() {
+        let (api, _) = makeAdapter()
+
+        api.simulate(type: ES_EVENT_TYPE_AUTH_SIGNAL, targetPID: otherPID, sourcePID: otherPID)
+
+        #expect(deniedEvents.events.isEmpty)
     }
 
     @Test("start subscribes to the event types that the handler handles")
@@ -140,6 +163,10 @@ struct ESTamperResistanceAdapterTests {
         #expect(api.lastAuthResult == ES_AUTH_RESULT_ALLOW)
         #expect(api.lastCacheable == true)
     }
+}
+
+private final class DeniedEventCapture: @unchecked Sendable {
+    var events: [TamperAttemptEvent] = []
 }
 
 // MARK: - FakeEndpointSecurityAPI

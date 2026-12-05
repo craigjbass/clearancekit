@@ -101,10 +101,13 @@ let policyRepository = PolicyRepository(
     managedAuditLogSensitiveFields: managedAuditLogSensitiveFields
 )
 
-let postRespondHandler = PostRespondHandler(
+let postRespondHandler: PostRespondHandler = PostRespondHandler(
     quietListProvider: { policyRepository.mergedQuietList() },
     auditLogger: AuditLogger(accountNames: .system),
     auditLogSensitiveFieldsProvider: { policyRepository.auditLogPrivacySetting().effectiveSensitiveFields },
+    ttyNotifier: TTYNotifier(),
+    currentTime: Date.init,
+    onEvent: { event in server.handleEvent(event) },
     postRespondQueue: postRespondQueue
 )
 let allowlistState = AllowlistState()
@@ -123,7 +126,7 @@ let bundleProtectionEvaluator = BundleProtectionEvaluator(
 
 let faaInteractorRef = WeakBox<FAAFilterInteractor>()
 let policyGeneration = PolicyGeneration()
-let pipeline = FileAuthPipeline(
+let pipeline: FileAuthPipeline = FileAuthPipeline(
     processTree: processTree,
     rulesProvider: {
         guard let interactor = faaInteractorRef.value else {
@@ -176,7 +179,10 @@ let jailInteractor = JailFilterInteractor(
     postRespondHandler: postRespondHandler
 )
 
-let tamperResistanceAdapter = ESTamperResistanceAdapter(esAPI: LiveEndpointSecurityAPI())
+let tamperResistanceAdapter = ESTamperResistanceAdapter(
+    esAPI: LiveEndpointSecurityAPI(),
+    onTamperDenied: { event in server.handleTamperEvent(event) }
+)
 
 let deferredMuteExpansionRefreshDelay: DispatchTimeInterval = .seconds(5)
 let pathMuteController = PathMuteController(
@@ -201,11 +207,6 @@ server.configure(XPCServer.ServerContext(
     managedAuditLogSensitiveFieldsLoader: managedAuditLogSensitiveFieldsLoader
 ))
 
-postRespondHandler.onEvent = { event in
-    server.handleEvent(event)
-}
-
-tamperResistanceAdapter.onTamperDenied = { event in server.handleTamperEvent(event) }
 tamperResistanceAdapter.start()
 
 let initialRules = policyRepository.mergedRules()

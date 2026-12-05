@@ -50,7 +50,14 @@ private func makeFAAInteractor(
     policyGeneration: PolicyGeneration = PolicyGeneration()
 ) -> FAAFilterInteractor {
     let allowlistState = AllowlistState(initialAllowlist: allowlist, initialAncestorAllowlist: ancestorAllowlist)
-    let postRespondHandler = PostRespondHandler(quietListProvider: { [] }, auditLogger: AuditLogger(accountNames: .system), auditLogSensitiveFieldsProvider: { .redacted })
+    let postRespondHandler = PostRespondHandler(
+        quietListProvider: { [] },
+        auditLogger: FakeAuditLogger(),
+        auditLogSensitiveFieldsProvider: { .redacted },
+        ttyNotifier: FakeTTYNotifier(),
+        currentTime: { Date(timeIntervalSince1970: 0) },
+        onEvent: { _ in }
+    )
     let ref = WeakBox<FAAFilterInteractor>()
     let pipeline = FileAuthPipeline(
         processTree: processTree,
@@ -514,4 +521,12 @@ private func disabledBundleProtection() -> BundleProtectionEvaluator {
         updaterSignaturesProvider: { [] },
         enabledProvider: { false }
     )
+}
+
+private struct FakeAuditLogger: AuditLogging {
+    func log(_ decision: PolicyDecision, for fileEvent: FileAuthEvent, ancestors: [AncestorInfo], dwellNanoseconds: UInt64, operationID: UUID, sensitiveFields: AuditLogSensitiveFields) {}
+}
+
+private struct FakeTTYNotifier: TTYDenialNotifying {
+    func writeDenial(path: String, ttyPath: String?) {}
 }

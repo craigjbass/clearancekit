@@ -9,11 +9,6 @@ import os
 // MARK: - FAAFilterInteractor
 
 final class FAAFilterInteractor: @unchecked Sendable {
-    var onEvent: ((FolderOpenEvent) -> Void)? {
-        get { postRespondHandler.onEvent }
-        set { postRespondHandler.onEvent = newValue }
-    }
-
     private let rulesStorage: OSAllocatedUnfairLock<[FAARule]>
     private let allowlistState: AllowlistState
     private let processTree: ProcessTreeProtocol

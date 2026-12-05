@@ -26,6 +26,7 @@ struct BundleCodesignCacheCodeSignatureTests {
     private func makeCache(reader: FakeSignatureReader) -> BundleCodesignCache {
         BundleCodesignCache(
             ttl: 60,
+            currentTime: { Date(timeIntervalSince1970: 1_000_000) },
             executableEnumerator: { _ in ["/Applications/Example.app/Contents/MacOS/Example"] },
             signatureReader: reader.read
         )
