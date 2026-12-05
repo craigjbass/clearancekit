@@ -23,9 +23,20 @@ enum SQLiteBinding {
 
 // MARK: - Database
 
+enum SignedWriteFailure: Error {
+    case signingFailed(table: String, reason: String)
+}
+
+enum TransactionOutcome: Equatable {
+    case committed
+    case rolledBack
+}
+
 final class Database {
     let directory: URL
     private var db: OpaquePointer?
+    private var isInTransaction = false
+    private var pendingEpochWrites: [(table: String, epoch: UInt64)] = []
 
     init(directory: URL) {
         self.directory = directory
@@ -89,10 +100,29 @@ final class Database {
         }
     }
 
-    func inTransaction(_ body: () -> Void) {
+    /// Epochs are written to the keychain only after COMMIT. A keychain epoch
+    /// ahead of the disk epoch reads as a replay, so a rolled-back write must
+    /// leave the keychain unchanged.
+    @discardableResult
+    func inTransaction(_ body: () throws(SignedWriteFailure) -> Void) -> TransactionOutcome {
         execute("BEGIN TRANSACTION")
-        body()
+        pendingEpochWrites = []
+        isInTransaction = true
+        defer { isInTransaction = false }
+        do {
+            try body()
+        } catch {
+            execute("ROLLBACK")
+            pendingEpochWrites = []
+            NSLog("Database: Rolled back a signed write — %@", String(describing: error))
+            return .rolledBack
+        }
         execute("COMMIT")
+        for (table, epoch) in pendingEpochWrites {
+            EpochRatchet.setEpoch(epoch, forTable: table)
+        }
+        pendingEpochWrites = []
+        return .committed
     }
 
     private func applyBindings(_ stmt: OpaquePointer, _ bindings: [SQLiteBinding]) {
@@ -185,12 +215,12 @@ final class Database {
     }
 
     func saveUserRules(_ rules: [FAARule]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM user_rules")
             for rule in rules {
                 insertRule(rule)
             }
-            updateSignature(table: "user_rules", content: canonicalRulesJSON(rules))
+            try updateSignature(table: "user_rules", content: canonicalRulesJSON(rules))
         }
     }
 
@@ -277,12 +307,12 @@ final class Database {
     }
 
     func saveUserAllowlist(_ entries: [AllowlistEntry]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM user_allowlist")
             for entry in entries {
                 insertAllowlistEntry(entry)
             }
-            updateSignature(table: "user_allowlist", content: canonicalAllowlistJSON(entries))
+            try updateSignature(table: "user_allowlist", content: canonicalAllowlistJSON(entries))
         }
     }
 
@@ -337,12 +367,12 @@ final class Database {
     }
 
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM user_ancestor_allowlist")
             for entry in entries {
                 insertAncestorAllowlistEntry(entry)
             }
-            updateSignature(table: "user_ancestor_allowlist", content: canonicalAncestorAllowlistJSON(entries))
+            try updateSignature(table: "user_ancestor_allowlist", content: canonicalAncestorAllowlistJSON(entries))
         }
     }
 
@@ -397,12 +427,12 @@ final class Database {
     }
 
     func saveUserQuietList(_ entries: [QuietListEntry]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM user_quiet_list")
             for entry in entries {
                 insertQuietListEntry(entry)
             }
-            updateSignature(table: "user_quiet_list", content: canonicalQuietListJSON(entries))
+            try updateSignature(table: "user_quiet_list", content: canonicalQuietListJSON(entries))
         }
     }
 
@@ -457,12 +487,12 @@ final class Database {
     }
 
     func saveUserJailRules(_ rules: [JailRule]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM user_jail_rules")
             for rule in rules {
                 insertJailRule(rule)
             }
-            updateSignature(table: "user_jail_rules", content: canonicalJailRulesJSON(rules))
+            try updateSignature(table: "user_jail_rules", content: canonicalJailRulesJSON(rules))
         }
     }
 
@@ -537,12 +567,12 @@ final class Database {
     }
 
     func saveFeatureFlags(_ flags: [FeatureFlag]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM feature_flags")
             for flag in flags {
                 insertFeatureFlag(flag)
             }
-            updateSignature(table: "feature_flags", content: canonicalFeatureFlagsJSON(flags))
+            try updateSignature(table: "feature_flags", content: canonicalFeatureFlagsJSON(flags))
         }
     }
 
@@ -607,7 +637,7 @@ final class Database {
     }
 
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM bundle_updater_signatures")
             for signature in signatures {
                 execute("""
@@ -619,7 +649,7 @@ final class Database {
                     .text(signature.signingID),
                 ])
             }
-            updateSignature(table: "bundle_updater_signatures", content: canonicalBundleUpdaterSignaturesJSON(signatures))
+            try updateSignature(table: "bundle_updater_signatures", content: canonicalBundleUpdaterSignaturesJSON(signatures))
         }
     }
 
@@ -648,7 +678,7 @@ final class Database {
     }
 
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) {
-        inTransaction {
+        inTransaction { () throws(SignedWriteFailure) in
             execute("DELETE FROM user_disabled_baseline_allowlist")
             for signingID in signingIDs {
                 execute(
@@ -656,7 +686,7 @@ final class Database {
                     bindings: [.text(signingID)]
                 )
             }
-            updateSignature(table: "user_disabled_baseline_allowlist", content: canonicalDisabledBaselineJSON(signingIDs))
+            try updateSignature(table: "user_disabled_baseline_allowlist", content: canonicalDisabledBaselineJSON(signingIDs))
         }
     }
 
@@ -713,10 +743,14 @@ final class Database {
             return
         }
 
-        inTransaction {
+        let outcome = inTransaction { () throws(SignedWriteFailure) in
             for (table, content) in captured {
-                updateSignature(table: table, content: content)
+                try updateSignature(table: table, content: content)
             }
+        }
+        guard outcome == .committed else {
+            NSLog("Database: ACL migration could not re-sign the captured tables — the migration runs again at next start")
+            return
         }
 
         PolicySigner.recordAclMigrationVersion()
@@ -826,18 +860,24 @@ final class Database {
         return result
     }
 
-    private func updateSignature(table: String, content: Data) {
+    private func updateSignature(table: String, content: Data) throws(SignedWriteFailure) {
         let diskEpoch = readDiskEpoch(table: table) ?? 0
         let newEpoch = EpochRatchet.nextEpoch(diskEpoch: diskEpoch, storedEpoch: EpochRatchet.epoch(forTable: table))
-        guard let signature = try? PolicySigner.sign(signedPayload(content: content, epoch: newEpoch)) else {
-            NSLog("Database: Failed to sign %@ content", table)
-            return
+        let signature: Data
+        do {
+            signature = try PolicySigner.sign(signedPayload(content: content, epoch: newEpoch))
+        } catch {
+            throw .signingFailed(table: table, reason: String(describing: error))
         }
         execute(
             "INSERT OR REPLACE INTO data_signatures (table_name, signature, epoch) VALUES (?, ?, ?)",
             bindings: [.text(table), .blob(signature), .int(Int(bitPattern: UInt(newEpoch)))]
         )
-        EpochRatchet.setEpoch(newEpoch, forTable: table)
+        guard isInTransaction else {
+            EpochRatchet.setEpoch(newEpoch, forTable: table)
+            return
+        }
+        pendingEpochWrites.append((table, newEpoch))
     }
 
     private func readDiskEpoch(table: String) -> UInt64? {
@@ -889,7 +929,11 @@ final class Database {
                 return .suspect
             }
             NSLog("Database: No signature for %@ — signing now", table)
-            updateSignature(table: table, content: content)
+            do {
+                try updateSignature(table: table, content: content)
+            } catch {
+                NSLog("Database: Could not sign empty table %@ — %@", table, String(describing: error))
+            }
             return .uninitialized
         }
 
