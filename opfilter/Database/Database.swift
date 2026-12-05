@@ -692,14 +692,26 @@ final class Database {
     /// signatures don't verify under the old key are left alone — they'll
     /// enter the existing `.suspect` flow on next load.
     private func migrateAclIfNeeded() {
-        guard PolicySigner.aclMigrationVersion() < PolicySigner.currentAclVersion() else { return }
+        let recordedVersion: Int
+        do {
+            recordedVersion = try PolicySigner.aclMigrationVersion()
+        } catch {
+            NSLog("Database: ACL migration skipped — could not read the recorded ACL version (%@)", String(describing: error))
+            return
+        }
+        guard recordedVersion < PolicySigner.currentAclVersion() else { return }
 
         let captured = captureAllVerifiableTableContent()
 
         PolicySigner.rotateKey()
 
         // Force creation of the new key now so re-sign uses it.
-        _ = try? PolicySigner.loadOrCreateKey()
+        do {
+            _ = try PolicySigner.loadOrCreateKey()
+        } catch {
+            NSLog("Database: ACL migration could not create the new signing key (%@) — the migration runs again at next start", String(describing: error))
+            return
+        }
 
         inTransaction {
             for (table, content) in captured {
@@ -816,8 +828,7 @@ final class Database {
 
     private func updateSignature(table: String, content: Data) {
         let diskEpoch = readDiskEpoch(table: table) ?? 0
-        let keychainEpoch = EpochRatchet.epoch(forTable: table) ?? 0
-        let newEpoch = max(diskEpoch, keychainEpoch) &+ 1
+        let newEpoch = EpochRatchet.nextEpoch(diskEpoch: diskEpoch, storedEpoch: EpochRatchet.epoch(forTable: table))
         guard let signature = try? PolicySigner.sign(signedPayload(content: content, epoch: newEpoch)) else {
             NSLog("Database: Failed to sign %@ content", table)
             return
@@ -901,15 +912,18 @@ final class Database {
             return .suspect
         }
 
-        let keychainEpoch = EpochRatchet.epoch(forTable: table)
-        switch EpochRatchet.verdict(diskEpoch: diskEpoch, keychainEpoch: keychainEpoch) {
+        let storedEpoch = EpochRatchet.epoch(forTable: table)
+        switch EpochRatchet.verdict(diskEpoch: diskEpoch, storedEpoch: storedEpoch) {
         case .verified:
             return .verified
         case .replay:
             NSLog(
-                "Database: Epoch ratchet mismatch for %@ — disk=%llu keychain=%llu, treating as suspect (replay)",
-                table, diskEpoch, keychainEpoch ?? 0
+                "Database: Epoch ratchet mismatch for %@ — disk=%llu keychain=%@, treating as suspect (replay)",
+                table, diskEpoch, String(describing: storedEpoch)
             )
+            return .suspect
+        case .unverifiable:
+            NSLog("Database: Epoch ratchet unreadable for %@ (%@), treating as suspect", table, String(describing: storedEpoch))
             return .suspect
         }
     }

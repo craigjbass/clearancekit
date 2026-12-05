@@ -97,8 +97,11 @@ enum PolicySigner {
     // MARK: - Key lifecycle
 
     static func loadOrCreateKey() throws -> SecKey {
-        if let key = try? loadKey() { return key }
-        return try createSoftwareKey()
+        do {
+            return try loadKey()
+        } catch PolicySignerError.keyNotFound(errSecItemNotFound) {
+            return try createSoftwareKey()
+        }
     }
 
     /// Verifies `signature` against `data` using the currently-loaded signing
@@ -133,7 +136,7 @@ enum PolicySigner {
         }
     }
 
-    static func aclMigrationVersion() -> Int { readAclMigrationVersion() }
+    static func aclMigrationVersion() throws(PolicySignerError) -> Int { try readAclMigrationVersion() }
     static func currentAclVersion() -> Int { currentAclMigrationVersion }
     static func recordAclMigrationVersion() {
         for marker in legacyAclMarkers { try? FileManager.default.removeItem(at: marker) }
@@ -223,7 +226,7 @@ enum PolicySigner {
 
     // MARK: - ACL migration version counter
 
-    private static func readAclMigrationVersion() -> Int {
+    private static func readAclMigrationVersion() throws(PolicySignerError) -> Int {
         var query: [CFString: Any] = [
             kSecClass:          kSecClassGenericPassword,
             kSecAttrService:    aclVersionService,
@@ -234,8 +237,20 @@ enum PolicySigner {
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else { return 0 }
-        return Int(String(data: data, encoding: .utf8) ?? "0") ?? 0
+        switch KeychainLookupStatus(status) {
+        case .notFound:
+            return 0
+        case .failed(let failure):
+            throw .aclVersionUnreadable(failure)
+        case .found:
+            break
+        }
+        guard let data = item as? Data,
+              let text = String(data: data, encoding: .utf8),
+              let version = Int(text) else {
+            throw .aclVersionUnreadable(errSecDecode)
+        }
+        return version
     }
 
     private static func writeAclMigrationVersion(_ version: Int) {
@@ -290,4 +305,5 @@ enum PolicySignerError: Error {
     case publicKeyUnavailable
     case aclCreationFailed
     case verificationFailed
+    case aclVersionUnreadable(OSStatus)
 }

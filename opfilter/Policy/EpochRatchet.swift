@@ -17,20 +17,27 @@ import Foundation
 import Security
 
 protocol EpochRatchetStore: Sendable {
-    func epoch(forTable table: String) -> UInt64?
+    func epoch(forTable table: String) -> StoredEpoch
     func setEpoch(_ epoch: UInt64, forTable table: String)
+}
+
+enum StoredEpoch: Equatable {
+    case found(UInt64)
+    case notFound
+    case unreadable(OSStatus)
 }
 
 enum RatchetVerdict: Equatable {
     case verified
     case replay
+    case unverifiable
 }
 
 enum EpochRatchet {
     /// Replaceable for tests. Production code uses the System-Keychain-backed store.
     nonisolated(unsafe) static var store: EpochRatchetStore = SystemKeychainEpochRatchetStore()
 
-    static func epoch(forTable table: String) -> UInt64? {
+    static func epoch(forTable table: String) -> StoredEpoch {
         store.epoch(forTable: table)
     }
 
@@ -41,10 +48,27 @@ enum EpochRatchet {
     /// Pure decision function. A missing keychain epoch is treated as a one-time
     /// forgiveness case (fresh install, keychain wipe) — we do not have a
     /// trustworthy lower bound to enforce, so the verdict is `.verified` and the
-    /// next save re-seeds the keychain.
-    static func verdict(diskEpoch: UInt64, keychainEpoch: UInt64?) -> RatchetVerdict {
-        guard let keychainEpoch else { return .verified }
-        return keychainEpoch > diskEpoch ? .replay : .verified
+    /// next save re-seeds the keychain. A keychain read that fails for any other
+    /// reason gives no lower bound either, but it is not a known-empty keychain,
+    /// so the table cannot be verified.
+    static func verdict(diskEpoch: UInt64, storedEpoch: StoredEpoch) -> RatchetVerdict {
+        switch storedEpoch {
+        case .notFound:
+            return .verified
+        case .unreadable:
+            return .unverifiable
+        case .found(let keychainEpoch):
+            return keychainEpoch > diskEpoch ? .replay : .verified
+        }
+    }
+
+    static func nextEpoch(diskEpoch: UInt64, storedEpoch: StoredEpoch) -> UInt64 {
+        switch storedEpoch {
+        case .found(let keychainEpoch):
+            return max(diskEpoch, keychainEpoch) &+ 1
+        case .notFound, .unreadable:
+            return diskEpoch &+ 1
+        }
     }
 }
 
@@ -57,10 +81,11 @@ struct InMemoryEpochRatchetStore: EpochRatchetStore {
 
     init() {}
 
-    func epoch(forTable table: String) -> UInt64? {
+    func epoch(forTable table: String) -> StoredEpoch {
         storage.lock.lock()
         defer { storage.lock.unlock() }
-        return storage.values[table]
+        guard let epoch = storage.values[table] else { return .notFound }
+        return .found(epoch)
     }
 
     func setEpoch(_ epoch: UInt64, forTable table: String) {
@@ -86,7 +111,7 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
 
     init() {}
 
-    func epoch(forTable table: String) -> UInt64? {
+    func epoch(forTable table: String) -> StoredEpoch {
         var query: [CFString: Any] = [
             kSecClass:          kSecClassGenericPassword,
             kSecAttrService:    Self.service,
@@ -97,12 +122,22 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data, data.count == MemoryLayout<UInt64>.size else {
-            return nil
+        switch KeychainLookupStatus(status) {
+        case .notFound:
+            return .notFound
+        case .failed(let failure):
+            NSLog("EpochRatchet: SecItemCopyMatching failed for %@ (%d)", table, failure)
+            return .unreadable(failure)
+        case .found:
+            break
         }
-        return data.withUnsafeBytes { raw -> UInt64 in
+        guard let data = item as? Data, data.count == MemoryLayout<UInt64>.size else {
+            NSLog("EpochRatchet: Stored epoch for %@ has an unexpected format", table)
+            return .unreadable(errSecDecode)
+        }
+        return .found(data.withUnsafeBytes { raw -> UInt64 in
             UInt64(bigEndian: raw.load(as: UInt64.self))
-        }
+        })
     }
 
     func setEpoch(_ epoch: UInt64, forTable table: String) {
