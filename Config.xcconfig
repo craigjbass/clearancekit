@@ -28,4 +28,12 @@ RELEASE_PROVISIONING_PROFILE_SPECIFIER_clearancekit = clearancekit Developer ID
 RELEASE_PROVISIONING_PROFILE_SPECIFIER_opfilter = clearancekit opfilter Developer ID
 PROVISIONING_PROFILE_SPECIFIER[config=Release] = $(RELEASE_PROVISIONING_PROFILE_SPECIFIER_$(TARGET_NAME))
 
+// The app reads the managed preferences domain uk.craigbass.clearancekit.
+// When the app bundle ID is that domain, the sandbox allows the read, and a
+// shared-preference exception for the domain makes the app's own preferences
+// read-only. Every other bundle prefix gets the entitlements file with the
+// exception.
+CLEARANCEKIT_APP_ENTITLEMENTS_uk_craigbass_clearancekit = clearancekit/clearancekit.entitlements
+CLEARANCEKIT_APP_ENTITLEMENTS = $(CLEARANCEKIT_APP_ENTITLEMENTS_$(PRODUCT_BUNDLE_PREFIX:identifier):default=clearancekit/clearancekit-managed-preferences-read.entitlements)
+
 #include? "Config.local.xcconfig"
