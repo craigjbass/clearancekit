@@ -88,7 +88,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     func handleXProtectChange() {
         serverQueue.async { [self] in
-            guard let context else { return }
+            guard let context else { return logNotConfigured("handleXProtectChange") }
             let reloaded = enumerateXProtectEntries()
             guard context.policyRepository.updateXProtectEntries(reloaded) else { return }
             applyAllowlistToFilter()
@@ -125,16 +125,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
         }
     }
 
-    // MARK: - Policy / allowlist assembly
-
-    func mergedRules() -> [FAARule] {
-        context?.policyRepository.mergedRules() ?? []
-    }
-
-    func mergedJailRules() -> [JailRule] {
-        context?.policyRepository.mergedJailRules() ?? []
-    }
-
     // MARK: - Jail adapter lifecycle
 
     var isJailEnabled: Bool {
@@ -142,7 +132,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
     }
 
     func startJailAdapterIfEnabled() {
-        guard let context, isJailEnabled else { return }
+        guard isJailEnabled else { return }
+        guard let context else { return logNotConfigured("startJailAdapterIfEnabled") }
         let rules = context.policyRepository.mergedJailRules()
         context.jailAdapter.start(initialRules: rules)
     }
@@ -209,12 +200,12 @@ final class XPCServer: NSObject, @unchecked Sendable {
     // MARK: - Filter application
 
     func applyPolicyToFilter() {
-        guard let context else { return }
+        guard let context else { return logNotConfigured("applyPolicyToFilter") }
         context.adapter.updatePolicy(context.policyRepository.mergedRules())
     }
 
     func applyAllowlistToFilter() {
-        guard let context else { return }
+        guard let context else { return logNotConfigured("applyAllowlistToFilter") }
         context.faaInteractor.updateAllowlist(context.policyRepository.mergedAllowlist())
         context.faaInteractor.updateAncestorAllowlist(context.policyRepository.mergedAncestorAllowlist())
         context.adapter.clearCache()
@@ -222,7 +213,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     }
 
     func applyJailRulesToFilter() {
-        guard let context else { return }
+        guard let context else { return logNotConfigured("applyJailRulesToFilter") }
         let rules = context.policyRepository.mergedJailRules()
         context.jailInteractor.updateJailRules(rules)
         context.jailAdapter.updateJailRules(rules)
@@ -285,8 +276,12 @@ final class XPCServer: NSObject, @unchecked Sendable {
     // MARK: - Mutation outcome
 
     private func notConfigured(_ mutation: String) -> ServerMutationOutcome {
-        logger.error("XPCServer: \(mutation, privacy: .public) rejected — the server is not configured yet")
+        logNotConfigured(mutation)
         return .notConfigured
+    }
+
+    private func logNotConfigured(_ operation: String) {
+        logger.error("XPCServer: \(operation, privacy: .public) rejected — the server is not configured yet")
     }
 
     // MARK: - Rule mutations
@@ -476,19 +471,19 @@ final class XPCServer: NSObject, @unchecked Sendable {
     // MARK: - Discovery mode
 
     fileprivate func beginDiscovery() {
-        guard let context else { return }
+        guard let context else { return logNotConfigured("beginDiscovery") }
         context.adapter.setDiscoveryPaths(["/Users"])
     }
 
     fileprivate func endDiscovery() {
-        guard let context else { return }
+        guard let context else { return logNotConfigured("endDiscovery") }
         context.adapter.setDiscoveryPaths([])
     }
 
     // MARK: - Signature issue resolution
 
     fileprivate func resolveSignatureIssue(approved: Bool) {
-        guard let context else { return }
+        guard let context else { return logNotConfigured("resolveSignatureIssue") }
         context.policyRepository.resolveSignatureIssue(approved: approved)
         applyPolicyToFilter()
         applyAllowlistToFilter()
@@ -500,7 +495,11 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func requestResync(requestingConnection: NSXPCConnection, reply: @escaping () -> Void) {
         serverQueue.async { [self] in
-            guard let context else { reply(); return }
+            guard let context else {
+                logNotConfigured("requestResync")
+                reply()
+                return
+            }
             let reloadedRules = ManagedPolicyLoader.loadWithSync()
             let reloadedAllowlist = ManagedAllowlistLoader.loadWithSync()
             let reloadedQuietList = ManagedQuietListLoader.loadWithSync()
@@ -945,7 +944,11 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
     func fetchPendingSignatureIssue(withReply reply: @escaping (SignatureIssueNotification?) -> Void) {
         guard let server else { reply(nil); return }
         server.serverQueue.async {
-            guard let context = server.contextForProxy else { reply(nil); return }
+            guard let context = server.contextForProxy else {
+                logger.error("XPCServer: fetchPendingSignatureIssue replied with no issue — the server is not configured yet")
+                reply(nil)
+                return
+            }
             reply(context.policyRepository.pendingSignatureIssueNotification())
         }
     }

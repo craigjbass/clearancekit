@@ -177,7 +177,7 @@ postRespondHandler.onEvent = { event in
 tamperResistanceAdapter.onTamperDenied = { event in server.handleTamperEvent(event) }
 tamperResistanceAdapter.start()
 
-let initialRules = server.mergedRules()
+let initialRules = policyRepository.mergedRules()
 server.startJailAdapterIfEnabled()
 jailAdapter.startSweepTimer()
 adapter.start(initialRules: initialRules, onXProtectChanged: { server.handleXProtectChange() })
