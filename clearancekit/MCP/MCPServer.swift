@@ -81,8 +81,7 @@ final class MCPServer: @unchecked Sendable {
             return
         }
 
-        let dir = (Self.socketPath as NSString).deletingLastPathComponent
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        guard prepareOwnerOnlySocketDirectory() else { return }
 
         serverFd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard serverFd >= 0 else {
@@ -117,7 +116,13 @@ final class MCPServer: @unchecked Sendable {
             return
         }
 
-        Darwin.chmod(Self.socketPath, 0o600)
+        guard Darwin.chmod(Self.socketPath, Self.socketMode) == 0 else {
+            logger.error("MCPServer: chmod() of the socket failed errno=\(errno) \(String(cString: strerror(errno)), privacy: .public)")
+            Darwin.close(serverFd)
+            serverFd = -1
+            Darwin.unlink(Self.socketPath)
+            return
+        }
 
         guard Darwin.listen(serverFd, 8) == 0 else {
             logger.error("MCPServer: listen() failed errno=\(errno) \(String(cString: strerror(errno)), privacy: .public)")
@@ -132,6 +137,31 @@ final class MCPServer: @unchecked Sendable {
         acceptSource = source
         source.activate()
         logger.info("MCPServer: Listening on \(Self.socketPath, privacy: .public)")
+    }
+
+    private static let socketMode: mode_t = 0o600
+    private static let socketDirectoryMode: mode_t = 0o700
+
+    private func prepareOwnerOnlySocketDirectory() -> Bool {
+        let directory = (Self.socketPath as NSString).deletingLastPathComponent
+        do {
+            try FileManager.default.createDirectory(
+                atPath: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: Self.socketDirectoryMode]
+            )
+        } catch let error as CocoaError {
+            logger.error("MCPServer: could not create the socket directory: \(error.localizedDescription, privacy: .public)")
+            return false
+        } catch {
+            logger.error("MCPServer: could not create the socket directory: \(String(describing: error), privacy: .public)")
+            return false
+        }
+        guard Darwin.chmod(directory, Self.socketDirectoryMode) == 0 else {
+            logger.error("MCPServer: chmod() of the socket directory failed errno=\(errno) \(String(cString: strerror(errno)), privacy: .public)")
+            return false
+        }
+        return true
     }
 
     func stop() {
@@ -251,8 +281,15 @@ private final class MCPSocketConnection: @unchecked Sendable {
     }
 
     private func handleLine(_ data: Data) async {
-        guard let request = try? JSONDecoder().decode(MCPRequest.self, from: data) else {
-            logger.warning("MCPSocketConnection: malformed JSON-RPC on fd=\(self.fd)")
+        let request: MCPRequest
+        do {
+            request = try JSONDecoder().decode(MCPRequest.self, from: data)
+        } catch let error as DecodingError {
+            logger.warning("MCPSocketConnection: malformed JSON-RPC on fd=\(self.fd): \(String(describing: error), privacy: .private)")
+            sendParseError()
+            return
+        } catch {
+            logger.error("MCPSocketConnection: JSON-RPC decode failed on fd=\(self.fd) with an unexpected error: \(String(describing: error), privacy: .private)")
             sendParseError()
             return
         }
@@ -272,10 +309,7 @@ private final class MCPSocketConnection: @unchecked Sendable {
         // response. Sending one causes strict clients to fail schema
         // validation and drop the connection.
         if request.id != nil {
-            guard let responseData = try? JSONEncoder().encode(outcome.response) else { return }
-            var line = responseData
-            line.append(UInt8(ascii: "\n"))
-            guard writeAll(line) else { return }
+            guard writeAll(encodedLine(for: outcome.response)) else { return }
         }
 
         if outcome.runPendingCommit, let pc = pendingCommit {
@@ -286,10 +320,23 @@ private final class MCPSocketConnection: @unchecked Sendable {
 
     private func sendParseError() {
         let parseError = MCPResponse(error: MCPRPCError(code: -32700, message: "Parse error"), id: nil)
-        guard let responseData = try? JSONEncoder().encode(parseError) else { return }
-        var line = responseData
-        line.append(UInt8(ascii: "\n"))
-        _ = writeAll(line)
+        _ = writeAll(encodedLine(for: parseError))
+    }
+
+    private static let internalErrorLine = Data("{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal error\"},\"id\":null}\n".utf8)
+
+    private func encodedLine(for response: MCPResponse) -> Data {
+        do {
+            var line = try JSONEncoder().encode(response)
+            line.append(UInt8(ascii: "\n"))
+            return line
+        } catch let error as EncodingError {
+            logger.error("MCPSocketConnection: response encoding failed on fd=\(self.fd): \(String(describing: error), privacy: .private)")
+            return Self.internalErrorLine
+        } catch {
+            logger.error("MCPSocketConnection: response encoding failed on fd=\(self.fd) with an unexpected error: \(String(describing: error), privacy: .private)")
+            return Self.internalErrorLine
+        }
     }
 
     /// Returns `true` if all bytes were written; `false` if the peer closed or
