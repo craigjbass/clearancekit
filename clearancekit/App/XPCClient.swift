@@ -779,32 +779,6 @@ extension XPCClient {
     }
 }
 
-// MARK: - ClientProtocol
-
-extension XPCClient {
-    /// Decodes a payload that opfilter pushed, then applies it on the main actor.
-    /// A payload that does not decode means opfilter runs a different version,
-    /// so the connection stops and the app shows the version mismatch banner.
-    nonisolated private func decodePush<Payload: Decodable & Sendable>(
-        _ type: Payload.Type,
-        from data: NSData,
-        describedAs payloadName: String,
-        apply: @escaping @MainActor @Sendable (Payload) -> Void
-    ) {
-        let payload: Payload
-        do {
-            payload = try JSONDecoder().decode(type, from: data as Data)
-        } catch let error as DecodingError {
-            logger.fault("XPCClient: Failed to decode \(payloadName, privacy: .public) — \(String(describing: error), privacy: .public) — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        } catch {
-            preconditionFailure("JSONDecoder.decode threw a non-DecodingError: \(error)")
-        }
-        Task { @MainActor in apply(payload) }
-    }
-}
-
 extension XPCClient: ClientProtocol {
     nonisolated func folderOpened(_ event: FolderOpenEvent) {
         logger.debug("XPCClient: Received folder open event: \(event.path, privacy: .private(mask: .hash))")
