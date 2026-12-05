@@ -127,8 +127,11 @@ final class ESInboundAdapter {
         // Invert target-path muting so only muted targets generate events.
         // The path mute controller then mutes the expanded protected paths of
         // the active policy, so the kernel delivers events only for those files.
-        es_unmute_all_target_paths(client!)
-        es_invert_muting(client!, ES_MUTE_INVERSION_TYPE_TARGET_PATH)
+        guard es_unmute_all_target_paths(client!) == ES_RETURN_SUCCESS,
+              es_invert_muting(client!, ES_MUTE_INVERSION_TYPE_TARGET_PATH) == ES_RETURN_SUCCESS else {
+            logger.fault("Failed to invert target-path muting — muting the protected paths would stop their events")
+            exit(EXIT_FAILURE)
+        }
         pathMuteController.start(client: client!, rules: initialRules)
 
         let eventTypes: [es_event_type_t] = [

@@ -154,15 +154,20 @@ final class PathMuteController: @unchecked Sendable {
             state.discoverySelection,
             state.recordedExpansions.mapValues(\.events),
         ])
+        var applied = desired
         for (target, events) in eventsAdded(from: state.appliedSelection, to: desired) {
             let outcome = esAPI.mutePathEvents(client, target.path, target.kind.esMutePathType, Array(events))
-            logFailure(outcome, action: "mute", target: target)
+            guard outcome != ES_RETURN_SUCCESS else { continue }
+            logFailure(action: "mute", target: target)
+            applied.removeEvents(events, from: target)
         }
         for (target, events) in eventsAdded(from: desired, to: state.appliedSelection) {
             let outcome = esAPI.unmutePathEvents(client, target.path, target.kind.esMutePathType, Array(events))
-            logFailure(outcome, action: "unmute", target: target)
+            guard outcome != ES_RETURN_SUCCESS else { continue }
+            logFailure(action: "unmute", target: target)
+            applied[target, default: []].formUnion(events)
         }
-        state.appliedSelection = desired
+        state.appliedSelection = applied
     }
 
     private func eventsAdded(from current: MuteSelection, to desired: MuteSelection) -> MuteSelection {
@@ -173,8 +178,14 @@ final class PathMuteController: @unchecked Sendable {
         }
     }
 
-    private func logFailure(_ outcome: es_return_t, action: String, target: MuteTarget) {
-        guard outcome != ES_RETURN_SUCCESS else { return }
-        logger.error("Failed to \(action, privacy: .public) target path \(target.path, privacy: .public)")
+    private func logFailure(action: String, target: MuteTarget) {
+        logger.error("Failed to \(action, privacy: .public) target path \(target.path, privacy: .private) — the next update tries again")
+    }
+}
+
+private extension MuteSelection {
+    mutating func removeEvents(_ events: Set<es_event_type_t>, from target: MuteTarget) {
+        let remaining = self[target, default: []].subtracting(events)
+        self[target] = remaining.isEmpty ? nil : remaining
     }
 }

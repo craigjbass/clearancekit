@@ -197,6 +197,51 @@ extension PathMuteControllerTests {
     }
 }
 
+// MARK: - Failed ES calls
+
+@Suite("PathMuteController failed ES calls")
+struct PathMuteControllerFailedCallTests {
+    private let policyEvents = MutedEventTypes.policyFileEvents
+
+    private func makeController(api: FakeEndpointSecurityAPI) -> PathMuteController {
+        PathMuteController(
+            esAPI: api,
+            permanentSelection: [:],
+            listDirectory: { _ in .missing },
+            scheduleRefresh: { refresh in refresh() },
+            scheduleDeferredRefresh: { _ in }
+        )
+    }
+
+    @Test("a mute that failed is tried again on the next policy update")
+    func failedMuteIsTriedAgain() {
+        let api = FakeEndpointSecurityAPI()
+        let controller = makeController(api: api)
+        let rules = [FAARule(protectedPathPrefix: "/Users/alice/.ssh")]
+        api.pathsThatFailToMute = ["/Users/alice/.ssh"]
+        controller.start(client: api.client, rules: rules)
+        api.pathsThatFailToMute = []
+
+        controller.updatePolicy(rules)
+
+        #expect(api.mutedEvents(prefix: "/Users/alice/.ssh") == policyEvents)
+    }
+
+    @Test("an unmute that failed is tried again on the next policy update")
+    func failedUnmuteIsTriedAgain() {
+        let api = FakeEndpointSecurityAPI()
+        let controller = makeController(api: api)
+        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/alice/.ssh")])
+        api.pathsThatFailToUnmute = ["/Users/alice/.ssh"]
+        controller.updatePolicy([])
+        api.pathsThatFailToUnmute = []
+
+        controller.updatePolicy([])
+
+        #expect(api.mutedEvents(prefix: "/Users/alice/.ssh") == [])
+    }
+}
+
 // MARK: - muteSelection
 
 @Suite("expandedMuteSelection")
@@ -277,6 +322,8 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     var client: OpaquePointer { OpaquePointer(Self.fakeClientStorage) }
 
     var calls: [Call] = []
+    var pathsThatFailToMute: Set<String> = []
+    var pathsThatFailToUnmute: Set<String> = []
     private var muted: MuteSelection = [:]
 
     func mutedEvents(prefix path: String) -> Set<es_event_type_t> {
@@ -290,6 +337,7 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     func mutePathEvents(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t, _ events: [es_event_type_t]) -> es_return_t {
         let target = MuteTarget(path: path, kind: muteTargetKind(of: type))
         calls.append(Call(action: .mute, target: target, events: Set(events)))
+        guard !pathsThatFailToMute.contains(path) else { return ES_RETURN_ERROR }
         muted[target, default: []].formUnion(events)
         return ES_RETURN_SUCCESS
     }
@@ -297,6 +345,7 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     func unmutePathEvents(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t, _ events: [es_event_type_t]) -> es_return_t {
         let target = MuteTarget(path: path, kind: muteTargetKind(of: type))
         calls.append(Call(action: .unmute, target: target, events: Set(events)))
+        guard !pathsThatFailToUnmute.contains(path) else { return ES_RETURN_ERROR }
         let remaining = muted[target, default: []].subtracting(events)
         muted[target] = remaining.isEmpty ? nil : remaining
         return ES_RETURN_SUCCESS
