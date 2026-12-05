@@ -7,6 +7,7 @@
 
 import Foundation
 import OSLog
+import os
 
 let evictionQueue      = DispatchQueue(label: "uk.craigbass.clearancekit.process-tree-eviction", qos: .background)
 let esAdapterQueue     = DispatchQueue(label: "uk.craigbass.clearancekit.es-adapter",            qos: .userInteractive)
@@ -44,10 +45,24 @@ final class MetricsServerHolder: @unchecked Sendable {
 }
 let serverHolder = MetricsServerHolder()
 
+// The XPC listener starts before the pipeline and the jail interactor exist,
+// so a GUI client can start the metrics timer while start-up runs. A top-level
+// global in main.swift must not be read before its line runs, so the timer
+// reads the metric sources from this lock and skips a sample until they are set.
+struct MetricsSources: Sendable {
+    let pipeline: FileAuthPipeline
+    let jailInteractor: JailFilterInteractor
+}
+let metricsSources = OSAllocatedUnfairLock<MetricsSources?>(initialState: nil)
+
 let metricsTimer = DispatchSourceMetricsTimer(queue: metricsQueue) {
     let sampleDate = Date(timeIntervalSince1970: Double(clock_gettime_nsec_np(CLOCK_REALTIME)) / 1_000_000_000)
-    let m = pipeline.metrics()
-    let jm = jailInteractor.jailMetrics()
+    guard let sources = metricsSources.withLock({ $0 }) else {
+        metricsLogger.info("pipeline_metrics sample skipped — start-up has not set the pipeline and the jail interactor yet")
+        return
+    }
+    let m = sources.pipeline.metrics()
+    let jm = sources.jailInteractor.jailMetrics()
     if let server = serverHolder.server {
         server.pushMetrics(m, jail: jm, timestamp: sampleDate)
     } else {
@@ -178,6 +193,7 @@ let jailInteractor = JailFilterInteractor(
     processTree: processTree,
     postRespondHandler: postRespondHandler
 )
+metricsSources.withLock { $0 = MetricsSources(pipeline: pipeline, jailInteractor: jailInteractor) }
 
 let tamperResistanceAdapter = ESTamperResistanceAdapter(
     esAPI: LiveEndpointSecurityAPI(),
