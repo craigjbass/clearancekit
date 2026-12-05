@@ -3,8 +3,8 @@
 //  opfilter
 //
 //  SQLite-backed persistent store for user rules and allowlist entries.
-//  Replaces the previous JSON file storage while maintaining ECDSA signature
-//  verification via PolicySigner.
+//  Each signed table is written and read as a whole; TableSignatureService
+//  seals each write and gives the verdict for each load.
 //
 
 import Foundation
@@ -23,10 +23,6 @@ enum SQLiteBinding {
 
 // MARK: - Database
 
-enum SignedWriteFailure: Error {
-    case signingFailed(table: String, reason: String)
-}
-
 enum TransactionOutcome: Equatable {
     case committed
     case rolledBack
@@ -36,10 +32,14 @@ final class Database {
     let directory: URL
     private var db: OpaquePointer?
     private var savepointDepth = 0
-    private var pendingEpochWrites: [(table: String, epoch: UInt64)] = []
+    private var pendingEpochWrites: [(table: SignedTable, epoch: UInt64)] = []
+    private let signatureService: TableSignatureService
+    private let keyMigration: SigningKeyMigration
 
-    init(directory: URL) {
+    init(directory: URL, signatureService: TableSignatureService, keyMigration: SigningKeyMigration) {
         self.directory = directory
+        self.signatureService = signatureService
+        self.keyMigration = keyMigration
 
         do {
             try FileManager.default.createDirectory(
@@ -123,7 +123,7 @@ final class Database {
         execute("RELEASE \(savepoint)")
         guard savepointDepth == 1 else { return .committed }
         for (table, epoch) in pendingEpochWrites {
-            EpochRatchet.setEpoch(epoch, forTable: table)
+            signatureService.recordCommittedEpoch(epoch, table: table.name)
         }
         pendingEpochWrites = []
         return .committed
@@ -192,9 +192,57 @@ final class Database {
         return versions
     }
 
+    // MARK: - Signed table load and replace
+
+    private func loadResult<Row>(_ table: SignedTable, rows: [Row], content: Data) -> DatabaseLoadResult<Row> {
+        switch checkSignature(table: table, content: content) {
+        case .verified, .uninitialized:
+            NSLog("Database: Loaded %d row(s) from %@", rows.count, table.name)
+            return .ok(rows)
+        case .suspect:
+            NSLog("Database: Signature verification failed for %@ — %d suspect row(s)", table.name, rows.count)
+            return .suspect(rows)
+        }
+    }
+
+    @discardableResult
+    private func replace(_ table: SignedTable, content: Data, insertRows: () -> Void) -> TransactionOutcome {
+        inTransaction { () throws(SignedWriteFailure) in
+            try replaceRows(of: table, content: content, insertRows: insertRows)
+        }
+    }
+
+    private func replaceRows(of table: SignedTable, content: Data, insertRows: () -> Void) throws(SignedWriteFailure) {
+        execute(table.deleteAllStatement)
+        insertRows()
+        try updateSignature(table: table, content: content)
+    }
+
+    private func canonicalContent(of table: SignedTable) -> Data {
+        switch table {
+        case .userRules:                     canonicalJSON(readUserRules(), id: \.id)
+        case .userAllowlist:                 canonicalJSON(readUserAllowlist(), id: \.id)
+        case .userAncestorAllowlist:         canonicalJSON(readUserAncestorAllowlist(), id: \.id)
+        case .userQuietList:                 canonicalJSON(readUserQuietList(), id: \.id)
+        case .userJailRules:                 canonicalJSON(readUserJailRules(), id: \.id)
+        case .featureFlags:                  canonicalJSON(readFeatureFlags(), id: \.id)
+        case .bundleUpdaterSignatures:       canonicalJSON(readBundleUpdaterSignatures(), id: \.id)
+        case .userDisabledBaselineAllowlist: canonicalDisabledBaselineJSON(readUserDisabledBaselineSigningIDs())
+        }
+    }
+
     // MARK: - User Rules
 
     func loadUserRulesResult() -> DatabaseLoadResult<FAARule> {
+        let rules = readUserRules()
+        return loadResult(.userRules, rows: rules, content: canonicalJSON(rules, id: \.id))
+    }
+
+    func saveUserRules(_ rules: [FAARule]) {
+        replace(.userRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertRule) }
+    }
+
+    private func readUserRules() -> [FAARule] {
         var rules: [FAARule] = []
         query("""
             SELECT id, protected_path_prefix,
@@ -210,24 +258,7 @@ final class Database {
                 rules.append(rule)
             }
         }
-        switch checkSignature(table: "user_rules", content: canonicalRulesJSON(rules)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d user rule(s)", rules.count)
-            return .ok(rules)
-        case .suspect:
-            NSLog("Database: Signature verification failed for user_rules — %d suspect rule(s)", rules.count)
-            return .suspect(rules)
-        }
-    }
-
-    func saveUserRules(_ rules: [FAARule]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM user_rules")
-            for rule in rules {
-                insertRule(rule)
-            }
-            try updateSignature(table: "user_rules", content: canonicalRulesJSON(rules))
-        }
+        return rules
     }
 
     private func insertRule(_ rule: FAARule) {
@@ -293,6 +324,15 @@ final class Database {
     // MARK: - User Allowlist
 
     func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry> {
+        let entries = readUserAllowlist()
+        return loadResult(.userAllowlist, rows: entries, content: canonicalJSON(entries, id: \.id))
+    }
+
+    func saveUserAllowlist(_ entries: [AllowlistEntry]) {
+        replace(.userAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAllowlistEntry) }
+    }
+
+    private func readUserAllowlist() -> [AllowlistEntry] {
         var entries: [AllowlistEntry] = []
         query("""
             SELECT id, signing_id, process_path, platform_binary, team_id
@@ -302,24 +342,7 @@ final class Database {
                 entries.append(entry)
             }
         }
-        switch checkSignature(table: "user_allowlist", content: canonicalAllowlistJSON(entries)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d user allowlist entry/entries", entries.count)
-            return .ok(entries)
-        case .suspect:
-            NSLog("Database: Signature verification failed for user_allowlist — %d suspect entry/entries", entries.count)
-            return .suspect(entries)
-        }
-    }
-
-    func saveUserAllowlist(_ entries: [AllowlistEntry]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM user_allowlist")
-            for entry in entries {
-                insertAllowlistEntry(entry)
-            }
-            try updateSignature(table: "user_allowlist", content: canonicalAllowlistJSON(entries))
-        }
+        return entries
     }
 
     private func insertAllowlistEntry(_ entry: AllowlistEntry) {
@@ -353,6 +376,15 @@ final class Database {
     // MARK: - User Ancestor Allowlist
 
     func loadUserAncestorAllowlistResult() -> DatabaseLoadResult<AncestorAllowlistEntry> {
+        let entries = readUserAncestorAllowlist()
+        return loadResult(.userAncestorAllowlist, rows: entries, content: canonicalJSON(entries, id: \.id))
+    }
+
+    func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) {
+        replace(.userAncestorAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAncestorAllowlistEntry) }
+    }
+
+    private func readUserAncestorAllowlist() -> [AncestorAllowlistEntry] {
         var entries: [AncestorAllowlistEntry] = []
         query("""
             SELECT id, signing_id, process_path, platform_binary, team_id
@@ -362,24 +394,7 @@ final class Database {
                 entries.append(entry)
             }
         }
-        switch checkSignature(table: "user_ancestor_allowlist", content: canonicalAncestorAllowlistJSON(entries)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d user ancestor allowlist entry/entries", entries.count)
-            return .ok(entries)
-        case .suspect:
-            NSLog("Database: Signature verification failed for user_ancestor_allowlist — %d suspect entry/entries", entries.count)
-            return .suspect(entries)
-        }
-    }
-
-    func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM user_ancestor_allowlist")
-            for entry in entries {
-                insertAncestorAllowlistEntry(entry)
-            }
-            try updateSignature(table: "user_ancestor_allowlist", content: canonicalAncestorAllowlistJSON(entries))
-        }
+        return entries
     }
 
     private func insertAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) {
@@ -413,6 +428,15 @@ final class Database {
     // MARK: - User Quiet List
 
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> {
+        let entries = readUserQuietList()
+        return loadResult(.userQuietList, rows: entries, content: canonicalJSON(entries, id: \.id))
+    }
+
+    func saveUserQuietList(_ entries: [QuietListEntry]) {
+        replace(.userQuietList, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertQuietListEntry) }
+    }
+
+    private func readUserQuietList() -> [QuietListEntry] {
         var entries: [QuietListEntry] = []
         query("""
             SELECT id, signing_id, process_path, platform_binary, team_id
@@ -422,24 +446,7 @@ final class Database {
                 entries.append(entry)
             }
         }
-        switch checkSignature(table: "user_quiet_list", content: canonicalQuietListJSON(entries)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d user quiet list entry/entries", entries.count)
-            return .ok(entries)
-        case .suspect:
-            NSLog("Database: Signature verification failed for user_quiet_list — %d suspect entry/entries", entries.count)
-            return .suspect(entries)
-        }
-    }
-
-    func saveUserQuietList(_ entries: [QuietListEntry]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM user_quiet_list")
-            for entry in entries {
-                insertQuietListEntry(entry)
-            }
-            try updateSignature(table: "user_quiet_list", content: canonicalQuietListJSON(entries))
-        }
+        return entries
     }
 
     private func insertQuietListEntry(_ entry: QuietListEntry) {
@@ -473,6 +480,15 @@ final class Database {
     // MARK: - User Jail Rules
 
     func loadUserJailRulesResult() -> DatabaseLoadResult<JailRule> {
+        let rules = readUserJailRules()
+        return loadResult(.userJailRules, rows: rules, content: canonicalJSON(rules, id: \.id))
+    }
+
+    func saveUserJailRules(_ rules: [JailRule]) {
+        replace(.userJailRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertJailRule) }
+    }
+
+    private func readUserJailRules() -> [JailRule] {
         var rules: [JailRule] = []
         query("""
             SELECT id, name, jailed_signature, allowed_path_prefixes
@@ -482,24 +498,7 @@ final class Database {
                 rules.append(rule)
             }
         }
-        switch checkSignature(table: "user_jail_rules", content: canonicalJailRulesJSON(rules)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d user jail rule(s)", rules.count)
-            return .ok(rules)
-        case .suspect:
-            NSLog("Database: Signature verification failed for user_jail_rules — %d suspect rule(s)", rules.count)
-            return .suspect(rules)
-        }
-    }
-
-    func saveUserJailRules(_ rules: [JailRule]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM user_jail_rules")
-            for rule in rules {
-                insertJailRule(rule)
-            }
-            try updateSignature(table: "user_jail_rules", content: canonicalJailRulesJSON(rules))
-        }
+        return rules
     }
 
     private func insertJailRule(_ rule: JailRule) {
@@ -543,43 +542,25 @@ final class Database {
         return ProcessSignature(teamID: teamID, signingID: signingID)
     }
 
-    private func canonicalJailRulesJSON(_ rules: [JailRule]) -> Data {
-        let sorted = rules.sorted { $0.id.uuidString < $1.id.uuidString }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let encoded = try? encoder.encode(sorted) else {
-            fatalError("Database: Failed to JSON-encode jail rules for signature — [JailRule] must always be encodable")
-        }
-        return encoded
-    }
-
     // MARK: - Feature Flags
 
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> {
+        let flags = readFeatureFlags()
+        return loadResult(.featureFlags, rows: flags, content: canonicalJSON(flags, id: \.id))
+    }
+
+    func saveFeatureFlags(_ flags: [FeatureFlag]) {
+        replace(.featureFlags, content: canonicalJSON(flags, id: \.id)) { flags.forEach(insertFeatureFlag) }
+    }
+
+    private func readFeatureFlags() -> [FeatureFlag] {
         var flags: [FeatureFlag] = []
         query("SELECT id, name, enabled FROM feature_flags ORDER BY rowid") { stmt in
             if let flag = featureFlagFromRow(stmt) {
                 flags.append(flag)
             }
         }
-        switch checkSignature(table: "feature_flags", content: canonicalFeatureFlagsJSON(flags)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d feature flag(s)", flags.count)
-            return .ok(flags)
-        case .suspect:
-            NSLog("Database: Signature verification failed for feature_flags — %d suspect flag(s)", flags.count)
-            return .suspect(flags)
-        }
-    }
-
-    func saveFeatureFlags(_ flags: [FeatureFlag]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM feature_flags")
-            for flag in flags {
-                insertFeatureFlag(flag)
-            }
-            try updateSignature(table: "feature_flags", content: canonicalFeatureFlagsJSON(flags))
-        }
+        return flags
     }
 
     private func insertFeatureFlag(_ flag: FeatureFlag) {
@@ -606,93 +587,66 @@ final class Database {
         )
     }
 
-    private func canonicalFeatureFlagsJSON(_ flags: [FeatureFlag]) -> Data {
-        let sorted = flags.sorted { $0.id.uuidString < $1.id.uuidString }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let encoded = try? encoder.encode(sorted) else {
-            fatalError("Database: Failed to JSON-encode feature flags for signature — [FeatureFlag] must always be encodable")
-        }
-        return encoded
-    }
-
     // MARK: - Bundle Updater Signatures
 
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> {
-        var signatures: [BundleUpdaterSignature] = []
-        query("SELECT id, team_id, signing_id FROM bundle_updater_signatures ORDER BY rowid") { stmt in
-            let uuidString = columnText(stmt, 0)
-            guard let id = UUID(uuidString: uuidString) else {
-                NSLog("Database: Skipping bundle updater signature row with invalid UUID '%@'", uuidString)
-                return
-            }
-            signatures.append(BundleUpdaterSignature(
-                id: id,
-                teamID: columnText(stmt, 1),
-                signingID: columnText(stmt, 2)
-            ))
-        }
-        switch checkSignature(table: "bundle_updater_signatures", content: canonicalBundleUpdaterSignaturesJSON(signatures)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d bundle updater signature(s)", signatures.count)
-            return .ok(signatures)
-        case .suspect:
-            NSLog("Database: Signature verification failed for bundle_updater_signatures — discarding %d signature(s)", signatures.count)
-            return .suspect(signatures)
-        }
+        let signatures = readBundleUpdaterSignatures()
+        return loadResult(.bundleUpdaterSignatures, rows: signatures, content: canonicalJSON(signatures, id: \.id))
     }
 
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM bundle_updater_signatures")
-            for signature in signatures {
-                execute("""
-                    INSERT INTO bundle_updater_signatures (id, team_id, signing_id)
-                    VALUES (?, ?, ?)
-                """, bindings: [
-                    .text(signature.id.uuidString),
-                    .text(signature.teamID),
-                    .text(signature.signingID),
-                ])
-            }
-            try updateSignature(table: "bundle_updater_signatures", content: canonicalBundleUpdaterSignaturesJSON(signatures))
-        }
+        replace(.bundleUpdaterSignatures, content: canonicalJSON(signatures, id: \.id)) { signatures.forEach(insertBundleUpdaterSignature) }
     }
 
-    private func canonicalBundleUpdaterSignaturesJSON(_ signatures: [BundleUpdaterSignature]) -> Data {
-        let sorted = signatures.sorted { $0.id.uuidString < $1.id.uuidString }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let encoded = try? encoder.encode(sorted) else {
-            fatalError("Database: Failed to JSON-encode bundle updater signatures — [BundleUpdaterSignature] must always be encodable")
+    private func readBundleUpdaterSignatures() -> [BundleUpdaterSignature] {
+        var signatures: [BundleUpdaterSignature] = []
+        query("SELECT id, team_id, signing_id FROM bundle_updater_signatures ORDER BY rowid") { stmt in
+            if let signature = bundleUpdaterSignatureFromRow(stmt) {
+                signatures.append(signature)
+            }
         }
-        return encoded
+        return signatures
+    }
+
+    private func insertBundleUpdaterSignature(_ signature: BundleUpdaterSignature) {
+        execute("""
+            INSERT INTO bundle_updater_signatures (id, team_id, signing_id)
+            VALUES (?, ?, ?)
+        """, bindings: [
+            .text(signature.id.uuidString),
+            .text(signature.teamID),
+            .text(signature.signingID),
+        ])
+    }
+
+    private func bundleUpdaterSignatureFromRow(_ stmt: OpaquePointer) -> BundleUpdaterSignature? {
+        let uuidString = columnText(stmt, 0)
+        guard let id = UUID(uuidString: uuidString) else {
+            NSLog("Database: Skipping bundle updater signature row with invalid UUID '%@'", uuidString)
+            return nil
+        }
+        return BundleUpdaterSignature(
+            id: id,
+            teamID: columnText(stmt, 1),
+            signingID: columnText(stmt, 2)
+        )
     }
 
     // MARK: - User disabled baseline allowlist
 
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> {
         let signingIDs = readUserDisabledBaselineSigningIDs()
-        switch checkSignature(table: "user_disabled_baseline_allowlist", content: canonicalDisabledBaselineJSON(signingIDs)) {
-        case .verified, .uninitialized:
-            NSLog("Database: Loaded %d user disabled baseline signing ID(s)", signingIDs.count)
-            return .ok(signingIDs)
-        case .suspect:
-            NSLog("Database: Signature verification failed for user_disabled_baseline_allowlist — %d suspect signing ID(s)", signingIDs.count)
-            return .suspect(signingIDs)
-        }
+        return loadResult(.userDisabledBaselineAllowlist, rows: signingIDs, content: canonicalDisabledBaselineJSON(signingIDs))
     }
 
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) {
-        inTransaction { () throws(SignedWriteFailure) in
-            execute("DELETE FROM user_disabled_baseline_allowlist")
+        replace(.userDisabledBaselineAllowlist, content: canonicalDisabledBaselineJSON(signingIDs)) {
             for signingID in signingIDs {
                 execute(
                     "INSERT INTO user_disabled_baseline_allowlist (signing_id) VALUES (?)",
                     bindings: [.text(signingID)]
                 )
             }
-            try updateSignature(table: "user_disabled_baseline_allowlist", content: canonicalDisabledBaselineJSON(signingIDs))
         }
     }
 
@@ -711,14 +665,6 @@ final class Database {
         return encoded
     }
 
-    // MARK: - Signature verification
-
-    private enum SignatureCheckResult {
-        case verified
-        case uninitialized
-        case suspect
-    }
-
     // MARK: - ACL migration
 
     /// Captures every signed table whose existing signature verifies under the
@@ -730,28 +676,27 @@ final class Database {
     private func migrateAclIfNeeded() {
         let recordedVersion: Int
         do {
-            recordedVersion = try PolicySigner.aclMigrationVersion()
+            recordedVersion = try keyMigration.recordedAclVersion()
         } catch {
             NSLog("Database: ACL migration skipped — could not read the recorded ACL version (%@)", String(describing: error))
             return
         }
-        guard recordedVersion < PolicySigner.currentAclVersion() else { return }
+        guard recordedVersion < keyMigration.currentAclVersion else { return }
 
-        let captured = captureAllVerifiableTableContent()
+        let captured = captureAllVerifiableTables()
 
-        PolicySigner.rotateKey()
+        keyMigration.rotateKey()
 
-        // Force creation of the new key now so re-sign uses it.
         do {
-            _ = try PolicySigner.loadOrCreateKey()
+            try keyMigration.createKeyIfMissing()
         } catch {
             NSLog("Database: ACL migration could not create the new signing key (%@) — the migration runs again at next start", String(describing: error))
             return
         }
 
         let outcome = inTransaction { () throws(SignedWriteFailure) in
-            for (table, content) in captured {
-                try updateSignature(table: table, content: content)
+            for table in captured {
+                try updateSignature(table: table, content: canonicalContent(of: table))
             }
         }
         guard outcome == .committed else {
@@ -759,221 +704,101 @@ final class Database {
             return
         }
 
-        PolicySigner.recordAclMigrationVersion()
-        NSLog("Database: ACL migration v%d complete — re-signed %d table(s) with new key", PolicySigner.currentAclVersion(), captured.count)
+        keyMigration.recordCurrentAclVersion()
+        NSLog("Database: ACL migration v%d complete — re-signed %d table(s) with new key", keyMigration.currentAclVersion, captured.count)
     }
 
-    private func captureAllVerifiableTableContent() -> [(String, Data)] {
-        var captured: [(String, Data)] = []
-        for (table, content) in allTablesWithCanonicalContent() {
-            let signature = readSignatureBlob(table: table)
-            guard let sig = signature else { continue }
-            // Existing signatures (pre-epoch migration) are over `content`
-            // alone; the new format is `content || epoch.bigEndian`. At v3
-            // migration time the epoch column was just added with default 0,
-            // so the legacy format applies for every row we encounter here.
-            if PolicySigner.canVerify(content, signature: sig) {
-                captured.append((table, content))
-            }
+    /// Signatures written before the epoch migration cover the content
+    /// alone. At v3 migration time the epoch column was just added with
+    /// default 0, so the legacy format applies to every row found here.
+    private func captureAllVerifiableTables() -> [SignedTable] {
+        SignedTable.allCases.filter { table in
+            guard let signature = readSignatureRow(table: table)?.signature else { return false }
+            return signatureService.legacySignatureValidity(content: canonicalContent(of: table), signature: signature) == .valid
         }
-        return captured
     }
 
-    private func readSignatureBlob(table: String) -> Data? {
-        var signature: Data?
-        query("SELECT signature FROM data_signatures WHERE table_name = ?", bindings: [.text(table)]) { stmt in
+    // MARK: - Signatures
+
+    private enum SignatureCheckResult {
+        case verified
+        case uninitialized
+        case suspect
+    }
+
+    private struct SignatureRow {
+        let signature: Data
+        let epoch: UInt64
+    }
+
+    private func readSignatureRow(table: SignedTable) -> SignatureRow? {
+        var signatureRow: SignatureRow?
+        query("SELECT signature, epoch FROM data_signatures WHERE table_name = ?", bindings: [.text(table.name)]) { stmt in
             guard let blobPtr = sqlite3_column_blob(stmt, 0) else { return }
             let blobLen = sqlite3_column_bytes(stmt, 0)
-            signature = Data(bytes: blobPtr, count: Int(blobLen))
+            signatureRow = SignatureRow(
+                signature: Data(bytes: blobPtr, count: Int(blobLen)),
+                epoch: UInt64(bitPattern: Int64(sqlite3_column_int64(stmt, 1)))
+            )
         }
-        return signature
+        return signatureRow
     }
 
-    private func allTablesWithCanonicalContent() -> [(String, Data)] {
-        var result: [(String, Data)] = []
-
-        var rules: [FAARule] = []
-        query("""
-            SELECT id, protected_path_prefix,
-                   allowed_process_paths, allowed_signatures,
-                   allowed_ancestor_process_paths, allowed_ancestor_signatures,
-                   enforce_on_write_only, require_valid_signing,
-                   authorized_signatures, requires_authorization,
-                   authorization_session_duration, double_star_parent_matching,
-                   responsible_process_checks
-            FROM user_rules ORDER BY rowid
-        """) { stmt in
-            if let rule = ruleFromRow(stmt) { rules.append(rule) }
-        }
-        result.append(("user_rules", canonicalRulesJSON(rules)))
-
-        var allowlist: [AllowlistEntry] = []
-        query("""
-            SELECT id, signing_id, process_path, platform_binary, team_id
-            FROM user_allowlist ORDER BY rowid
-        """) { stmt in
-            if let entry = allowlistEntryFromRow(stmt) { allowlist.append(entry) }
-        }
-        result.append(("user_allowlist", canonicalAllowlistJSON(allowlist)))
-
-        var ancestor: [AncestorAllowlistEntry] = []
-        query("""
-            SELECT id, signing_id, process_path, platform_binary, team_id
-            FROM user_ancestor_allowlist ORDER BY rowid
-        """) { stmt in
-            if let entry = ancestorAllowlistEntryFromRow(stmt) { ancestor.append(entry) }
-        }
-        result.append(("user_ancestor_allowlist", canonicalAncestorAllowlistJSON(ancestor)))
-
-        var quietList: [QuietListEntry] = []
-        query("""
-            SELECT id, signing_id, process_path, platform_binary, team_id
-            FROM user_quiet_list ORDER BY rowid
-        """) { stmt in
-            if let entry = quietListEntryFromRow(stmt) { quietList.append(entry) }
-        }
-        result.append(("user_quiet_list", canonicalQuietListJSON(quietList)))
-
-        var jail: [JailRule] = []
-        query("""
-            SELECT id, name, jailed_signature, allowed_path_prefixes
-            FROM user_jail_rules ORDER BY rowid
-        """) { stmt in
-            if let rule = jailRuleFromRow(stmt) { jail.append(rule) }
-        }
-        result.append(("user_jail_rules", canonicalJailRulesJSON(jail)))
-
-        var flags: [FeatureFlag] = []
-        query("SELECT id, name, enabled FROM feature_flags ORDER BY rowid") { stmt in
-            if let flag = featureFlagFromRow(stmt) { flags.append(flag) }
-        }
-        result.append(("feature_flags", canonicalFeatureFlagsJSON(flags)))
-
-        var updaterSigs: [BundleUpdaterSignature] = []
-        query("SELECT id, team_id, signing_id FROM bundle_updater_signatures ORDER BY rowid") { stmt in
-            let uuidString = columnText(stmt, 0)
-            guard let id = UUID(uuidString: uuidString) else { return }
-            updaterSigs.append(BundleUpdaterSignature(
-                id: id,
-                teamID: columnText(stmt, 1),
-                signingID: columnText(stmt, 2)
-            ))
-        }
-        result.append(("bundle_updater_signatures", canonicalBundleUpdaterSignaturesJSON(updaterSigs)))
-
-        result.append(("user_disabled_baseline_allowlist", canonicalDisabledBaselineJSON(readUserDisabledBaselineSigningIDs())))
-
-        return result
-    }
-
-    private func updateSignature(table: String, content: Data) throws(SignedWriteFailure) {
-        let diskEpoch = readDiskEpoch(table: table) ?? 0
-        let newEpoch = EpochRatchet.nextEpoch(diskEpoch: diskEpoch, storedEpoch: EpochRatchet.epoch(forTable: table))
-        let signature: Data
-        do {
-            signature = try PolicySigner.sign(signedPayload(content: content, epoch: newEpoch))
-        } catch {
-            throw .signingFailed(table: table, reason: String(describing: error))
-        }
+    private func updateSignature(table: SignedTable, content: Data) throws(SignedWriteFailure) {
+        let diskEpoch = readSignatureRow(table: table)?.epoch ?? 0
+        let seal = try signatureService.seal(table: table.name, content: content, diskEpoch: diskEpoch)
         execute(
             "INSERT OR REPLACE INTO data_signatures (table_name, signature, epoch) VALUES (?, ?, ?)",
-            bindings: [.text(table), .blob(signature), .int(Int(bitPattern: UInt(newEpoch)))]
+            bindings: [.text(table.name), .blob(seal.signature), .int(Int(bitPattern: UInt(seal.epoch)))]
         )
         guard savepointDepth > 0 else {
-            EpochRatchet.setEpoch(newEpoch, forTable: table)
+            signatureService.recordCommittedEpoch(seal.epoch, table: table.name)
             return
         }
-        pendingEpochWrites.append((table, newEpoch))
+        pendingEpochWrites.append((table, seal.epoch))
     }
 
-    private func readDiskEpoch(table: String) -> UInt64? {
-        var epoch: UInt64?
-        query("SELECT epoch FROM data_signatures WHERE table_name = ?", bindings: [.text(table)]) { stmt in
-            epoch = UInt64(bitPattern: Int64(sqlite3_column_int64(stmt, 0)))
-        }
-        return epoch
-    }
-
-    private func signedPayload(content: Data, epoch: UInt64) -> Data {
-        var payload = content
-        var bigEndian = epoch.bigEndian
-        withUnsafeBytes(of: &bigEndian) { raw in
-            payload.append(contentsOf: raw)
-        }
-        return payload
-    }
-
-    private func tableHasRows(_ table: String) -> Bool {
-        switch table {
-        case "user_rules":              break
-        case "user_allowlist":          break
-        case "user_ancestor_allowlist": break
-        case "user_quiet_list":         break
-        case "user_jail_rules":         break
-        case "feature_flags":           break
-        case "bundle_updater_signatures": break
-        case "user_disabled_baseline_allowlist": break
-        default: preconditionFailure("Unexpected table name: \(table)")
-        }
+    private func tableHasRows(_ table: SignedTable) -> Bool {
         var found = false
-        query("SELECT 1 FROM \(table) LIMIT 1") { _ in found = true }
+        query(table.anyRowQuery) { _ in found = true }
         return found
     }
 
-    private func checkSignature(table: String, content: Data) -> SignatureCheckResult {
-        var signature: Data?
-        var diskEpoch: UInt64 = 0
-        query("SELECT signature, epoch FROM data_signatures WHERE table_name = ?", bindings: [.text(table)]) { stmt in
-            guard let blobPtr = sqlite3_column_blob(stmt, 0) else { return }
-            let blobLen = sqlite3_column_bytes(stmt, 0)
-            signature = Data(bytes: blobPtr, count: Int(blobLen))
-            diskEpoch = UInt64(bitPattern: Int64(sqlite3_column_int64(stmt, 1)))
-        }
-        guard let sig = signature else {
+    private func checkSignature(table: SignedTable, content: Data) -> SignatureCheckResult {
+        guard let signatureRow = readSignatureRow(table: table) else {
             guard !tableHasRows(table) else {
-                NSLog("Database: No signature for %@ but table has rows — treating as suspect", table)
+                NSLog("Database: No signature for %@ but table has rows — treating as suspect", table.name)
                 return .suspect
             }
-            NSLog("Database: No signature for %@ — signing now", table)
+            NSLog("Database: No signature for %@ — signing now", table.name)
             do {
                 try updateSignature(table: table, content: content)
             } catch {
-                NSLog("Database: Could not sign empty table %@ — %@", table, String(describing: error))
+                NSLog("Database: Could not sign empty table %@ — %@", table.name, String(describing: error))
             }
             return .uninitialized
         }
 
-        var verified = false
-        do {
-            try PolicySigner.verify(signedPayload(content: content, epoch: diskEpoch), signature: sig)
-            verified = true
-        } catch {
-            // Backward-compat: pre-migration-011 signatures were produced over
-            // `content` alone. Migration 011 defaults their epoch to 0; accept
-            // such legacy signatures so a freshly-upgraded install still loads.
-            // The next save upgrades the format to the epoch-bound signature.
-            if diskEpoch == 0, (try? PolicySigner.verify(content, signature: sig)) != nil {
-                NSLog("Database: Accepted legacy signature for %@ (will upgrade on next save)", table)
-                verified = true
-            }
-        }
-        guard verified else {
-            NSLog("Database: Signature verification FAILED for %@", table)
-            return .suspect
-        }
-
-        let storedEpoch = EpochRatchet.epoch(forTable: table)
-        switch EpochRatchet.verdict(diskEpoch: diskEpoch, storedEpoch: storedEpoch) {
+        let verdict = signatureService.verdict(
+            table: table.name,
+            content: content,
+            signature: signatureRow.signature,
+            diskEpoch: signatureRow.epoch
+        )
+        switch verdict {
         case .verified:
             return .verified
-        case .replay:
+        case .signatureMismatch:
+            NSLog("Database: Signature verification FAILED for %@", table.name)
+            return .suspect
+        case .replay(let storedEpoch):
             NSLog(
                 "Database: Epoch ratchet mismatch for %@ — disk=%llu keychain=%@, treating as suspect (replay)",
-                table, diskEpoch, String(describing: storedEpoch)
+                table.name, signatureRow.epoch, String(describing: storedEpoch)
             )
             return .suspect
-        case .unverifiable:
-            NSLog("Database: Epoch ratchet unreadable for %@ (%@), treating as suspect", table, String(describing: storedEpoch))
+        case .ratchetUnreadable(let storedEpoch):
+            NSLog("Database: Epoch ratchet unreadable for %@ (%@), treating as suspect", table.name, String(describing: storedEpoch))
             return .suspect
         }
     }
@@ -1024,42 +849,12 @@ final class Database {
         return array
     }
 
-    private func canonicalRulesJSON(_ rules: [FAARule]) -> Data {
-        let sorted = rules.sorted { $0.id.uuidString < $1.id.uuidString }
+    private func canonicalJSON<Row: Encodable>(_ rows: [Row], id: KeyPath<Row, UUID>) -> Data {
+        let sorted = rows.sorted { $0[keyPath: id].uuidString < $1[keyPath: id].uuidString }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         guard let encoded = try? encoder.encode(sorted) else {
-            fatalError("Database: Failed to JSON-encode rules for signature — [FAARule] must always be encodable")
-        }
-        return encoded
-    }
-
-    private func canonicalAllowlistJSON(_ entries: [AllowlistEntry]) -> Data {
-        let sorted = entries.sorted { $0.id.uuidString < $1.id.uuidString }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let encoded = try? encoder.encode(sorted) else {
-            fatalError("Database: Failed to JSON-encode allowlist for signature — [AllowlistEntry] must always be encodable")
-        }
-        return encoded
-    }
-
-    private func canonicalAncestorAllowlistJSON(_ entries: [AncestorAllowlistEntry]) -> Data {
-        let sorted = entries.sorted { $0.id.uuidString < $1.id.uuidString }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let encoded = try? encoder.encode(sorted) else {
-            fatalError("Database: Failed to JSON-encode ancestor allowlist for signature — [AncestorAllowlistEntry] must always be encodable")
-        }
-        return encoded
-    }
-
-    private func canonicalQuietListJSON(_ entries: [QuietListEntry]) -> Data {
-        let sorted = entries.sorted { $0.id.uuidString < $1.id.uuidString }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        guard let encoded = try? encoder.encode(sorted) else {
-            fatalError("Database: Failed to JSON-encode quiet list for signature — [QuietListEntry] must always be encodable")
+            fatalError("Database: Failed to JSON-encode \(Row.self) rows for signature — they must always be encodable")
         }
         return encoded
     }

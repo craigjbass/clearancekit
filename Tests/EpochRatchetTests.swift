@@ -57,30 +57,3 @@ struct EpochRatchetNextEpochTests {
         #expect(EpochRatchet.nextEpoch(diskEpoch: 4, storedEpoch: .unreadable(errSecInteractionNotAllowed)) == 5)
     }
 }
-
-@Suite("InMemoryEpochRatchetStore")
-struct InMemoryEpochRatchetStoreTests {
-
-    @Test("absent table returns nil")
-    func absentTableReturnsNil() {
-        let store = InMemoryEpochRatchetStore()
-        #expect(store.epoch(forTable: "user_rules") == .notFound)
-    }
-
-    @Test("set then get round-trips per table")
-    func setThenGetRoundTrips() {
-        let store = InMemoryEpochRatchetStore()
-        store.setEpoch(3, forTable: "user_rules")
-        store.setEpoch(99, forTable: "feature_flags")
-        #expect(store.epoch(forTable: "user_rules") == .found(3))
-        #expect(store.epoch(forTable: "feature_flags") == .found(99))
-    }
-
-    @Test("set overwrites previous value")
-    func setOverwrites() {
-        let store = InMemoryEpochRatchetStore()
-        store.setEpoch(1, forTable: "user_rules")
-        store.setEpoch(2, forTable: "user_rules")
-        #expect(store.epoch(forTable: "user_rules") == .found(2))
-    }
-}

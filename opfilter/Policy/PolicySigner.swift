@@ -30,7 +30,7 @@ private let legacyAclMarkers: [URL] = [
     URL(fileURLWithPath: "/Library/Application Support/clearancekit/.key-acl-v3"),
 ]
 
-enum PolicySigner {
+struct PolicySigner: PolicySigningKey, SigningKeyMigration {
     private static let keyTag    = Data("\(XPCConstants.bundleIDPrefix).policy-signing-key".utf8)
     private static let keyLabel  = "clearancekit policy signing key"
     private static let algorithm = SecKeyAlgorithm.ecdsaSignatureMessageX962SHA256
@@ -67,26 +67,38 @@ enum PolicySigner {
         return kc
     }()
 
-    // MARK: - Public API
+    init() {}
 
-    static func sign(_ data: Data) throws -> Data {
-        let key = try loadOrCreateKey()
+    // MARK: - PolicySigningKey
+
+    func sign(_ data: Data) throws -> Data {
+        let key = try Self.loadOrCreateKey()
         var cfError: Unmanaged<CFError>?
-        guard let sig = SecKeyCreateSignature(key, algorithm, data as CFData, &cfError) else {
+        guard let sig = SecKeyCreateSignature(key, Self.algorithm, data as CFData, &cfError) else {
             throw cfError!.takeRetainedValue()
         }
         return sig as Data
     }
 
+    func validity(of signature: Data, for data: Data) -> SignatureValidity {
+        do {
+            try verify(data, signature: signature)
+            return .valid
+        } catch {
+            NSLog("PolicySigner: Signature did not verify — %@", String(describing: error))
+            return .invalid
+        }
+    }
+
     /// Throws if the signature does not match the data.
-    static func verify(_ data: Data, signature: Data) throws {
-        let key = try loadOrCreateKey()
+    private func verify(_ data: Data, signature: Data) throws {
+        let key = try Self.loadOrCreateKey()
         guard let publicKey = SecKeyCopyPublicKey(key) else {
             throw PolicySignerError.publicKeyUnavailable
         }
         var cfError: Unmanaged<CFError>?
         guard SecKeyVerifySignature(
-            publicKey, algorithm,
+            publicKey, Self.algorithm,
             data as CFData, signature as CFData,
             &cfError
         ) else {
@@ -94,9 +106,24 @@ enum PolicySigner {
         }
     }
 
+    // MARK: - SigningKeyMigration
+
+    var currentAclVersion: Int { Self.currentAclMigrationVersion }
+
+    func recordedAclVersion() throws(AclVersionReadFailure) -> Int { try Self.readAclMigrationVersion() }
+
+    func createKeyIfMissing() throws {
+        _ = try Self.loadOrCreateKey()
+    }
+
+    func recordCurrentAclVersion() {
+        for marker in legacyAclMarkers { try? FileManager.default.removeItem(at: marker) }
+        Self.writeAclMigrationVersion(Self.currentAclMigrationVersion)
+    }
+
     // MARK: - Key lifecycle
 
-    static func loadOrCreateKey() throws -> SecKey {
+    private static func loadOrCreateKey() throws -> SecKey {
         do {
             return try loadKey()
         } catch PolicySignerError.keyNotFound(errSecItemNotFound) {
@@ -104,26 +131,18 @@ enum PolicySigner {
         }
     }
 
-    /// Verifies `signature` against `data` using the currently-loaded signing
-    /// key and reports the result as a Bool, without throwing. Used by
-    /// `migrateAclIfNeeded` to capture tables whose existing signature is
-    /// valid under the old (about-to-be-rotated) key.
-    static func canVerify(_ data: Data, signature: Data) -> Bool {
-        (try? verify(data, signature: signature)) != nil
-    }
-
     /// Forces the next call to `loadOrCreateKey` to mint a fresh key by
     /// deleting any existing one. Used only by `migrateAclIfNeeded` after the
     /// caller has already captured everything they want to re-sign under the
     /// new key.
-    static func rotateKey() {
+    func rotateKey() {
         var query: [CFString: Any] = [
             kSecClass:              kSecClassKey,
-            kSecAttrApplicationTag: keyTag,
+            kSecAttrApplicationTag: Self.keyTag,
             kSecAttrKeyType:        kSecAttrKeyTypeECSECPrimeRandom,
             kSecAttrKeyClass:       kSecAttrKeyClassPrivate,
         ]
-        if let kc = systemKeychain { query[kSecUseKeychain] = kc }
+        if let kc = Self.systemKeychain { query[kSecUseKeychain] = kc }
 
         let status = SecItemDelete(query as CFDictionary)
         switch status {
@@ -134,13 +153,6 @@ enum PolicySigner {
         default:
             NSLog("PolicySigner: SecItemDelete during rotateKey failed (%d)", status)
         }
-    }
-
-    static func aclMigrationVersion() throws(PolicySignerError) -> Int { try readAclMigrationVersion() }
-    static func currentAclVersion() -> Int { currentAclMigrationVersion }
-    static func recordAclMigrationVersion() {
-        for marker in legacyAclMarkers { try? FileManager.default.removeItem(at: marker) }
-        writeAclMigrationVersion(currentAclMigrationVersion)
     }
 
     private static func loadKey() throws -> SecKey {
@@ -226,7 +238,7 @@ enum PolicySigner {
 
     // MARK: - ACL migration version counter
 
-    private static func readAclMigrationVersion() throws(PolicySignerError) -> Int {
+    private static func readAclMigrationVersion() throws(AclVersionReadFailure) -> Int {
         var query: [CFString: Any] = [
             kSecClass:          kSecClassGenericPassword,
             kSecAttrService:    aclVersionService,
@@ -241,14 +253,14 @@ enum PolicySigner {
         case .notFound:
             return 0
         case .failed(let failure):
-            throw .aclVersionUnreadable(failure)
+            throw .unreadable(failure)
         case .found:
             break
         }
         guard let data = item as? Data,
               let text = String(data: data, encoding: .utf8),
               let version = Int(text) else {
-            throw .aclVersionUnreadable(errSecDecode)
+            throw .unreadable(errSecDecode)
         }
         return version
     }
@@ -305,5 +317,4 @@ enum PolicySignerError: Error {
     case publicKeyUnavailable
     case aclCreationFailed
     case verificationFailed
-    case aclVersionUnreadable(OSStatus)
 }

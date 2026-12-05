@@ -72,7 +72,12 @@ server.start()
 let processTree = ProcessTree(evictionQueue: evictionQueue)
 processTree.replaceAllRecords(with: ProcessTableScanner.scanRunningProcesses())
 
-let database = Database(directory: dataDirectory)
+let policySigner = PolicySigner()
+let database = Database(
+    directory: dataDirectory,
+    signatureService: TableSignatureService(signingKey: policySigner, ratchetStore: SystemKeychainEpochRatchetStore()),
+    keyMigration: policySigner
+)
 let managedRules = ManagedPolicyLoader.load().resolved(keeping: [])
 let managedAllowlist = ManagedAllowlistLoader.load().resolved(keeping: [])
 let managedQuietList = ManagedQuietListLoader.load().resolved(keeping: [])

@@ -1,0 +1,248 @@
+//
+//  DatabaseTests.swift
+//  clearancekitTests
+//
+
+import Testing
+import Foundation
+import Security
+import SQLite3
+
+// MARK: - Fakes
+
+private final class FakeSigningKey: PolicySigningKey, @unchecked Sendable {
+    private let lock = NSLock()
+    private var signingFails = false
+
+    func failSigning() {
+        lock.withLock { signingFails = true }
+    }
+
+    func sign(_ payload: Data) throws -> Data {
+        try lock.withLock {
+            guard !signingFails else { throw FakeSigningFailure.refused }
+            return Data(payload.reversed())
+        }
+    }
+
+    func validity(of signature: Data, for payload: Data) -> SignatureValidity {
+        signature == Data(payload.reversed()) ? .valid : .invalid
+    }
+
+    enum FakeSigningFailure: Error {
+        case refused
+    }
+}
+
+private final class FakeEpochRatchetStore: EpochRatchetStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var epochs: [String: StoredEpoch] = [:]
+
+    func epoch(forTable table: String) -> StoredEpoch {
+        lock.withLock { epochs[table] ?? .notFound }
+    }
+
+    func setEpoch(_ epoch: UInt64, forTable table: String) {
+        lock.withLock { epochs[table] = .found(epoch) }
+    }
+
+    func replaceStoredEpoch(_ storedEpoch: StoredEpoch, forTable table: String) {
+        lock.withLock { epochs[table] = storedEpoch }
+    }
+}
+
+private struct FakeSigningKeyMigration: SigningKeyMigration {
+    let currentAclVersion = 4
+    func recordedAclVersion() throws(AclVersionReadFailure) -> Int { currentAclVersion }
+    func rotateKey() {}
+    func createKeyIfMissing() throws {}
+    func recordCurrentAclVersion() {}
+}
+
+private struct DatabaseFixture {
+    let directory: URL
+    let signingKey = FakeSigningKey()
+    let ratchetStore = FakeEpochRatchetStore()
+
+    init() {
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DatabaseTests-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    func openDatabase() -> Database {
+        Database(
+            directory: directory,
+            signatureService: TableSignatureService(signingKey: signingKey, ratchetStore: ratchetStore),
+            keyMigration: FakeSigningKeyMigration()
+        )
+    }
+
+    func removeDirectory() {
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+private func makeRule(prefix: String = "/Users/test/protected") -> FAARule {
+    FAARule(
+        id: UUID(),
+        protectedPathPrefix: prefix,
+        allowedSignatures: [ProcessSignature(teamID: "TEAM123456", signingID: "com.example.app")]
+    )
+}
+
+private func storedEpoch(_ database: Database, table: String) -> Int? {
+    var epoch: Int?
+    database.query("SELECT epoch FROM data_signatures WHERE table_name = ?", bindings: [.text(table)]) { stmt in
+        epoch = Int(sqlite3_column_int64(stmt, 0))
+    }
+    return epoch
+}
+
+private func isOK<T>(_ result: DatabaseLoadResult<T>) -> Bool {
+    if case .ok = result { return true }
+    return false
+}
+
+private func isSuspect<T>(_ result: DatabaseLoadResult<T>) -> Bool {
+    if case .suspect = result { return true }
+    return false
+}
+
+private func loadedRows<T>(_ result: DatabaseLoadResult<T>) -> [T] {
+    switch result {
+    case .ok(let rows), .suspect(let rows): rows
+    }
+}
+
+// MARK: - Tests
+
+@Suite("Database", .serialized)
+struct DatabaseTests {
+
+    @Test("a new database applies every migration")
+    func newDatabaseAppliesEveryMigration() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+
+        var versions: [Int] = []
+        database.query("SELECT version FROM schema_migrations ORDER BY version") { stmt in
+            versions.append(Int(sqlite3_column_int64(stmt, 0)))
+        }
+
+        #expect(versions == allMigrations.map(\.version))
+    }
+
+    @Test("saved user rules load back as verified")
+    func savedUserRulesLoadBackAsVerified() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let rules = [makeRule(prefix: "/a"), makeRule(prefix: "/b")]
+
+        database.saveUserRules(rules)
+        let reopened = fixture.openDatabase()
+
+        let result = reopened.loadUserRulesResult()
+        #expect(isOK(result))
+        #expect(loadedRows(result) == rules)
+    }
+
+    @Test("a row changed outside opfilter loads as suspect")
+    func rowChangedOutsideOpfilterLoadsAsSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.saveUserRules([makeRule(prefix: "/a")])
+
+        database.execute("UPDATE user_rules SET allowed_process_paths = '[\"/tmp/evil\"]'")
+
+        #expect(isSuspect(database.loadUserRulesResult()))
+    }
+
+    @Test("a keychain epoch above the disk epoch loads as suspect")
+    func keychainEpochAboveDiskEpochLoadsAsSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.saveUserRules([makeRule()])
+
+        fixture.ratchetStore.replaceStoredEpoch(.found(99), forTable: "user_rules")
+
+        #expect(isSuspect(database.loadUserRulesResult()))
+    }
+
+    @Test("an unreadable keychain epoch loads as suspect")
+    func unreadableKeychainEpochLoadsAsSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.saveUserRules([makeRule()])
+
+        fixture.ratchetStore.replaceStoredEpoch(.unreadable(errSecInteractionNotAllowed), forTable: "user_rules")
+
+        #expect(isSuspect(database.loadUserRulesResult()))
+    }
+
+    @Test("a committed save writes its epoch to the disk and to the keychain")
+    func committedSaveWritesEpochToDiskAndKeychain() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+
+        database.saveUserRules([makeRule()])
+
+        let diskEpoch = storedEpoch(database, table: "user_rules")
+        #expect(diskEpoch != nil)
+        #expect(fixture.ratchetStore.epoch(forTable: "user_rules") == .found(UInt64(diskEpoch ?? 0)))
+    }
+
+    @Test("a signing failure rolls back the rows and leaves the keychain epoch unchanged")
+    func signingFailureRollsBack() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let original = [makeRule(prefix: "/original")]
+        database.saveUserRules(original)
+        let epochBefore = fixture.ratchetStore.epoch(forTable: "user_rules")
+
+        fixture.signingKey.failSigning()
+        database.saveUserRules([makeRule(prefix: "/replacement")])
+
+        #expect(loadedRows(database.loadUserRulesResult()) == original)
+        #expect(fixture.ratchetStore.epoch(forTable: "user_rules") == epochBefore)
+    }
+
+    @Test("each stored table round-trips through save and load")
+    func eachStoredTableRoundTrips() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let allowlist = [AllowlistEntry(id: UUID(), signingID: "com.example.a", processPath: "", platformBinary: false, teamID: "TEAM123456")]
+        let ancestors = [AncestorAllowlistEntry(id: UUID(), signingID: "com.example.b", processPath: "", platformBinary: true, teamID: "")]
+        let quietList = [QuietListEntry(id: UUID(), signingID: "com.example.c", processPath: "", platformBinary: false, teamID: "TEAM123456")]
+        let jailRules = [JailRule(id: UUID(), name: "Jail", source: .user, jailedSignature: ProcessSignature(teamID: "TEAM123456", signingID: "com.example.d"), allowedPathPrefixes: ["/tmp"])]
+        let flags = [FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true)]
+        let updaters = [BundleUpdaterSignature(id: UUID(), teamID: "TEAM123456", signingID: "com.example.updater")]
+        let disabledBaseline = ["com.apple.b", "com.apple.a"]
+
+        database.saveUserAllowlist(allowlist)
+        database.saveUserAncestorAllowlist(ancestors)
+        database.saveUserQuietList(quietList)
+        database.saveUserJailRules(jailRules)
+        database.saveFeatureFlags(flags)
+        database.saveBundleUpdaterSignatures(updaters)
+        database.saveUserDisabledBaselineSigningIDs(disabledBaseline)
+        let reopened = fixture.openDatabase()
+
+        #expect(loadedRows(reopened.loadUserAllowlistResult()).map(\.id) == allowlist.map(\.id))
+        #expect(loadedRows(reopened.loadUserAncestorAllowlistResult()).map(\.platformBinary) == [true])
+        #expect(loadedRows(reopened.loadUserQuietListResult()) == quietList)
+        #expect(loadedRows(reopened.loadUserJailRulesResult()) == jailRules)
+        #expect(loadedRows(reopened.loadFeatureFlagsResult()) == flags)
+        #expect(loadedRows(reopened.loadBundleUpdaterSignaturesResult()) == updaters)
+        #expect(loadedRows(reopened.loadUserDisabledBaselineSigningIDsResult()) == disabledBaseline)
+        #expect(isOK(reopened.loadUserJailRulesResult()))
+        #expect(isOK(reopened.loadUserDisabledBaselineSigningIDsResult()))
+    }
+}
