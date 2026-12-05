@@ -245,4 +245,40 @@ struct DatabaseTests {
         #expect(isOK(reopened.loadUserJailRulesResult()))
         #expect(isOK(reopened.loadUserDisabledBaselineSigningIDsResult()))
     }
+
+    @Test("loading an empty table writes no signature and no keychain epoch")
+    func loadingEmptyTableWritesNothing() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+
+        let result = database.loadUserRulesResult()
+
+        #expect(isOK(result))
+        #expect(storedEpoch(database, table: "user_rules") == nil)
+        #expect(fixture.ratchetStore.epoch(forTable: "user_rules") == .notFound)
+    }
+
+    @Test("feature flags seeded by the migrations load as verified on a new database")
+    func seededFeatureFlagsLoadAsVerified() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+
+        let result = database.loadFeatureFlagsResult()
+
+        #expect(isOK(result))
+        #expect(loadedRows(result) == featureFlagsSeededByMigrations)
+    }
+
+    @Test("unsigned feature flags that differ from the seed load as suspect")
+    func changedUnsignedFeatureFlagsLoadAsSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+
+        database.execute("UPDATE feature_flags SET enabled = 1")
+
+        #expect(isSuspect(database.loadFeatureFlagsResult()))
+    }
 }

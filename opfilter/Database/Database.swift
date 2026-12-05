@@ -766,17 +766,7 @@ final class Database {
 
     private func checkSignature(table: SignedTable, content: Data) -> SignatureCheckResult {
         guard let signatureRow = readSignatureRow(table: table) else {
-            guard !tableHasRows(table) else {
-                NSLog("Database: No signature for %@ but table has rows — treating as suspect", table.name)
-                return .suspect
-            }
-            NSLog("Database: No signature for %@ — signing now", table.name)
-            do {
-                try updateSignature(table: table, content: content)
-            } catch {
-                NSLog("Database: Could not sign empty table %@ — %@", table.name, String(describing: error))
-            }
-            return .uninitialized
+            return unsignedTableResult(table: table, content: content)
         }
 
         let verdict = signatureService.verdict(
@@ -800,6 +790,28 @@ final class Database {
         case .ratchetUnreadable(let storedEpoch):
             NSLog("Database: Epoch ratchet unreadable for %@ (%@), treating as suspect", table.name, String(describing: storedEpoch))
             return .suspect
+        }
+    }
+
+    /// A table with no signature row has not been saved yet. The first save
+    /// signs it. Migrations seed feature_flags with no signature, so those
+    /// exact rows also count as not saved yet.
+    private func unsignedTableResult(table: SignedTable, content: Data) -> SignatureCheckResult {
+        guard tableHasRows(table) else { return .uninitialized }
+        guard content == migrationSeedContent(of: table) else {
+            NSLog("Database: No signature for %@ but table has rows — treating as suspect", table.name)
+            return .suspect
+        }
+        return .uninitialized
+    }
+
+    private func migrationSeedContent(of table: SignedTable) -> Data? {
+        switch table {
+        case .featureFlags:
+            canonicalJSON(featureFlagsSeededByMigrations, id: \.id)
+        case .userRules, .userAllowlist, .userAncestorAllowlist, .userQuietList,
+             .userJailRules, .bundleUpdaterSignatures, .userDisabledBaselineAllowlist:
+            nil
         }
     }
 

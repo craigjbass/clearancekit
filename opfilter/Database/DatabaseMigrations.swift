@@ -35,6 +35,16 @@ let allMigrations: [Migration] = [
     Migration(version: 15, name: "Create user disabled baseline allowlist table", up: migration015CreateUserDisabledBaselineAllowlist),
 ]
 
+/// The rows that migrations 005, 009 and 010 insert into feature_flags. The
+/// migrations write no signature, so Database accepts an unsigned
+/// feature_flags table only when it holds exactly these rows. These values
+/// are also the defaults that PolicyRepository uses for a suspect table.
+let featureFlagsSeededByMigrations: [FeatureFlag] = [
+    FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: false),
+    FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: true),
+    FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: false),
+]
+
 // MARK: - Migration 001: Create tables
 
 private func migration001CreateTables(_ db: Database) {
