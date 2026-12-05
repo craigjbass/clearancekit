@@ -464,6 +464,16 @@ final class XPCClient: NSObject, ObservableObject {
         }
     }
 
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) {
+        guard let data = try? JSONEncoder().encode(signingIDs) else { return }
+        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
+            logger.error("XPCClient: saveUserDisabledBaselineSigningIDs error: \(error.localizedDescription, privacy: .public)")
+        }) as? ServiceProtocol else { return }
+        service.saveUserDisabledBaselineSigningIDs(data as NSData) { success in
+            if !success { logger.error("XPCClient: saveUserDisabledBaselineSigningIDs rejected by service") }
+        }
+    }
+
     // MARK: - Process list
 
     func fetchProcessList() async -> [RunningProcessInfo] {
@@ -898,6 +908,17 @@ extension XPCClient: ClientProtocol {
         }
         Task { @MainActor in
             BundleUpdaterStore.shared.receivedSignatures(signatures)
+        }
+    }
+
+    nonisolated func disabledBaselineAllowlistUpdated(_ disabledData: NSData) {
+        guard let disabled = try? JSONDecoder().decode(DisabledBaselineAllowlist.self, from: disabledData as Data) else {
+            logger.fault("XPCClient: Failed to decode disabled baseline allowlist — version mismatch, invalidating connection")
+            Task { @MainActor in self.handleServiceVersionMismatch() }
+            return
+        }
+        Task { @MainActor in
+            AllowlistStore.shared.receivedDisabledBaselineAllowlist(disabled)
         }
     }
 

@@ -33,6 +33,9 @@ final class AllowlistStore: ObservableObject {
     /// User-configurable ancestor allowlist entries managed by opfilter.
     @Published private(set) var userAncestorEntries: [AncestorAllowlistEntry] = []
 
+    /// Baseline entries that the managed profile or the user removes from the allowlist.
+    @Published private(set) var disabledBaseline: DisabledBaselineAllowlist = .none
+
     private let service: PolicyServiceProtocol
     private let authenticate: Authenticate
 
@@ -57,6 +60,32 @@ final class AllowlistStore: ObservableObject {
 
     func receivedUserAncestorEntries(_ entries: [AncestorAllowlistEntry]) {
         userAncestorEntries = entries
+    }
+
+    func receivedDisabledBaselineAllowlist(_ disabled: DisabledBaselineAllowlist) {
+        disabledBaseline = disabled
+    }
+
+    func baselineEntryState(of entry: AllowlistEntry) -> BaselineEntryState {
+        disabledBaseline.state(ofSigningID: entry.signingID)
+    }
+
+    func disableBaselineEntry(_ entry: AllowlistEntry) async throws {
+        try await authenticate("Remove a baseline entry from the global allowlist")
+        saveUserDisabledBaseline(disabledBaseline.userSigningIDs.union([entry.signingID]))
+    }
+
+    func enableBaselineEntry(_ entry: AllowlistEntry) async throws {
+        try await authenticate("Restore a baseline entry to the global allowlist")
+        saveUserDisabledBaseline(disabledBaseline.userSigningIDs.subtracting([entry.signingID]))
+    }
+
+    private func saveUserDisabledBaseline(_ userSigningIDs: Set<String>) {
+        disabledBaseline = DisabledBaselineAllowlist(
+            managedSigningIDs: disabledBaseline.managedSigningIDs,
+            userSigningIDs: userSigningIDs
+        )
+        service.saveUserDisabledBaselineSigningIDs(userSigningIDs)
     }
 
     // MARK: - Mutations

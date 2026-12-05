@@ -15,6 +15,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     var userJailRulesResult: DatabaseLoadResult<JailRule> = .ok([])
     var featureFlagsResult: DatabaseLoadResult<FeatureFlag> = .ok([])
     var userQuietListResult: DatabaseLoadResult<QuietListEntry> = .ok([])
+    var userDisabledBaselineResult: DatabaseLoadResult<String> = .ok([])
 
     private(set) var savedRules: [FAARule] = []
     private(set) var savedAllowlist: [AllowlistEntry] = []
@@ -22,6 +23,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     private(set) var savedJailRules: [JailRule] = []
     private(set) var savedFeatureFlags: [FeatureFlag] = []
     private(set) var savedQuietList: [QuietListEntry] = []
+    private(set) var savedUserDisabledBaseline: [String] = []
 
     func loadUserRulesResult() -> DatabaseLoadResult<FAARule> { userRulesResult }
     func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry> { userAllowlistResult }
@@ -37,6 +39,8 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func saveFeatureFlags(_ flags: [FeatureFlag]) { savedFeatureFlags = flags }
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {}
     func saveUserQuietList(_ entries: [QuietListEntry]) { savedQuietList = entries }
+    func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
 }
 
 // MARK: - Factories
@@ -192,6 +196,49 @@ struct PolicyRepositoryTests {
         #expect(signingIDs.contains("com.apple.finder"))
         #expect(!signingIDs.contains("com.apple.lsd"))
         #expect(repo.managedDisabledBaselineSigningIDs() == ["com.apple.lsd"])
+    }
+
+    @Test("mergedAllowlist leaves out baseline entries that the user disables")
+    func mergedAllowlistLeavesOutUserDisabledBaseline() {
+        let db = FakeDatabase()
+        db.userDisabledBaselineResult = .ok(["com.apple.finder"])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(!repo.mergedAllowlist().contains { $0.signingID == "com.apple.finder" })
+    }
+
+    @Test("a suspect user disabled baseline list is discarded")
+    func suspectUserDisabledBaselineIsDiscarded() {
+        let db = FakeDatabase()
+        db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.disabledBaselineAllowlist().userSigningIDs.isEmpty)
+    }
+
+    @Test("setUserDisabledBaselineSigningIDs saves the signing IDs and changes mergedAllowlist")
+    func setUserDisabledBaselineSavesAndApplies() {
+        let db = FakeDatabase()
+        let repo = PolicyRepository(database: db)
+
+        repo.setUserDisabledBaselineSigningIDs(["com.apple.lsd"])
+
+        #expect(db.savedUserDisabledBaseline == ["com.apple.lsd"])
+        #expect(!repo.mergedAllowlist().contains { $0.signingID == "com.apple.lsd" })
+    }
+
+    @Test("disabledBaselineAllowlist reports the managed and the user signing IDs")
+    func disabledBaselineAllowlistReportsBothTiers() {
+        let db = FakeDatabase()
+        db.userDisabledBaselineResult = .ok(["com.apple.lsd"])
+        let repo = PolicyRepository(database: db, managedDisabledBaselineSigningIDs: ["com.apple.finder"])
+
+        let disabled = repo.disabledBaselineAllowlist()
+
+        #expect(disabled.managedSigningIDs == ["com.apple.finder"])
+        #expect(disabled.userSigningIDs == ["com.apple.lsd"])
     }
 
     @Test("mergedAllowlist prepends baseline before xprotect then managed then user")

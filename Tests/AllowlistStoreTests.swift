@@ -168,3 +168,57 @@ struct AllowlistStoreTests {
         #expect(store.userAncestorEntries.map(\.id) == entries.map(\.id))
     }
 }
+
+// MARK: - Baseline entries
+
+@Suite("AllowlistStore baseline entries")
+@MainActor
+struct AllowlistStoreBaselineEntryTests {
+    private let finder = AllowlistEntry(signingID: "com.apple.finder", platformBinary: true)
+
+    @Test("disabling a baseline entry sends the user disabled signing IDs with that entry")
+    func disableSendsSigningIDs() async throws {
+        let service = FakePolicyService()
+        let store = AllowlistStore(service: service, authenticate: approvedAuth)
+        store.receivedDisabledBaselineAllowlist(DisabledBaselineAllowlist(managedSigningIDs: [], userSigningIDs: ["com.apple.lsd"]))
+
+        try await store.disableBaselineEntry(finder)
+
+        #expect(service.savedUserDisabledBaselineSigningIDs == [["com.apple.lsd", "com.apple.finder"]])
+        #expect(store.baselineEntryState(of: finder) == .disabledByUser)
+    }
+
+    @Test("enabling a baseline entry sends the user disabled signing IDs without that entry")
+    func enableSendsSigningIDsWithoutEntry() async throws {
+        let service = FakePolicyService()
+        let store = AllowlistStore(service: service, authenticate: approvedAuth)
+        store.receivedDisabledBaselineAllowlist(DisabledBaselineAllowlist(managedSigningIDs: [], userSigningIDs: ["com.apple.finder"]))
+
+        try await store.enableBaselineEntry(finder)
+
+        #expect(service.savedUserDisabledBaselineSigningIDs == [[]])
+        #expect(store.baselineEntryState(of: finder) == .enabled)
+    }
+
+    @Test("disabling a baseline entry does nothing when authentication fails")
+    func disableDoesNothingOnAuthFailure() async {
+        let service = FakePolicyService()
+        let store = AllowlistStore(service: service, authenticate: failingAuth)
+
+        do {
+            try await store.disableBaselineEntry(finder)
+            Issue.record("Expected authentication error")
+        } catch {}
+
+        #expect(service.savedUserDisabledBaselineSigningIDs.isEmpty)
+        #expect(store.baselineEntryState(of: finder) == .enabled)
+    }
+
+    @Test("a baseline entry that the managed profile disables reports disabled by profile")
+    func managedDisabledReportsDisabledByProfile() {
+        let store = AllowlistStore(service: FakePolicyService(), authenticate: approvedAuth)
+        store.receivedDisabledBaselineAllowlist(DisabledBaselineAllowlist(managedSigningIDs: ["com.apple.finder"], userSigningIDs: ["com.apple.finder"]))
+
+        #expect(store.baselineEntryState(of: finder) == .disabledByManagedProfile)
+    }
+}

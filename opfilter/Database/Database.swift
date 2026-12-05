@@ -633,6 +633,48 @@ final class Database {
         return encoded
     }
 
+    // MARK: - User disabled baseline allowlist
+
+    func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> {
+        let signingIDs = readUserDisabledBaselineSigningIDs()
+        switch checkSignature(table: "user_disabled_baseline_allowlist", content: canonicalDisabledBaselineJSON(signingIDs)) {
+        case .verified, .uninitialized:
+            NSLog("Database: Loaded %d user disabled baseline signing ID(s)", signingIDs.count)
+            return .ok(signingIDs)
+        case .suspect:
+            NSLog("Database: Signature verification failed for user_disabled_baseline_allowlist — %d suspect signing ID(s)", signingIDs.count)
+            return .suspect(signingIDs)
+        }
+    }
+
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) {
+        inTransaction {
+            execute("DELETE FROM user_disabled_baseline_allowlist")
+            for signingID in signingIDs {
+                execute(
+                    "INSERT INTO user_disabled_baseline_allowlist (signing_id) VALUES (?)",
+                    bindings: [.text(signingID)]
+                )
+            }
+            updateSignature(table: "user_disabled_baseline_allowlist", content: canonicalDisabledBaselineJSON(signingIDs))
+        }
+    }
+
+    private func readUserDisabledBaselineSigningIDs() -> [String] {
+        var signingIDs: [String] = []
+        query("SELECT signing_id FROM user_disabled_baseline_allowlist ORDER BY rowid") { stmt in
+            signingIDs.append(columnText(stmt, 0))
+        }
+        return signingIDs
+    }
+
+    private func canonicalDisabledBaselineJSON(_ signingIDs: [String]) -> Data {
+        guard let encoded = try? JSONEncoder().encode(signingIDs.sorted()) else {
+            fatalError("Database: Failed to JSON-encode disabled baseline signing IDs — [String] must always be encodable")
+        }
+        return encoded
+    }
+
     // MARK: - Signature verification
 
     private enum SignatureCheckResult {
@@ -767,6 +809,8 @@ final class Database {
         }
         result.append(("bundle_updater_signatures", canonicalBundleUpdaterSignaturesJSON(updaterSigs)))
 
+        result.append(("user_disabled_baseline_allowlist", canonicalDisabledBaselineJSON(readUserDisabledBaselineSigningIDs())))
+
         return result
     }
 
@@ -811,6 +855,7 @@ final class Database {
         case "user_jail_rules":         break
         case "feature_flags":           break
         case "bundle_updater_signatures": break
+        case "user_disabled_baseline_allowlist": break
         default: preconditionFailure("Unexpected table name: \(table)")
         }
         var found = false

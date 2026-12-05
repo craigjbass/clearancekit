@@ -32,6 +32,7 @@ let allMigrations: [Migration] = [
     Migration(version: 12, name: "Add double_star_parent_matching column to user_rules", up: migration012AddDoubleStarParentMatchingColumn),
     Migration(version: 13, name: "Create user quiet list table", up: migration013CreateQuietList),
     Migration(version: 14, name: "Add responsible_process_checks column to user_rules", up: migration014AddResponsibleProcessChecksColumn),
+    Migration(version: 15, name: "Create user disabled baseline allowlist table", up: migration015CreateUserDisabledBaselineAllowlist),
 ]
 
 // MARK: - Migration 001: Create tables and import existing JSON data
@@ -417,4 +418,15 @@ private func migration014AddResponsibleProcessChecksColumn(_ db: Database) {
     }
     db.execute("ALTER TABLE user_rules ADD COLUMN responsible_process_checks TEXT")
     NSLog("Migration 014: Added responsible_process_checks column to user_rules")
+}
+
+// MARK: - Migration 015: Create user disabled baseline allowlist table
+
+private func migration015CreateUserDisabledBaselineAllowlist(_ db: Database) {
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS user_disabled_baseline_allowlist (
+            signing_id TEXT PRIMARY KEY
+        )
+    """)
+    NSLog("Migration 015: Created user_disabled_baseline_allowlist table")
 }

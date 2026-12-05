@@ -35,17 +35,29 @@ protocol PolicyDatabaseProtocol: AnyObject {
     func saveFeatureFlags(_ flags: [FeatureFlag])
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature])
     func saveUserQuietList(_ entries: [QuietListEntry])
+    func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String>
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String])
 }
 
 // MARK: - PolicyRepository
 
+private extension PolicyRepository.State {
+    var disabledBaselineAllowlist: DisabledBaselineAllowlist {
+        DisabledBaselineAllowlist(
+            managedSigningIDs: managedDisabledBaselineSigningIDs,
+            userSigningIDs: userDisabledBaselineSigningIDs
+        )
+    }
+}
+
 final class PolicyRepository: @unchecked Sendable {
-    private struct State {
+    fileprivate struct State {
         var managedRules: [FAARule] = []
         var userRules: [FAARule] = []
         var xprotectEntries: [AllowlistEntry] = []
         var managedAllowlist: [AllowlistEntry] = []
         var managedDisabledBaselineSigningIDs: Set<String> = []
+        var userDisabledBaselineSigningIDs: Set<String> = []
         var userAllowlist: [AllowlistEntry] = []
         var managedAncestorAllowlist: [AncestorAllowlistEntry] = []
         var userAncestorAllowlist: [AncestorAllowlistEntry] = []
@@ -144,6 +156,13 @@ final class PolicyRepository: @unchecked Sendable {
             initialState.advancedModeEnabled = false
         }
 
+        switch database.loadUserDisabledBaselineSigningIDsResult() {
+        case .ok(let signingIDs):
+            initialState.userDisabledBaselineSigningIDs = Set(signingIDs)
+        case .suspect(let signingIDs):
+            logger.warning("PolicyRepository: Signature issue for user_disabled_baseline_allowlist — discarding \(signingIDs.count) suspect signing ID(s)")
+        }
+
         switch database.loadBundleUpdaterSignaturesResult() {
         case .ok(let signatures):
             initialState.bundleUpdaterSignatures = signatures
@@ -194,13 +213,22 @@ final class PolicyRepository: @unchecked Sendable {
 
     func mergedAllowlist() -> [AllowlistEntry] {
         storage.withLock { state in
-            enabledBaselineAllowlist(disabledSigningIDs: state.managedDisabledBaselineSigningIDs)
+            enabledBaselineAllowlist(disabledSigningIDs: state.disabledBaselineAllowlist.allSigningIDs)
                 + state.xprotectEntries + state.managedAllowlist + state.userAllowlist
         }
     }
 
     func mergedQuietList() -> [QuietListEntry] {
         storage.withLock { baselineQuietList + $0.managedQuietList + $0.userQuietList }
+    }
+
+    func disabledBaselineAllowlist() -> DisabledBaselineAllowlist {
+        storage.withLock { $0.disabledBaselineAllowlist }
+    }
+
+    func setUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) {
+        storage.withLock { $0.userDisabledBaselineSigningIDs = signingIDs }
+        database.saveUserDisabledBaselineSigningIDs(signingIDs.sorted())
     }
 
     func managedDisabledBaselineSigningIDs() -> Set<String> {
@@ -403,6 +431,13 @@ final class PolicyRepository: @unchecked Sendable {
         let signatures = storage.withLock { $0.bundleUpdaterSignatures }
         guard let data = try? JSONEncoder().encode(signatures) else {
             fatalError("PolicyRepository: Failed to encode bundle updater signatures — this is a bug")
+        }
+        return data as NSData
+    }
+
+    func encodedDisabledBaselineAllowlist() -> NSData {
+        guard let data = try? JSONEncoder().encode(disabledBaselineAllowlist()) else {
+            fatalError("PolicyRepository: Failed to encode disabled baseline allowlist — this is a bug")
         }
         return data as NSData
     }

@@ -286,6 +286,8 @@ Deliver an array of signing IDs under the `DisabledBaselineAllowlist` preference
 
 **Caution:** a removed process is denied on every protected path that no rule allows it. Add `apple:<signingID>` to the rules where the process needs access.
 
+On a Mac without a profile, use the **Disable** button on a baseline entry in the allowlist view. An entry that the profile removes shows **disabled by profile** and cannot be enabled in the app.
+
 ```xml
 <key>DisabledBaselineAllowlist</key>
 <array>

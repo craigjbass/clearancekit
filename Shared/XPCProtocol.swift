@@ -444,6 +444,9 @@ public protocol ServiceProtocol {
     // Bundle updater signature mutations (GUI → opfilter). Opfilter stores, signs,
     // and pushes the updated list to all GUI clients.
     func saveBundleUpdaterSignatures(_ signaturesData: NSData, withReply reply: @escaping (Bool) -> Void)
+    // Replaces the user list of baseline allowlist signing IDs to remove
+    // (a JSON-encoded [String]) and pushes the result to all GUI clients.
+    func saveUserDisabledBaselineSigningIDs(_ signingIDsData: NSData, withReply reply: @escaping (Bool) -> Void)
 }
 
 // MARK: - Client Protocol (exported by the GUI app for opfilter callbacks)
@@ -489,6 +492,9 @@ public protocol ClientProtocol {
     // Opfilter pushes the current bundle updater signatures on connect and
     // whenever the list changes.
     func bundleUpdaterSignaturesUpdated(_ signaturesData: NSData)
+    // Opfilter pushes the JSON-encoded DisabledBaselineAllowlist on connect
+    // and whenever the managed or the user list changes.
+    func disabledBaselineAllowlistUpdated(_ disabledData: NSData)
     /// Opfilter calls this to request a Touch ID authorization decision from
     /// the GUI. The GUI must respond with `true` (allow and open a session)
     /// or `false` (deny) within `remainingSeconds`, otherwise opfilter fails

@@ -24,6 +24,7 @@ protocol PolicyServiceProtocol: AnyObject {
     func removeJailRule(ruleID: UUID)
     func setJailEnabled(_ enabled: Bool)
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature])
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>)
 }
 
 /// A function that authenticates the user before a sensitive mutation is applied.

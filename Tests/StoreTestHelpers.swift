@@ -22,6 +22,7 @@ final class FakePolicyService: PolicyServiceProtocol {
     private(set) var jailEnabledCalls: [Bool] = []
     private(set) var addedQuietListEntries: [QuietListEntry] = []
     private(set) var removedQuietListEntryIDs: [UUID] = []
+    private(set) var savedUserDisabledBaselineSigningIDs: [Set<String>] = []
 
     func addRule(_ rule: FAARule) { addedRules.append(rule) }
     func updateRule(_ rule: FAARule) { updatedRules.append(rule) }
@@ -37,6 +38,7 @@ final class FakePolicyService: PolicyServiceProtocol {
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {}
     func addQuietListEntry(_ entry: QuietListEntry) { addedQuietListEntries.append(entry) }
     func removeQuietListEntry(entryID: UUID) { removedQuietListEntryIDs.append(entryID) }
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) { savedUserDisabledBaselineSigningIDs.append(signingIDs) }
 }
 
 // MARK: - Auth helpers

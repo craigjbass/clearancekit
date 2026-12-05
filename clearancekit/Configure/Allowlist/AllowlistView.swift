@@ -136,14 +136,38 @@ struct AllowlistView: View {
         RiskReviewItem(label: entry.signingID.isEmpty ? entry.processPath : entry.signingID, risk: allowRisk(for: entry))
     }
 
+    private func changeBaselineEntry(_ entry: AllowlistEntry) {
+        Task {
+            do {
+                switch allowlistStore.baselineEntryState(of: entry) {
+                case .enabled:
+                    try await allowlistStore.disableBaselineEntry(entry)
+                case .disabledByUser:
+                    try await allowlistStore.enableBaselineEntry(entry)
+                case .disabledByManagedProfile:
+                    return
+                }
+            } catch {
+                if !BiometricAuth.isUserCancellation(error) { authError = error }
+            }
+        }
+    }
+
     @ViewBuilder
     private var entryList: some View {
         List {
             if !allowlistStore.baselineEntries.isEmpty {
                 Section("Baseline Entries") {
                     ForEach(allowlistStore.baselineEntries) { entry in
-                        AllowlistEntryRow(entry: entry, source: .baseline, isEditable: false, onEdit: { }, onDelete: { })
-                            .padding(.vertical, 4)
+                        HStack(alignment: .top) {
+                            AllowlistEntryRow(entry: entry, source: .baseline, isEditable: false, onEdit: { }, onDelete: { })
+                            if !entry.signingID.isEmpty {
+                                BaselineEntryToggle(state: allowlistStore.baselineEntryState(of: entry)) {
+                                    changeBaselineEntry(entry)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -301,6 +325,32 @@ private struct AllowlistEntryRow: View {
             if isEditable {
                 EditDeleteButtons(onEdit: onEdit, onDelete: onDelete)
             }
+        }
+    }
+}
+
+// MARK: - BaselineEntryToggle
+
+private struct BaselineEntryToggle: View {
+    let state: BaselineEntryState
+    let onChange: () -> Void
+
+    var body: some View {
+        switch state {
+        case .enabled:
+            Button("Disable", action: onChange)
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("Remove this process from the global allowlist. It then gets the normal rule checks.")
+        case .disabledByUser:
+            HStack(spacing: 6) {
+                TagBadge("disabled")
+                Button("Enable", action: onChange)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+            }
+        case .disabledByManagedProfile:
+            TagBadge("disabled by profile")
         }
     }
 }

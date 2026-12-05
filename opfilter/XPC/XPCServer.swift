@@ -350,6 +350,15 @@ final class XPCServer: NSObject, @unchecked Sendable {
         broadcaster.broadcastToAllClients { $0.bundleUpdaterSignaturesUpdated(context.policyRepository.encodedBundleUpdaterSignatures()) }
     }
 
+    // MARK: - Disabled baseline allowlist mutations
+
+    fileprivate func applySaveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) {
+        guard let context else { return }
+        context.policyRepository.setUserDisabledBaselineSigningIDs(signingIDs)
+        applyAllowlistToFilter()
+        broadcaster.broadcastToAllClients { $0.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist()) }
+    }
+
     // MARK: - Jailed process query
 
     fileprivate func activeJailedProcesses() -> [RunningProcessInfo] {
@@ -450,6 +459,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.bundleProtectionEnabledUpdated(context.policyRepository.bundleProtectionEnabled)
         proxy.advancedModeEnabledUpdated(context.policyRepository.advancedModeEnabled)
         proxy.bundleUpdaterSignaturesUpdated(context.policyRepository.encodedBundleUpdaterSignatures())
+        proxy.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist())
         proxy.serviceReady(true)
     }
 }
@@ -881,6 +891,17 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             server.applySaveBundleUpdaterSignatures(signatures)
+            reply(true)
+        }
+    }
+
+    func saveUserDisabledBaselineSigningIDs(_ signingIDsData: NSData, withReply reply: @escaping (Bool) -> Void) {
+        guard let server else { reply(false); return }
+        guard let signingIDs = try? JSONDecoder().decode(Set<String>.self, from: signingIDsData as Data) else {
+            reply(false); return
+        }
+        server.serverQueue.async {
+            server.applySaveUserDisabledBaselineSigningIDs(signingIDs)
             reply(true)
         }
     }
