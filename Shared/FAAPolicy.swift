@@ -492,7 +492,7 @@ private func pathBelowDoubleStarCounts(_ matching: DoubleStarParentMatching) -> 
 }
 
 /// Matches a single path component against a glob pattern (`*`, `?` within the component).
-private func globMatches(string: String, pattern: String) -> Bool {
+func globMatches(string: String, pattern: String) -> Bool {
     if pattern == "*" { return true }
     if !pattern.contains("*") && !pattern.contains("?") { return string == pattern }
     func match(_ si: String.Index, _ pi: String.Index) -> Bool {
