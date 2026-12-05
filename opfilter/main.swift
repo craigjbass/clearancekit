@@ -112,10 +112,7 @@ let pipeline = FileAuthPipeline(
     ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
     postRespond: { event, decision, ancestors, dwell in
         postRespondHandler.postRespond(fileEvent: event, decision: decision, ancestors: ancestors, dwellNanoseconds: dwell)
-        if event.path.contains("/_CodeSignature/"),
-           let bundlePath = BundlePath.extract(from: event.path) {
-            bundleCodesignCache.invalidate(bundlePath: bundlePath)
-        }
+        bundleCodesignCache.invalidateIfInCodeSignatureFolder(event.path)
     },
     authorizationGate: authorizationGate,
     authorizationHandler: { event, sessions, subject in
