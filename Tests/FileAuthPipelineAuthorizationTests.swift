@@ -10,16 +10,14 @@ import os
 // MARK: - FakeAuthPipelineProcessTree
 
 private final class FakeAuthPipelineProcessTree: @unchecked Sendable, ProcessTreeProtocol {
-    var containsResult = true
-    var ancestorsResult: [AncestorInfo] = []
     var recordsByIdentity: [ProcessIdentity: ProcessRecord] = [:]
 
     func insert(_ record: ProcessRecord) {}
     func replaceImage(previousImage: ProcessIdentity, newImage: ProcessRecord) {}
     func remove(identity: ProcessIdentity) {}
 
-    func contains(identity: ProcessIdentity) -> Bool { containsResult }
-    func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] { ancestorsResult }
+    func contains(identity: ProcessIdentity) -> Bool { recordsByIdentity[identity] != nil }
+    func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] { [] }
     func record(of identity: ProcessIdentity) -> ProcessRecord? { recordsByIdentity[identity] }
     func allRecords() -> [ProcessRecord] { [] }
 }

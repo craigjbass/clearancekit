@@ -9,13 +9,11 @@ import Foundation
 // MARK: - JailFilterInteractorTests
 
 private final class FakeProcessTree: @unchecked Sendable, ProcessTreeProtocol {
-    var ancestorsResult: [AncestorInfo] = []
-
     func insert(_ record: ProcessRecord) {}
     func replaceImage(previousImage: ProcessIdentity, newImage: ProcessRecord) {}
     func remove(identity: ProcessIdentity) {}
     func contains(identity: ProcessIdentity) -> Bool { false }
-    func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] { ancestorsResult }
+    func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] { [] }
     func record(of identity: ProcessIdentity) -> ProcessRecord? { nil }
     func allRecords() -> [ProcessRecord] { [] }
 }

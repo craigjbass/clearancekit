@@ -12,8 +12,7 @@ private final class FakeProcessTree: @unchecked Sendable, ProcessTreeProtocol {
     private(set) var insertedIdentities: [ProcessIdentity] = []
     private(set) var removedIdentities: [ProcessIdentity] = []
     private(set) var replacedImages: [(previousImage: ProcessIdentity, newImage: ProcessIdentity)] = []
-    var containsResult = false
-    var ancestorsResult: [AncestorInfo] = []
+    var ancestorsByIdentity: [ProcessIdentity: [AncestorInfo]] = [:]
 
     func insert(_ record: ProcessRecord) {
         insertedIdentities.append(record.identity)
@@ -28,11 +27,11 @@ private final class FakeProcessTree: @unchecked Sendable, ProcessTreeProtocol {
     }
 
     func contains(identity: ProcessIdentity) -> Bool {
-        containsResult
+        ancestorsByIdentity[identity] != nil
     }
 
     func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] {
-        ancestorsResult
+        ancestorsByIdentity[identity] ?? []
     }
 
     func record(of identity: ProcessIdentity) -> ProcessRecord? {
@@ -281,8 +280,7 @@ struct FAAFilterInteractorTests {
             allowedAncestorProcessPaths: ["/usr/bin/terminal"]
         )
         let tree = FakeProcessTree()
-        tree.containsResult = true
-        tree.ancestorsResult = [AncestorInfo(path: "/usr/bin/terminal", teamID: "", signingID: "")]
+        tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/terminal", teamID: "", signingID: "")]]
         let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
 
         let allowed: Bool = await withCheckedContinuation { continuation in
@@ -302,7 +300,6 @@ struct FAAFilterInteractorTests {
             allowedAncestorProcessPaths: ["/usr/bin/terminal"]
         )
         let tree = FakeProcessTree()
-        tree.containsResult = false
         let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
 
         let allowed: Bool = await withCheckedContinuation { continuation in
@@ -322,8 +319,7 @@ struct FAAFilterInteractorTests {
             allowedAncestorProcessPaths: ["/usr/bin/terminal"]
         )
         let tree = FakeProcessTree()
-        tree.containsResult = true
-        tree.ancestorsResult = [AncestorInfo(path: "/usr/bin/other", teamID: "", signingID: "")]
+        tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/other", teamID: "", signingID: "")]]
         let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
 
         let allowed: Bool = await withCheckedContinuation { continuation in
@@ -387,8 +383,7 @@ struct FAAFilterInteractorTests {
         )
         let ancestorEntry = AncestorAllowlistEntry(processPath: "/usr/bin/trusted-shell")
         let tree = FakeProcessTree()
-        tree.containsResult = true
-        tree.ancestorsResult = [AncestorInfo(path: "/usr/bin/trusted-shell", teamID: "", signingID: "")]
+        tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/trusted-shell", teamID: "", signingID: "")]]
         let interactor = makeFAAInteractor(rules: [rule], ancestorAllowlist: [ancestorEntry], processTree: tree)
 
         let allowed: Bool = await withCheckedContinuation { continuation in
@@ -413,8 +408,7 @@ struct FAAFilterInteractorTests {
         )
         let ancestorEntry = AncestorAllowlistEntry(processPath: "/usr/bin/trusted-shell")
         let tree = FakeProcessTree()
-        tree.containsResult = true
-        tree.ancestorsResult = [AncestorInfo(path: "/usr/bin/evil-shell", teamID: "", signingID: "")]
+        tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/evil-shell", teamID: "", signingID: "")]]
         let interactor = makeFAAInteractor(rules: [rule], ancestorAllowlist: [ancestorEntry], processTree: tree)
 
         let allowed: Bool = await withCheckedContinuation { continuation in
@@ -430,8 +424,8 @@ struct FAAFilterInteractorTests {
         #expect(allowed == false)
     }
 
-    @Test("process path match skips ancestry lookup even with an expired deadline")
-    func processPathMatchSkipsAncestryLookup() async {
+    @Test("process path match allows when the process is not in the tree and the deadline has passed")
+    func processPathMatchAllowsWithoutProcessInTree() async {
         let rule = FAARule(
             protectedPathPrefix: "/protected",
             source: .user,
@@ -439,7 +433,6 @@ struct FAAFilterInteractorTests {
             allowedAncestorProcessPaths: ["/usr/bin/terminal"]
         )
         let tree = FakeProcessTree()
-        tree.containsResult = false
         let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
 
         let allowed: Bool = await withCheckedContinuation { continuation in

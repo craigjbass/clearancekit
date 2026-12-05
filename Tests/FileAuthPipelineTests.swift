@@ -10,8 +10,6 @@ import os
 // MARK: - FakePipelineProcessTree
 
 private final class FakePipelineProcessTree: @unchecked Sendable, ProcessTreeProtocol {
-    var containsResult = false
-    var ancestorsResult: [AncestorInfo] = []
     var recordsByIdentity: [ProcessIdentity: ProcessRecord] = [:]
     var ancestorsByIdentity: [ProcessIdentity: [AncestorInfo]] = [:]
 
@@ -20,11 +18,11 @@ private final class FakePipelineProcessTree: @unchecked Sendable, ProcessTreePro
     func remove(identity: ProcessIdentity) {}
 
     func contains(identity: ProcessIdentity) -> Bool {
-        containsResult
+        ancestorsByIdentity[identity] != nil
     }
 
     func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] {
-        ancestorsByIdentity[identity] ?? ancestorsResult
+        ancestorsByIdentity[identity] ?? []
     }
 
     func record(of identity: ProcessIdentity) -> ProcessRecord? {
@@ -291,8 +289,7 @@ struct FileAuthPipelineTests {
     @Test("ancestry-required event enters slow queue and responds after evaluation")
     func ancestryRequiredSlowPath() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
-        processTree.ancestorsResult = [AncestorInfo(path: "/usr/bin/parent", teamID: "", signingID: "")]
+        processTree.ancestorsByIdentity = [identity(): [AncestorInfo(path: "/usr/bin/parent", teamID: "", signingID: "")]]
 
         let responded = DispatchSemaphore(value: 0)
         var allowedResult = false
@@ -366,7 +363,7 @@ struct FileAuthPipelineTests {
     @Test("full slow queue drops event and responds allow")
     func slowQueueFullDropsEvent() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
 
         let rule = FAARule(
             protectedPathPrefix: "/protected",
@@ -450,7 +447,7 @@ struct FileAuthPipelineTests {
     @Test("full slow queue denies the dropped event")
     func slowQueueFullDeniesDroppedEvent() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let rule = FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/usr/bin/parent"])
         let secondResponded = DispatchSemaphore(value: 0)
         let secondAllowed = OSAllocatedUnfairLock(initialState: true)
@@ -672,7 +669,7 @@ struct FileAuthPipelineTests {
     @Test("bundle write routes to slow path, evaluator allows external updater")
     func bundleWriteRoutesToSlowPath() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let evaluator = makeBundleEvaluator(allowExternalUpdater: true)
 
         let responded = DispatchSemaphore(value: 0)
@@ -718,7 +715,7 @@ struct FileAuthPipelineTests {
     @Test("bundle write with mismatching process identity: denied by evaluator")
     func bundleWriteDeniedByEvaluator() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let evaluator = makeBundleEvaluator(allowExternalUpdater: false)
 
         let responded = DispatchSemaphore(value: 0)
@@ -755,7 +752,7 @@ struct FileAuthPipelineTests {
     @Test("bundle read is NOT routed to slow path by isBundleWrite")
     func bundleReadNotRouted() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
 
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
@@ -794,7 +791,7 @@ struct FileAuthPipelineTests {
     @Test("rename swap from inside an app bundle onto a protected directory is denied")
     func renameSwapFromBundleOntoProtectedDirectoryIsDenied() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let evaluator = makeBundleEvaluator(allowExternalUpdater: true)
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
@@ -831,7 +828,7 @@ struct FileAuthPipelineTests {
     @Test("bundle denial wins over a rule that needs authorization")
     func bundleDenialWinsOverAuthorization() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let evaluator = makeBundleEvaluator(allowExternalUpdater: false)
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
@@ -871,7 +868,7 @@ struct FileAuthPipelineTests {
     @Test("copy out of an app bundle is not a bundle write", arguments: [FileOperation.clone, .copyfile])
     func copyOutOfBundleIsNotBundleWrite(operation: FileOperation) {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let evaluator = makeBundleEvaluator(allowExternalUpdater: false)
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
@@ -916,7 +913,7 @@ struct FileAuthPipelineTests {
     @Test("copy into an app bundle by a process that does not sign the bundle is denied", arguments: [FileOperation.clone, .copyfile])
     func copyIntoBundleIsDenied(operation: FileOperation) {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let evaluator = makeBundleEvaluator(allowExternalUpdater: false)
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
@@ -970,7 +967,7 @@ struct FileAuthPipelineTests {
 
     private func bundleOperationIsAllowed(operation: FileOperation, path: String, secondaryPath: String) -> Bool {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
         let allowedResult = OSAllocatedUnfairLock(initialState: true)
@@ -1032,8 +1029,7 @@ struct FileAuthPipelineTests {
     @Test("directory rename on a parent of an ancestry-gated rule is decided on the slow path by ancestry", arguments: [AncestryOutcome.mismatching, .matching])
     func directoryRenameOnParentOfAncestryGatedRule(outcome: AncestryOutcome) {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
-        processTree.ancestorsResult = [AncestorInfo(path: outcome.ancestorPath, teamID: "", signingID: "")]
+        processTree.ancestorsByIdentity = [identity(): [AncestorInfo(path: outcome.ancestorPath, teamID: "", signingID: "")]]
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
         let allowedResult = OSAllocatedUnfairLock(initialState: false)
@@ -1319,7 +1315,7 @@ struct FileAuthPipelineResponsibleProcessTests {
     @Test("Networking event is denied when its responsible process is not allowed on the protected path")
     func networkingDeniedForDisallowedResponsibleProcess() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         processTree.recordsByIdentity = [webKitResponsibleIdentity: responsibleRecord(signingID: "com.example.tool", teamID: "TEAM123")]
 
         let outcome = runPipeline(processTree: processTree, rules: [safariOnlyRule()]) { networkingEvent(path: "/protected/file", respond: $0) }
@@ -1330,7 +1326,7 @@ struct FileAuthPipelineResponsibleProcessTests {
     @Test("Networking event is allowed when its responsible process is allowed on the protected path")
     func networkingAllowedForAllowedResponsibleProcess() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         let safari = responsibleRecord(signingID: "com.apple.Safari", teamID: appleTeamID)
         processTree.recordsByIdentity = [webKitResponsibleIdentity: safari]
 
@@ -1343,7 +1339,7 @@ struct FileAuthPipelineResponsibleProcessTests {
     @Test("Networking event is denied when the responsible process has no record")
     func networkingDeniedForMissingResponsibleRecord() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
 
         let outcome = runPipeline(processTree: processTree, rules: [safariOnlyRule()]) { networkingEvent(path: "/protected/file", respond: $0) }
 
@@ -1354,7 +1350,7 @@ struct FileAuthPipelineResponsibleProcessTests {
     @Test("Networking event is denied when the responsible identity is the process itself")
     func networkingDeniedWhenResponsibleIsItself() {
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         processTree.recordsByIdentity = [identity(): responsibleRecord(signingID: "com.apple.Safari", teamID: appleTeamID, identity: identity())]
 
         let outcome = runPipeline(processTree: processTree, rules: [safariOnlyRule()]) {
@@ -1370,7 +1366,7 @@ struct FileAuthPipelineResponsibleProcessTests {
         let launcher = AncestorInfo(path: "/Applications/Launcher.app/Contents/MacOS/Launcher", teamID: "LAUNCH1234", signingID: "com.example.launcher")
         let stranger = AncestorInfo(path: "/usr/bin/stranger", teamID: "OTHER12345", signingID: "com.example.stranger")
         let processTree = FakePipelineProcessTree()
-        processTree.containsResult = true
+        processTree.ancestorsByIdentity = [identity(): []]
         processTree.recordsByIdentity = [webKitResponsibleIdentity: responsibleRecord(signingID: "com.example.browser", teamID: "BROWSE1234")]
         switch outcome {
         case .matching:
