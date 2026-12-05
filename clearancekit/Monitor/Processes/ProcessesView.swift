@@ -11,16 +11,15 @@ import SwiftUI
 struct ProcessesView: View {
     @StateObject private var xpcClient = XPCClient.shared
     @StateObject private var jailStore = JailStore.shared
-    @State private var knownProcesses: [pid_t: RunningProcessInfo] = [:]
-    @State private var activeProcessPIDs: Set<pid_t> = []
+    @State private var knownProcesses = KnownJailedProcesses()
     @State private var activeProcessReadFailure: ServiceReadError? = nil
 
     private var allRules: [JailRule] { jailStore.managedRules + jailStore.userRules }
 
     private var jailedTree: [JailedProcessNode] {
         buildJailedTree(
-            from: Array(knownProcesses.values),
-            activePIDs: activeProcessPIDs,
+            from: knownProcesses.processes,
+            activePIDs: knownProcesses.activePIDs,
             rules: allRules,
             events: xpcClient.events
         )
@@ -44,10 +43,10 @@ struct ProcessesView: View {
         }
         .navigationTitle("Processes")
         .toolbar {
-            if knownProcesses.keys.contains(where: { !activeProcessPIDs.contains($0) }) {
+            if knownProcesses.hasInactiveProcesses {
                 ToolbarItem {
                     Button("Clear Inactive") {
-                        knownProcesses = knownProcesses.filter { activeProcessPIDs.contains($0.key) }
+                        knownProcesses.clearInactive()
                     }
                 }
             }
@@ -63,10 +62,7 @@ struct ProcessesView: View {
         do throws(ServiceReadError) {
             let active = try await xpcClient.fetchActiveJailedProcesses()
             activeProcessReadFailure = nil
-            for process in active {
-                knownProcesses[pid_t(process.pid)] = process
-            }
-            activeProcessPIDs = Set(active.map { pid_t($0.pid) })
+            knownProcesses.record(active: active)
         } catch {
             activeProcessReadFailure = error
         }

@@ -68,13 +68,21 @@ final class XPCClient: NSObject, ObservableObject {
 
     private func flushPendingEvents() {
         guard !pendingEvents.isEmpty else { return }
-        events = EventListMerge.prepending(incoming: pendingEvents, to: events)
+        events = RetainedHistory.keepingNewest(
+            EventListMerge.prepending(incoming: pendingEvents, to: events),
+            ordered: .newestFirst,
+            limit: RetainedHistory.maximumFolderOpenEvents
+        )
         pendingEvents.removeAll(keepingCapacity: true)
     }
 
     private func flushPendingTamperEvents() {
         guard !pendingTamperEvents.isEmpty else { return }
-        tamperEvents.insert(contentsOf: pendingTamperEvents.reversed(), at: 0)
+        tamperEvents = RetainedHistory.keepingNewest(
+            pendingTamperEvents.reversed() + tamperEvents,
+            ordered: .newestFirst,
+            limit: RetainedHistory.maximumTamperEvents
+        )
         pendingTamperEvents.removeAll(keepingCapacity: true)
     }
 
@@ -673,8 +681,11 @@ final class XPCClient: NSObject, ObservableObject {
                 guard let self = self else { return }
                 let existingIDs = Set((self.events + self.pendingEvents).map(\.eventID))
                 let newEvents = historicEvents.filter { !existingIDs.contains($0.eventID) }
-                self.events.append(contentsOf: newEvents)
-                self.events.sort { $0.timestamp > $1.timestamp }
+                self.events = RetainedHistory.keepingNewest(
+                    (self.events + newEvents).sorted { $0.timestamp > $1.timestamp },
+                    ordered: .newestFirst,
+                    limit: RetainedHistory.maximumFolderOpenEvents
+                )
             }
         }
     }
@@ -691,8 +702,11 @@ final class XPCClient: NSObject, ObservableObject {
                 guard let self = self else { return }
                 let existingIDs = Set((self.tamperEvents + self.pendingTamperEvents).map(\.eventID))
                 let newEvents = historicEvents.filter { !existingIDs.contains($0.eventID) }
-                self.tamperEvents.append(contentsOf: newEvents)
-                self.tamperEvents.sort { $0.timestamp > $1.timestamp }
+                self.tamperEvents = RetainedHistory.keepingNewest(
+                    (self.tamperEvents + newEvents).sorted { $0.timestamp > $1.timestamp },
+                    ordered: .newestFirst,
+                    limit: RetainedHistory.maximumTamperEvents
+                )
             }
         }
     }
@@ -885,10 +899,11 @@ extension XPCClient: ClientProtocol {
 
     nonisolated func metricsUpdated(_ snapshot: PipelineMetricsSnapshot) {
         Task { @MainActor in
-            metricsHistory.append(snapshot)
-            if metricsHistory.count > 61 {
-                metricsHistory.removeFirst(metricsHistory.count - 61)
-            }
+            metricsHistory = RetainedHistory.keepingNewest(
+                metricsHistory + [snapshot],
+                ordered: .oldestFirst,
+                limit: RetainedHistory.maximumMetricsSnapshots
+            )
         }
     }
 
