@@ -88,7 +88,7 @@ enum ConnectionValidator {
         let entitlements = info[kSecCodeInfoEntitlementsDict] as? [String: Any] ?? [:]
         for key in forbiddenEntitlements {
             if entitlements[key] as? Bool == true {
-                NSLog("ConnectionValidator: Rejected — client %@ has forbidden entitlement: %@", info[kSecCodeInfoIdentifier] as? [String: Any] ?? [:], key)
+                NSLog("ConnectionValidator: Rejected — client %@ has forbidden entitlement: %@", info[kSecCodeInfoIdentifier] as? String ?? "unknown", key)
                 return false
             }
         }
