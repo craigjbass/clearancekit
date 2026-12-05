@@ -31,8 +31,9 @@ struct ProcessTreeView: View {
     private static let monoBody    = Font.system(.body,    design: .monospaced)
     private static let monoCaption = Font.system(.caption, design: .monospaced)
 
-    @StateObject private var xpcClient = XPCClient.shared
-    @State private var records: [RunningProcessInfo] = []
+    @StateObject private var loader = ProcessListLoader { () async throws(ServiceReadError) -> [RunningProcessInfo] in
+        try await XPCClient.shared.fetchProcessTree()
+    }
     @State private var isLoading = false
     @State private var sortOrder = [KeyPathComparator(\RunningProcessInfo.pid)]
     @State private var selectedProcessID: RunningProcessInfo.ID?
@@ -40,10 +41,16 @@ struct ProcessTreeView: View {
     @State private var searchText = ""
 
     private var countLabel: String {
-        searchText.isEmpty ? "\(records.count) processes" : "\(filteredRecords.count) of \(records.count)"
+        switch loader.state {
+        case .loading, .failed:
+            return ""
+        case .loaded(let records):
+            let filteredCount = filteredRecords(records).count
+            return searchText.isEmpty ? "\(records.count) processes" : "\(filteredCount) of \(records.count)"
+        }
     }
 
-    private var filteredRecords: [RunningProcessInfo] {
+    private func filteredRecords(_ records: [RunningProcessInfo]) -> [RunningProcessInfo] {
         guard !searchText.isEmpty else { return records }
         return records.filter { r in
             let name = URL(fileURLWithPath: r.path).lastPathComponent
@@ -104,10 +111,7 @@ struct ProcessTreeView: View {
     }
 
     var body: some View {
-        Table(filteredRecords.sorted(using: sortOrder), selection: $selectedProcessID, sortOrder: $sortOrder) {
-            processColumns
-            identifierColumns
-        }
+        content
         .navigationTitle("Process Tree")
         .toolbar {
             ToolbarItem {
@@ -133,6 +137,7 @@ struct ProcessTreeView: View {
         .task { await load() }
         .onChange(of: selectedProcessID) { _, newID in
             guard let id = newID,
+                  case .loaded(let records) = loader.state,
                   let process = records.first(where: { $0.id == id }) else { return }
             wizardProcess = process
             selectedProcessID = nil
@@ -142,9 +147,27 @@ struct ProcessTreeView: View {
         }
     }
 
+    @ViewBuilder
+    private var content: some View {
+        switch loader.state {
+        case .loading:
+            ProgressView("Loading processes...")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .loaded(let records):
+            Table(filteredRecords(records).sorted(using: sortOrder), selection: $selectedProcessID, sortOrder: $sortOrder) {
+                processColumns
+                identifierColumns
+            }
+        case .failed(let failure):
+            ServiceReadFailureView(failure: failure) {
+                Task { await load() }
+            }
+        }
+    }
+
     private func load() async {
         isLoading = true
-        records = await xpcClient.fetchProcessTree()
-        isLoading = false
+        defer { isLoading = false }
+        await loader.load()
     }
 }

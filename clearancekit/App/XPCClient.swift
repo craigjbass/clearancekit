@@ -492,49 +492,42 @@ final class XPCClient: NSObject, ObservableObject {
 
     // MARK: - Process list
 
-    func fetchProcessList() async -> [RunningProcessInfo] {
-        await withCheckedContinuation { continuation in
-            guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-                logger.error("XPCClient: fetchProcessList error: \(error.localizedDescription, privacy: .public)")
-                continuation.resume(returning: [])
-            }) as? ServiceProtocol else {
-                continuation.resume(returning: [])
+    private func sendProcessListRead(
+        _ operation: String,
+        _ send: (ServiceProtocol, @escaping ([RunningProcessInfo]) -> Void) -> Void
+    ) async throws(ServiceReadError) -> [RunningProcessInfo] {
+        guard let connection else {
+            logger.error("XPCClient: \(operation, privacy: .public) failed: not connected")
+            throw .notConnected
+        }
+        let outcome = await withCheckedContinuation { (continuation: CheckedContinuation<Result<[RunningProcessInfo], ServiceReadError>, Never>) in
+            let resumeOnce = ResumeOnceGuard()
+            let proxy = connection.remoteObjectProxyWithErrorHandler { error in
+                logger.error("XPCClient: \(operation, privacy: .public) transport error: \(error.localizedDescription, privacy: .private)")
+                resumeOnce.runOnce { continuation.resume(returning: .failure(.transportFailure)) }
+            }
+            guard let service = proxy as? ServiceProtocol else {
+                logger.error("XPCClient: \(operation, privacy: .public) failed: proxy does not conform to ServiceProtocol")
+                resumeOnce.runOnce { continuation.resume(returning: .failure(.transportFailure)) }
                 return
             }
-            service.fetchProcessList { processes in
-                continuation.resume(returning: processes)
+            send(service) { processes in
+                resumeOnce.runOnce { continuation.resume(returning: .success(processes)) }
             }
         }
+        return try outcome.get()
     }
 
-    func fetchActiveJailedProcesses() async -> [RunningProcessInfo] {
-        await withCheckedContinuation { continuation in
-            guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-                logger.error("XPCClient: fetchActiveJailedProcesses error: \(error.localizedDescription, privacy: .public)")
-                continuation.resume(returning: [])
-            }) as? ServiceProtocol else {
-                continuation.resume(returning: [])
-                return
-            }
-            service.fetchActiveJailedProcesses { processes in
-                continuation.resume(returning: processes)
-            }
-        }
+    func fetchProcessList() async throws(ServiceReadError) -> [RunningProcessInfo] {
+        try await sendProcessListRead("fetchProcessList") { $0.fetchProcessList(withReply: $1) }
     }
 
-    func fetchProcessTree() async -> [RunningProcessInfo] {
-        await withCheckedContinuation { continuation in
-            guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-                logger.error("XPCClient: fetchProcessTree error: \(error.localizedDescription, privacy: .public)")
-                continuation.resume(returning: [])
-            }) as? ServiceProtocol else {
-                continuation.resume(returning: [])
-                return
-            }
-            service.fetchProcessTree { processes in
-                continuation.resume(returning: processes)
-            }
-        }
+    func fetchActiveJailedProcesses() async throws(ServiceReadError) -> [RunningProcessInfo] {
+        try await sendProcessListRead("fetchActiveJailedProcesses") { $0.fetchActiveJailedProcesses(withReply: $1) }
+    }
+
+    func fetchProcessTree() async throws(ServiceReadError) -> [RunningProcessInfo] {
+        try await sendProcessListRead("fetchProcessTree") { $0.fetchProcessTree(withReply: $1) }
     }
 
     // MARK: - Discovery mode

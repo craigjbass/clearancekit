@@ -13,6 +13,7 @@ struct ProcessesView: View {
     @StateObject private var jailStore = JailStore.shared
     @State private var knownProcesses: [pid_t: RunningProcessInfo] = [:]
     @State private var activeProcessPIDs: Set<pid_t> = []
+    @State private var activeProcessReadFailure: ServiceReadError? = nil
 
     private var allRules: [JailRule] { jailStore.managedRules + jailStore.userRules }
 
@@ -31,7 +32,11 @@ struct ProcessesView: View {
 
     var body: some View {
         Group {
-            if jailedTree.isEmpty && denyGroups.isEmpty {
+            if let activeProcessReadFailure {
+                ServiceReadFailureView(failure: activeProcessReadFailure) {
+                    Task { await refreshActiveJailedProcesses() }
+                }
+            } else if jailedTree.isEmpty && denyGroups.isEmpty {
                 emptyState
             } else {
                 activityList
@@ -49,12 +54,21 @@ struct ProcessesView: View {
         }
         .task {
             for await _ in Timer.publish(every: 1, on: .main, in: .common).autoconnect().values {
-                let active = await xpcClient.fetchActiveJailedProcesses()
-                for process in active {
-                    knownProcesses[pid_t(process.pid)] = process
-                }
-                activeProcessPIDs = Set(active.map { pid_t($0.pid) })
+                await refreshActiveJailedProcesses()
             }
+        }
+    }
+
+    private func refreshActiveJailedProcesses() async {
+        do throws(ServiceReadError) {
+            let active = try await xpcClient.fetchActiveJailedProcesses()
+            activeProcessReadFailure = nil
+            for process in active {
+                knownProcesses[pid_t(process.pid)] = process
+            }
+            activeProcessPIDs = Set(active.map { pid_t($0.pid) })
+        } catch {
+            activeProcessReadFailure = error
         }
     }
 

@@ -261,7 +261,7 @@ struct SetupView: View {
     @StateObject private var extensionManager = SystemExtensionManager.shared
     @StateObject private var jailStore = JailStore.shared
     @State private var pendingExtensionAction: ExtensionAction?
-    @State private var activeJailedProcesses: [RunningProcessInfo] = []
+    @State private var activeJailedProcesses: ProcessListState = .loading
 
     var body: some View {
         VStack(spacing: 0) {
@@ -421,7 +421,11 @@ struct SetupView: View {
             executeExtensionAction(action)
             return
         }
-        activeJailedProcesses = await xpcClient.fetchActiveJailedProcesses()
+        do throws(ServiceReadError) {
+            activeJailedProcesses = .loaded(try await xpcClient.fetchActiveJailedProcesses())
+        } catch {
+            activeJailedProcesses = .failed(error)
+        }
         pendingExtensionAction = action
     }
 
@@ -437,7 +441,7 @@ struct SetupView: View {
 
 private struct JailBreakWarningView: View {
     let action: ExtensionAction
-    let activeJailedProcesses: [RunningProcessInfo]
+    let activeJailedProcesses: ProcessListState
     let onProceed: () -> Void
     let onCancel: () -> Void
 
@@ -451,32 +455,7 @@ private struct JailBreakWarningView: View {
 
             Divider()
 
-            if activeJailedProcesses.isEmpty {
-                Text("No jailed processes are currently running.")
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Currently running jailed processes:")
-                    .font(.headline)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(activeJailedProcesses, id: \.pid) { process in
-                            HStack {
-                                Text(URL(fileURLWithPath: process.path).lastPathComponent)
-                                    .font(.body.monospaced())
-                                Spacer()
-                                Text("PID \(process.pid)")
-                                    .foregroundStyle(.secondary)
-                                    .font(.caption)
-                            }
-                            .padding(.horizontal, 8)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                .frame(maxHeight: 180)
-                .background(Color(NSColor.textBackgroundColor).opacity(0.5))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
+            jailedProcessSummary
 
             Spacer(minLength: 0)
 
@@ -490,6 +469,45 @@ private struct JailBreakWarningView: View {
         }
         .padding(24)
         .frame(width: 440)
+    }
+
+    @ViewBuilder
+    private var jailedProcessSummary: some View {
+        switch activeJailedProcesses {
+        case .loading:
+            ProgressView()
+        case .failed(let failure):
+            Label("ClearanceKit could not check for running jailed processes. Some may be running.", systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+            Text(failure.localizedDescription)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .loaded(let processes) where processes.isEmpty:
+            Text("No jailed processes are currently running.")
+                .foregroundStyle(.secondary)
+        case .loaded(let processes):
+            Text("Currently running jailed processes:")
+                .font(.headline)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(processes, id: \.pid) { process in
+                        HStack {
+                            Text(URL(fileURLWithPath: process.path).lastPathComponent)
+                                .font(.body.monospaced())
+                            Spacer()
+                            Text("PID \(process.pid)")
+                                .foregroundStyle(.secondary)
+                                .font(.caption)
+                        }
+                        .padding(.horizontal, 8)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .frame(maxHeight: 180)
+            .background(Color(NSColor.textBackgroundColor).opacity(0.5))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
     }
 
     private var actionLabel: String {

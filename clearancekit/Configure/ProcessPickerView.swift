@@ -31,9 +31,11 @@ struct ProcessPickerView: View {
     let onSelect: (RunningProcess) -> Void
     let onCancel: () -> Void
 
+    @StateObject private var loader = ProcessListLoader { () async throws(ServiceReadError) -> [RunningProcessInfo] in
+        try await XPCClient.shared.fetchProcessList()
+    }
     @State private var processes: [RunningProcess] = []
     @State private var searchText = ""
-    @State private var isLoading = true
 
     private var filtered: [RunningProcess] {
         guard !searchText.isEmpty else { return processes }
@@ -62,11 +64,16 @@ struct ProcessPickerView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 8)
 
-            if isLoading {
+            switch loader.state {
+            case .loading:
                 Spacer()
                 ProgressView("Enumerating processes...")
                 Spacer()
-            } else {
+            case .failed(let failure):
+                ServiceReadFailureView(failure: failure) {
+                    Task { await reload() }
+                }
+            case .loaded:
                 List(filtered) { process in
                     Button {
                         onSelect(process)
@@ -101,24 +108,30 @@ struct ProcessPickerView: View {
             }
         }
         .frame(width: 560, height: 500)
-        .task {
-            let currentUID = getuid()
-            let raw = await XPCClient.shared.fetchProcessList()
-            var seen: Set<String> = []
-            var result: [RunningProcess] = []
-            for info in raw {
-                let key = "\(info.path)|\(info.teamID)|\(info.signingID)"
-                guard !seen.contains(key) else { continue }
-                seen.insert(key)
-                result.append(RunningProcess(info))
-            }
-            processes = result.sorted {
-                let aIsOwn = $0.uid == currentUID
-                let bIsOwn = $1.uid == currentUID
-                if aIsOwn != bIsOwn { return aIsOwn }
-                return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-            }
-            isLoading = false
+        .task { await reload() }
+    }
+
+    private func reload() async {
+        await loader.load()
+        guard case .loaded(let raw) = loader.state else { return }
+        processes = pickableProcesses(from: raw)
+    }
+
+    private func pickableProcesses(from raw: [RunningProcessInfo]) -> [RunningProcess] {
+        let currentUID = getuid()
+        var seen: Set<String> = []
+        var unique: [RunningProcess] = []
+        for info in raw {
+            let key = "\(info.path)|\(info.teamID)|\(info.signingID)"
+            guard !seen.contains(key) else { continue }
+            seen.insert(key)
+            unique.append(RunningProcess(info))
+        }
+        return unique.sorted {
+            let aIsOwn = $0.uid == currentUID
+            let bIsOwn = $1.uid == currentUID
+            if aIsOwn != bIsOwn { return aIsOwn }
+            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
 }
