@@ -167,7 +167,7 @@ enum MCPDispatcher {
         do {
             let result: JSONValue
             switch name {
-            case "list_events":  result = listEvents(args: args)
+            case "list_events":  result = try listEvents(args: args)
             case "list_rules":   result = listRules()
             case "add_rule":     result = try await addRule(args: args)
             case "update_rule":  result = try await updateRule(args: args)
@@ -185,9 +185,15 @@ enum MCPDispatcher {
     // MARK: - list_events
 
     @MainActor
-    private static func listEvents(args: [String: JSONValue]) -> JSONValue {
+    private static func listEvents(args: [String: JSONValue]) throws -> JSONValue {
         let pathPrefix = args["path_prefix"]?.stringValue
-        let limit = args["limit"]?.intValue ?? 200
+        let limit: Int
+        switch MCPListLimit.resolve(requested: args["limit"]?.intValue) {
+        case .valid(let resolved):
+            limit = resolved
+        case .outOfRange(let requested):
+            throw MCPToolError.invalidParameter("limit must be between \(MCPListLimit.allowedRange.lowerBound) and \(MCPListLimit.allowedRange.upperBound), got \(requested).")
+        }
 
         let allEvents = XPCClient.shared.events
         let events: [FolderOpenEvent]
@@ -530,7 +536,7 @@ enum MCPDispatcher {
             description: "List recent file access events observed by ClearanceKit, grouped by unique process. Denied events appear first — these signing IDs need to be added to the rule. For each denied process, distinct deny patterns are shown with operation type, primary path, secondary path (for rename/link/copyfile/exchangedata/clone), and decision reason — the secondary path is essential for diagnosing dual-path denies. Supports * wildcard in path_prefix (e.g. /Users/*/Library/Mail).",
             params: [
                 "path_prefix": (type: "string",  description: "Path prefix filter, supports * wildcard", required: false),
-                "limit":       (type: "integer", description: "Max unique processes to return (default 200)", required: false)
+                "limit":       (type: "integer", description: "Max unique processes to return (default 200, maximum 1000)", required: false)
             ]
         ),
         toolDef(
