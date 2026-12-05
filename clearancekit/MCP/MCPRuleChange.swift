@@ -40,6 +40,10 @@ func ruleForMCPUpdate(
         allowedAncestorProcessPaths: existing.allowedAncestorProcessPaths,
         allowedAncestorSignatures: existing.allowedAncestorSignatures,
         enforceOnWriteOnly: enforceOnWriteOnly,
+        requireValidSigning: existing.requireValidSigning,
+        authorizedSignatures: existing.authorizedSignatures,
+        requiresAuthorization: existing.requiresAuthorization,
+        authorizationSessionDuration: existing.authorizationSessionDuration,
         doubleStarParentMatching: doubleStarParentMatching,
         responsibleProcessChecks: responsibleProcessChecks ?? existing.responsibleProcessChecks
     )

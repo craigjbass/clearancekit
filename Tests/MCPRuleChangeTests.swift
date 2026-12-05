@@ -110,4 +110,27 @@ struct MCPRuleChangeTests {
 
         #expect(updated.responsibleProcessChecks == replacementChecks)
     }
+
+    @Test("update keeps the signing and authorization settings of the stored rule")
+    func updateKeepsSigningAndAuthorizationSettings() {
+        let authorized = [ProcessSignature(teamID: "TEAM123", signingID: "com.example.authorized")]
+        let existing = FAARule(
+            protectedPathPrefix: "/a/secret",
+            requireValidSigning: true,
+            authorizedSignatures: authorized,
+            requiresAuthorization: true,
+            authorizationSessionDuration: 900
+        )
+
+        let updated = ruleForMCPUpdate(
+            existing: existing, allowedSignatures: allowedSignatures,
+            enforceOnWriteOnly: false, doubleStarParentMatching: .allNestedDirectories,
+            responsibleProcessChecks: nil
+        )
+
+        #expect(updated.requireValidSigning == true)
+        #expect(updated.authorizedSignatures == authorized)
+        #expect(updated.requiresAuthorization == true)
+        #expect(updated.authorizationSessionDuration == 900)
+    }
 }
