@@ -17,6 +17,11 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 
 private let jailEnabledFile = URL(fileURLWithPath: "/Library/Application Support/clearancekit/jail-enabled")
 
+enum ServerMutationOutcome: Equatable {
+    case applied
+    case notConfigured
+}
+
 final class XPCServer: NSObject, @unchecked Sendable {
 
     // MARK: - ServerContext
@@ -139,8 +144,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
         context.jailAdapter.start(initialRules: rules)
     }
 
-    fileprivate func setJailEnabled(_ enabled: Bool) {
-        guard let context else { return }
+    fileprivate func setJailEnabled(_ enabled: Bool) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("setJailEnabled") }
         if enabled {
             if !FileManager.default.createFile(atPath: jailEnabledFile.path, contents: nil) {
                 logger.error("XPCServer: Failed to create jail-enabled flag file")
@@ -148,30 +153,38 @@ final class XPCServer: NSObject, @unchecked Sendable {
             let rules = context.policyRepository.mergedJailRules()
             context.jailAdapter.start(initialRules: rules)
         } else {
-            try? FileManager.default.removeItem(at: jailEnabledFile)
+            do {
+                try FileManager.default.removeItem(at: jailEnabledFile)
+            } catch {
+                logger.error("XPCServer: Failed to remove jail-enabled flag file — the jail starts again at next launch: \(String(describing: error), privacy: .private)")
+            }
             context.jailAdapter.stop()
         }
         broadcaster.broadcastToAllClients { $0.jailEnabledUpdated(enabled) }
+        return .applied
     }
 
-    fileprivate func setMCPEnabled(_ enabled: Bool) {
-        guard let context else { return }
+    fileprivate func setMCPEnabled(_ enabled: Bool) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("setMCPEnabled") }
         context.policyRepository.setMCPEnabled(enabled)
         broadcaster.broadcastToAllClients { $0.mcpEnabledUpdated(enabled) }
+        return .applied
     }
 
-    fileprivate func setBundleProtectionEnabled(_ enabled: Bool) {
-        guard let context else { return }
+    fileprivate func setBundleProtectionEnabled(_ enabled: Bool) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("setBundleProtectionEnabled") }
         context.policyRepository.setBundleProtectionEnabled(enabled)
         context.faaInteractor.bundleProtectionSettingChanged()
         context.adapter.clearCache()
         broadcaster.broadcastToAllClients { $0.bundleProtectionEnabledUpdated(enabled) }
+        return .applied
     }
 
-    fileprivate func setAdvancedModeEnabled(_ enabled: Bool) {
-        guard let context else { return }
+    fileprivate func setAdvancedModeEnabled(_ enabled: Bool) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("setAdvancedModeEnabled") }
         context.policyRepository.setAdvancedModeEnabled(enabled)
         broadcaster.broadcastToAllClients { $0.advancedModeEnabledUpdated(enabled) }
+        return .applied
     }
 
     // MARK: - Filter application
@@ -250,116 +263,137 @@ final class XPCServer: NSObject, @unchecked Sendable {
         broadcaster.recentTamperEvents()
     }
 
+    // MARK: - Mutation outcome
+
+    private func notConfigured(_ mutation: String) -> ServerMutationOutcome {
+        logger.error("XPCServer: \(mutation, privacy: .public) rejected — the server is not configured yet")
+        return .notConfigured
+    }
+
     // MARK: - Rule mutations
 
-    fileprivate func applyAddRule(_ rule: FAARule) {
-        guard let context else { return }
+    fileprivate func applyAddRule(_ rule: FAARule) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyAddRule") }
         context.policyRepository.addRule(rule)
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
+        return .applied
     }
 
-    fileprivate func applyUpdateRule(_ rule: FAARule) {
-        guard let context else { return }
+    fileprivate func applyUpdateRule(_ rule: FAARule) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyUpdateRule") }
         context.policyRepository.updateRule(rule)
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
+        return .applied
     }
 
-    fileprivate func applyRemoveRule(ruleID: UUID) {
-        guard let context else { return }
+    fileprivate func applyRemoveRule(ruleID: UUID) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyRemoveRule") }
         context.policyRepository.removeRule(ruleID: ruleID)
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
+        return .applied
     }
 
     // MARK: - Allowlist mutations
 
-    fileprivate func applyAddAllowlistEntry(_ entry: AllowlistEntry) {
-        guard let context else { return }
+    fileprivate func applyAddAllowlistEntry(_ entry: AllowlistEntry) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyAddAllowlistEntry") }
         context.policyRepository.addAllowlistEntry(entry)
         applyAllowlistToFilter()
         broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(context.policyRepository.encodedUserAllowlist()) }
+        return .applied
     }
 
-    fileprivate func applyRemoveAllowlistEntry(entryID: UUID) {
-        guard let context else { return }
+    fileprivate func applyRemoveAllowlistEntry(entryID: UUID) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyRemoveAllowlistEntry") }
         context.policyRepository.removeAllowlistEntry(entryID: entryID)
         applyAllowlistToFilter()
         broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(context.policyRepository.encodedUserAllowlist()) }
+        return .applied
     }
 
     // MARK: - Ancestor allowlist mutations
 
-    fileprivate func applyAddAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) {
-        guard let context else { return }
+    fileprivate func applyAddAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyAddAncestorAllowlistEntry") }
         context.policyRepository.addAncestorAllowlistEntry(entry)
         applyAllowlistToFilter()
         broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(context.policyRepository.encodedUserAncestorAllowlist()) }
+        return .applied
     }
 
-    fileprivate func applyRemoveAncestorAllowlistEntry(entryID: UUID) {
-        guard let context else { return }
+    fileprivate func applyRemoveAncestorAllowlistEntry(entryID: UUID) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyRemoveAncestorAllowlistEntry") }
         context.policyRepository.removeAncestorAllowlistEntry(entryID: entryID)
         applyAllowlistToFilter()
         broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(context.policyRepository.encodedUserAncestorAllowlist()) }
+        return .applied
     }
 
     // MARK: - Quiet list mutations
 
-    fileprivate func applyAddQuietListEntry(_ entry: QuietListEntry) {
-        guard let context else { return }
+    fileprivate func applyAddQuietListEntry(_ entry: QuietListEntry) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyAddQuietListEntry") }
         context.policyRepository.addQuietListEntry(entry)
         broadcaster.broadcastToAllClients { $0.quietListUpdated(context.policyRepository.encodedUserQuietList()) }
+        return .applied
     }
 
-    fileprivate func applyRemoveQuietListEntry(entryID: UUID) {
-        guard let context else { return }
+    fileprivate func applyRemoveQuietListEntry(entryID: UUID) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyRemoveQuietListEntry") }
         context.policyRepository.removeQuietListEntry(entryID: entryID)
         broadcaster.broadcastToAllClients { $0.quietListUpdated(context.policyRepository.encodedUserQuietList()) }
+        return .applied
     }
 
     // MARK: - Jail rule mutations
 
-    fileprivate func applyAddJailRule(_ rule: JailRule) {
-        guard let context else { return }
+    fileprivate func applyAddJailRule(_ rule: JailRule) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyAddJailRule") }
         context.policyRepository.addJailRule(rule)
         applyJailRulesToFilter()
         context.adapter.clearCache()
         broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(context.policyRepository.encodedUserJailRules()) }
+        return .applied
     }
 
-    fileprivate func applyUpdateJailRule(_ rule: JailRule) {
-        guard let context else { return }
+    fileprivate func applyUpdateJailRule(_ rule: JailRule) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyUpdateJailRule") }
         context.policyRepository.updateJailRule(rule)
         applyJailRulesToFilter()
         context.adapter.clearCache()
         broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(context.policyRepository.encodedUserJailRules()) }
+        return .applied
     }
 
-    fileprivate func applyRemoveJailRule(ruleID: UUID) {
-        guard let context else { return }
+    fileprivate func applyRemoveJailRule(ruleID: UUID) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyRemoveJailRule") }
         context.policyRepository.removeJailRule(ruleID: ruleID)
         applyJailRulesToFilter()
         context.adapter.clearCache()
         broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(context.policyRepository.encodedUserJailRules()) }
+        return .applied
     }
 
     // MARK: - Bundle updater signature mutations
 
-    fileprivate func applySaveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {
-        guard let context else { return }
+    fileprivate func applySaveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applySaveBundleUpdaterSignatures") }
         context.policyRepository.setBundleUpdaterSignatures(signatures)
         broadcaster.broadcastToAllClients { $0.bundleUpdaterSignaturesUpdated(context.policyRepository.encodedBundleUpdaterSignatures()) }
+        return .applied
     }
 
     // MARK: - Disabled baseline allowlist mutations
 
-    fileprivate func applySaveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) {
-        guard let context else { return }
+    fileprivate func applySaveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applySaveUserDisabledBaselineSigningIDs") }
         context.policyRepository.setUserDisabledBaselineSigningIDs(signingIDs)
         applyAllowlistToFilter()
         broadcaster.broadcastToAllClients { $0.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist()) }
+        return .applied
     }
 
     // MARK: - Jailed process query
@@ -610,8 +644,8 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             return
         }
         server.serverQueue.async {
-            server.applyAddRule(rule)
-            reply(true)
+            let outcome = server.applyAddRule(rule)
+            reply(outcome == .applied)
         }
     }
 
@@ -622,16 +656,16 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             return
         }
         server.serverQueue.async {
-            server.applyUpdateRule(rule)
-            reply(true)
+            let outcome = server.applyUpdateRule(rule)
+            reply(outcome == .applied)
         }
     }
 
     func removeRule(_ ruleID: NSUUID, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.applyRemoveRule(ruleID: ruleID as UUID)
-            reply(true)
+            let outcome = server.applyRemoveRule(ruleID: ruleID as UUID)
+            reply(outcome == .applied)
         }
     }
 
@@ -642,16 +676,16 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             return
         }
         server.serverQueue.async {
-            server.applyAddAllowlistEntry(entry)
-            reply(true)
+            let outcome = server.applyAddAllowlistEntry(entry)
+            reply(outcome == .applied)
         }
     }
 
     func removeAllowlistEntry(_ entryID: NSUUID, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.applyRemoveAllowlistEntry(entryID: entryID as UUID)
-            reply(true)
+            let outcome = server.applyRemoveAllowlistEntry(entryID: entryID as UUID)
+            reply(outcome == .applied)
         }
     }
 
@@ -662,16 +696,16 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             return
         }
         server.serverQueue.async {
-            server.applyAddAncestorAllowlistEntry(entry)
-            reply(true)
+            let outcome = server.applyAddAncestorAllowlistEntry(entry)
+            reply(outcome == .applied)
         }
     }
 
     func removeAncestorAllowlistEntry(_ entryID: NSUUID, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.applyRemoveAncestorAllowlistEntry(entryID: entryID as UUID)
-            reply(true)
+            let outcome = server.applyRemoveAncestorAllowlistEntry(entryID: entryID as UUID)
+            reply(outcome == .applied)
         }
     }
 
@@ -682,16 +716,16 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             return
         }
         server.serverQueue.async {
-            server.applyAddQuietListEntry(entry)
-            reply(true)
+            let outcome = server.applyAddQuietListEntry(entry)
+            reply(outcome == .applied)
         }
     }
 
     func removeQuietListEntry(_ entryID: NSUUID, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.applyRemoveQuietListEntry(entryID: entryID as UUID)
-            reply(true)
+            let outcome = server.applyRemoveQuietListEntry(entryID: entryID as UUID)
+            reply(outcome == .applied)
         }
     }
 
@@ -702,8 +736,8 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             return
         }
         server.serverQueue.async {
-            server.applyAddJailRule(rule)
-            reply(true)
+            let outcome = server.applyAddJailRule(rule)
+            reply(outcome == .applied)
         }
     }
 
@@ -714,16 +748,16 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             return
         }
         server.serverQueue.async {
-            server.applyUpdateJailRule(rule)
-            reply(true)
+            let outcome = server.applyUpdateJailRule(rule)
+            reply(outcome == .applied)
         }
     }
 
     func removeJailRule(_ ruleID: NSUUID, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.applyRemoveJailRule(ruleID: ruleID as UUID)
-            reply(true)
+            let outcome = server.applyRemoveJailRule(ruleID: ruleID as UUID)
+            reply(outcome == .applied)
         }
     }
 
@@ -858,32 +892,32 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
     func setJailEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.setJailEnabled(enabled)
-            reply(true)
+            let outcome = server.setJailEnabled(enabled)
+            reply(outcome == .applied)
         }
     }
 
     func setMCPEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.setMCPEnabled(enabled)
-            reply(true)
+            let outcome = server.setMCPEnabled(enabled)
+            reply(outcome == .applied)
         }
     }
 
     func setBundleProtectionEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.setBundleProtectionEnabled(enabled)
-            reply(true)
+            let outcome = server.setBundleProtectionEnabled(enabled)
+            reply(outcome == .applied)
         }
     }
 
     func setAdvancedModeEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
         server.serverQueue.async {
-            server.setAdvancedModeEnabled(enabled)
-            reply(true)
+            let outcome = server.setAdvancedModeEnabled(enabled)
+            reply(outcome == .applied)
         }
     }
 
@@ -893,8 +927,8 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             reply(false); return
         }
         server.serverQueue.async {
-            server.applySaveBundleUpdaterSignatures(signatures)
-            reply(true)
+            let outcome = server.applySaveBundleUpdaterSignatures(signatures)
+            reply(outcome == .applied)
         }
     }
 
@@ -904,8 +938,8 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             reply(false); return
         }
         server.serverQueue.async {
-            server.applySaveUserDisabledBaselineSigningIDs(signingIDs)
-            reply(true)
+            let outcome = server.applySaveUserDisabledBaselineSigningIDs(signingIDs)
+            reply(outcome == .applied)
         }
     }
 }
