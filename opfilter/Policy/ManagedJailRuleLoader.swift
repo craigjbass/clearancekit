@@ -15,6 +15,9 @@
 //
 
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "managed-config")
 
 enum ManagedJailRuleLoader {
     private static let preferencesDomain: CFString = XPCConstants.managedPreferencesDomain as CFString

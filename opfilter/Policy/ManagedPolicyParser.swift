@@ -8,12 +8,15 @@
 //
 
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "managed-config")
 
 /// Converts a single plist dictionary from the managed FAAPolicy array into an
 /// FAARule. Returns nil when the required ProtectedPathPrefix key is absent or empty.
 func parseManagedPolicyRule(_ dict: [String: Any]) -> FAARule? {
     guard let path = dict["ProtectedPathPrefix"] as? String, !path.isEmpty else {
-        NSLog("ManagedPolicyLoader: Skipping rule with missing or empty ProtectedPathPrefix")
+        logger.warning("ManagedPolicyLoader: Skipping rule with missing or empty ProtectedPathPrefix")
         return nil
     }
 
@@ -41,12 +44,12 @@ func parseManagedPolicyRule(_ dict: [String: Any]) -> FAARule? {
 private func parseResponsibleProcessChecks(_ value: Any?, pattern: String) -> [ProcessSignature] {
     guard let value else { return defaultResponsibleProcessChecks }
     guard let entries = value as? [String] else {
-        NSLog("ManagedPolicyLoader: ResponsibleProcessChecks for %@ is not an array of strings — using the default list", pattern)
+        logger.warning("ManagedPolicyLoader: ResponsibleProcessChecks for \(pattern) is not an array of strings — using the default list")
         return defaultResponsibleProcessChecks
     }
     let checks = parseSignatures(entries)
     for wildcardEntry in checks where wildcardEntry.containsWildcard {
-        NSLog("ManagedPolicyLoader: Dropping wildcard ResponsibleProcessChecks entry %@ for %@", wildcardEntry.description, pattern)
+        logger.warning("ManagedPolicyLoader: Dropping wildcard ResponsibleProcessChecks entry \(wildcardEntry.description) for \(pattern)")
     }
     return checks.filter { !$0.containsWildcard }
 }
@@ -56,7 +59,7 @@ private func parseResponsibleProcessChecks(_ value: Any?, pattern: String) -> [P
 private func parseDoubleStarParentMatching(_ value: Any?, pattern: String) -> DoubleStarParentMatching {
     guard let value else { return .implied(by: pattern) }
     guard let name = value as? String, let matching = DoubleStarParentMatching(rawValue: name) else {
-        NSLog("ManagedPolicyLoader: Unknown DoubleStarParentMatching value for %@ — using all_nested_directories", pattern)
+        logger.warning("ManagedPolicyLoader: Unknown DoubleStarParentMatching value for \(pattern) — using all_nested_directories")
         return .allNestedDirectories
     }
     return matching

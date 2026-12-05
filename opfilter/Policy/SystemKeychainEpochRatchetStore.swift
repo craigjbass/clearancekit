@@ -6,7 +6,10 @@
 //
 
 import Foundation
+import os
 import Security
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "epoch-ratchet")
 
 struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
     private static let service = "\(XPCConstants.bundleIDPrefix).epoch-ratchet"
@@ -17,7 +20,7 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
         // that accepts an explicit keychain path; matches PolicySigner.
         let status = SecKeychainOpen("/Library/Keychains/System.keychain", &kc)
         if status != errSecSuccess {
-            NSLog("EpochRatchet: Could not open System Keychain (%d)", status)
+            logger.error("EpochRatchet: Could not open System Keychain (\(status, privacy: .public))")
         }
         return kc
     }()
@@ -39,13 +42,13 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
         case .notFound:
             return .notFound
         case .failed(let failure):
-            NSLog("EpochRatchet: SecItemCopyMatching failed for %@ (%d)", table, failure)
+            logger.error("EpochRatchet: SecItemCopyMatching failed for \(table, privacy: .public) (\(failure, privacy: .public))")
             return .unreadable(failure)
         case .found:
             break
         }
         guard let data = item as? Data, data.count == MemoryLayout<UInt64>.size else {
-            NSLog("EpochRatchet: Stored epoch for %@ has an unexpected format", table)
+            logger.error("EpochRatchet: Stored epoch for \(table, privacy: .public) has an unexpected format")
             return .unreadable(errSecDecode)
         }
         return .found(data.withUnsafeBytes { raw -> UInt64 in
@@ -71,7 +74,7 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
         if updateStatus == errSecSuccess { return }
 
         guard updateStatus == errSecItemNotFound else {
-            NSLog("EpochRatchet: SecItemUpdate failed for %@ (%d)", table, updateStatus)
+            logger.error("EpochRatchet: SecItemUpdate failed for \(table, privacy: .public) (\(updateStatus, privacy: .public))")
             return
         }
 
@@ -79,7 +82,7 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
         do {
             access = try DaemonOnlyKeychainAccess.make(description: Self.service)
         } catch {
-            NSLog("EpochRatchet: Could not build the opfilter-only keychain access for %@ (%@)", table, String(describing: error))
+            logger.error("EpochRatchet: Could not build the opfilter-only keychain access for \(table, privacy: .public) (\(String(describing: error)))")
             return
         }
 
@@ -94,7 +97,7 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
 
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
         if addStatus != errSecSuccess {
-            NSLog("EpochRatchet: SecItemAdd failed for %@ (%d)", table, addStatus)
+            logger.error("EpochRatchet: SecItemAdd failed for \(table, privacy: .public) (\(addStatus, privacy: .public))")
         }
     }
 }

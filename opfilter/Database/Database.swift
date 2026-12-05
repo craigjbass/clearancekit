@@ -8,7 +8,10 @@
 //
 
 import Foundation
+import os
 import SQLite3
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "database")
 
 private let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
@@ -117,7 +120,7 @@ final class Database {
             execute("ROLLBACK TO \(savepoint)")
             execute("RELEASE \(savepoint)")
             pendingEpochWrites.removeSubrange(pendingEpochCountAtStart...)
-            NSLog("Database: Rolled back a signed write — %@", String(describing: error))
+            logger.error("Database: Rolled back a signed write — \(String(describing: error))")
             return .rolledBack
         }
         execute("RELEASE \(savepoint)")
@@ -167,7 +170,7 @@ final class Database {
         let applied = appliedMigrationVersions()
         for migration in allMigrations {
             guard !applied.contains(migration.version) else { continue }
-            NSLog("Database: Running migration %d: %@", migration.version, migration.name)
+            logger.info("Database: Running migration \(migration.version, privacy: .public): \(migration.name, privacy: .public)")
             inTransaction {
                 migration.up(self)
                 execute(
@@ -175,7 +178,7 @@ final class Database {
                     bindings: [.int(migration.version), .text(ISO8601DateFormatter().string(from: Date()))]
                 )
             }
-            NSLog("Database: Completed migration %d", migration.version)
+            logger.info("Database: Completed migration \(migration.version, privacy: .public)")
         }
     }
 
@@ -192,10 +195,10 @@ final class Database {
     private func loadResult<Row>(_ table: SignedTable, rows: [Row], content: Data) -> DatabaseLoadResult<Row> {
         switch checkSignature(table: table, content: content) {
         case .verified, .uninitialized:
-            NSLog("Database: Loaded %d row(s) from %@", rows.count, table.name)
+            logger.info("Database: Loaded \(rows.count, privacy: .public) row(s) from \(table.name, privacy: .public)")
             return .ok(rows)
         case .suspect:
-            NSLog("Database: Signature verification failed for %@ — %d suspect row(s)", table.name, rows.count)
+            logger.error("Database: Signature verification failed for \(table.name, privacy: .public) — \(rows.count, privacy: .public) suspect row(s)")
             return .suspect(rows)
         }
     }
@@ -287,16 +290,16 @@ final class Database {
     private func ruleFromRow(_ stmt: OpaquePointer) -> FAARule? {
         let uuidString = columnText(stmt, 0)
         guard let id = UUID(uuidString: uuidString) else {
-            NSLog("Database: Skipping rule row with invalid UUID '%@'", uuidString)
+            logger.warning("Database: Skipping rule row with invalid UUID '\(uuidString)'")
             return nil
         }
         let protectedPathPrefix = columnText(stmt, 1)
         guard let doubleStarParentMatching = storedDoubleStarParentMatching(optionalColumnText(stmt, 11), pattern: protectedPathPrefix) else {
-            NSLog("Database: Skipping rule row %@ with unknown double_star_parent_matching '%@'", uuidString, columnText(stmt, 11))
+            logger.warning("Database: Skipping rule row \(uuidString) with unknown double_star_parent_matching '\(self.columnText(stmt, 11))'")
             return nil
         }
         guard let responsibleProcessChecks = storedResponsibleProcessChecks(optionalColumnText(stmt, 12)) else {
-            NSLog("Database: Skipping rule row %@ with corrupt responsible_process_checks '%@'", uuidString, columnText(stmt, 12))
+            logger.warning("Database: Skipping rule row \(uuidString) with corrupt responsible_process_checks '\(self.columnText(stmt, 12))'")
             return nil
         }
         return FAARule(
@@ -363,7 +366,7 @@ final class Database {
     private func allowlistEntryFromRow(_ stmt: OpaquePointer) -> AllowlistEntry? {
         let uuidString = columnText(stmt, 0)
         guard let id = UUID(uuidString: uuidString) else {
-            NSLog("Database: Skipping allowlist row with invalid UUID '%@'", uuidString)
+            logger.warning("Database: Skipping allowlist row with invalid UUID '\(uuidString)'")
             return nil
         }
         return AllowlistEntry(
@@ -415,7 +418,7 @@ final class Database {
     private func ancestorAllowlistEntryFromRow(_ stmt: OpaquePointer) -> AncestorAllowlistEntry? {
         let uuidString = columnText(stmt, 0)
         guard let id = UUID(uuidString: uuidString) else {
-            NSLog("Database: Skipping ancestor allowlist row with invalid UUID '%@'", uuidString)
+            logger.warning("Database: Skipping ancestor allowlist row with invalid UUID '\(uuidString)'")
             return nil
         }
         return AncestorAllowlistEntry(
@@ -467,7 +470,7 @@ final class Database {
     private func quietListEntryFromRow(_ stmt: OpaquePointer) -> QuietListEntry? {
         let uuidString = columnText(stmt, 0)
         guard let id = UUID(uuidString: uuidString) else {
-            NSLog("Database: Skipping quiet list row with invalid UUID '%@'", uuidString)
+            logger.warning("Database: Skipping quiet list row with invalid UUID '\(uuidString)'")
             return nil
         }
         return QuietListEntry(
@@ -518,11 +521,11 @@ final class Database {
     private func jailRuleFromRow(_ stmt: OpaquePointer) -> JailRule? {
         let uuidString = columnText(stmt, 0)
         guard let id = UUID(uuidString: uuidString) else {
-            NSLog("Database: Skipping jail rule row with invalid UUID '%@'", uuidString)
+            logger.warning("Database: Skipping jail rule row with invalid UUID '\(uuidString)'")
             return nil
         }
         guard let signature = decodeSignature(columnText(stmt, 2)) else {
-            NSLog("Database: Skipping jail rule row with invalid signature")
+            logger.warning("Database: Skipping jail rule row with invalid signature")
             return nil
         }
         return JailRule(
@@ -579,7 +582,7 @@ final class Database {
     private func featureFlagFromRow(_ stmt: OpaquePointer) -> FeatureFlag? {
         let uuidString = columnText(stmt, 0)
         guard let id = UUID(uuidString: uuidString) else {
-            NSLog("Database: Skipping feature flag row with invalid UUID '%@'", uuidString)
+            logger.warning("Database: Skipping feature flag row with invalid UUID '\(uuidString)'")
             return nil
         }
         return FeatureFlag(
@@ -624,7 +627,7 @@ final class Database {
     private func bundleUpdaterSignatureFromRow(_ stmt: OpaquePointer) -> BundleUpdaterSignature? {
         let uuidString = columnText(stmt, 0)
         guard let id = UUID(uuidString: uuidString) else {
-            NSLog("Database: Skipping bundle updater signature row with invalid UUID '%@'", uuidString)
+            logger.warning("Database: Skipping bundle updater signature row with invalid UUID '\(uuidString)'")
             return nil
         }
         return BundleUpdaterSignature(
@@ -680,7 +683,7 @@ final class Database {
         do {
             recordedVersion = try keyMigration.recordedAclVersion()
         } catch {
-            NSLog("Database: ACL migration skipped — could not read the recorded ACL version (%@)", String(describing: error))
+            logger.error("Database: ACL migration skipped — could not read the recorded ACL version (\(String(describing: error)))")
             return
         }
         guard recordedVersion < keyMigration.currentAclVersion else { return }
@@ -692,7 +695,7 @@ final class Database {
         do {
             try keyMigration.createKeyIfMissing()
         } catch {
-            NSLog("Database: ACL migration could not create the new signing key (%@) — the migration runs again at next start", String(describing: error))
+            logger.error("Database: ACL migration could not create the new signing key (\(String(describing: error))) — the migration runs again at next start")
             return
         }
 
@@ -702,12 +705,12 @@ final class Database {
             }
         }
         guard outcome == .committed else {
-            NSLog("Database: ACL migration could not re-sign the captured tables — the migration runs again at next start")
+            logger.error("Database: ACL migration could not re-sign the captured tables — the migration runs again at next start")
             return
         }
 
         keyMigration.recordCurrentAclVersion()
-        NSLog("Database: ACL migration v%d complete — re-signed %d table(s) with new key", keyMigration.currentAclVersion, captured.count)
+        logger.info("Database: ACL migration v\(self.keyMigration.currentAclVersion, privacy: .public) complete — re-signed \(captured.count, privacy: .public) table(s) with new key")
     }
 
     /// Signatures written before the epoch migration cover the content
@@ -781,16 +784,13 @@ final class Database {
         case .verified:
             return .verified
         case .signatureMismatch:
-            NSLog("Database: Signature verification FAILED for %@", table.name)
+            logger.error("Database: Signature verification FAILED for \(table.name, privacy: .public)")
             return .suspect
         case .replay(let storedEpoch):
-            NSLog(
-                "Database: Epoch ratchet mismatch for %@ — disk=%llu keychain=%@, treating as suspect (replay)",
-                table.name, signatureRow.epoch, String(describing: storedEpoch)
-            )
+            logger.error("Database: Epoch ratchet mismatch for \(table.name, privacy: .public) — disk=\(signatureRow.epoch, privacy: .public) keychain=\(String(describing: storedEpoch), privacy: .public), treating as suspect (replay)")
             return .suspect
         case .ratchetUnreadable(let storedEpoch):
-            NSLog("Database: Epoch ratchet unreadable for %@ (%@), treating as suspect", table.name, String(describing: storedEpoch))
+            logger.error("Database: Epoch ratchet unreadable for \(table.name, privacy: .public) (\(String(describing: storedEpoch), privacy: .public)), treating as suspect")
             return .suspect
         }
     }
@@ -801,7 +801,7 @@ final class Database {
     private func unsignedTableResult(table: SignedTable, content: Data) -> SignatureCheckResult {
         guard tableHasRows(table) else { return .uninitialized }
         guard content == migrationSeedContent(of: table) else {
-            NSLog("Database: No signature for %@ but table has rows — treating as suspect", table.name)
+            logger.error("Database: No signature for \(table.name, privacy: .public) but table has rows — treating as suspect")
             return .suspect
         }
         return .uninitialized
@@ -840,7 +840,7 @@ final class Database {
     private func decodeStringArray(_ json: String) -> [String] {
         guard let jsonData = json.data(using: .utf8),
               let array = try? JSONDecoder().decode([String].self, from: jsonData) else {
-            NSLog("Database: Failed to decode string array from corrupt JSON — skipping values")
+            logger.warning("Database: Failed to decode string array from corrupt JSON — skipping values")
             return []
         }
         return array
@@ -857,7 +857,7 @@ final class Database {
     private func decodeSignatureArray(_ json: String) -> [ProcessSignature] {
         guard let jsonData = json.data(using: .utf8),
               let array = try? JSONDecoder().decode([ProcessSignature].self, from: jsonData) else {
-            NSLog("Database: Failed to decode signature array from corrupt JSON — skipping values")
+            logger.warning("Database: Failed to decode signature array from corrupt JSON — skipping values")
             return []
         }
         return array

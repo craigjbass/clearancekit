@@ -8,6 +8,9 @@
 //
 
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "managed-config")
 
 /// Converts a single plist dictionary from the managed GlobalAllowlist array into
 /// an AllowlistEntry. Returns nil when both SigningID and ProcessPath are absent or empty.
@@ -15,7 +18,7 @@ func parseManagedAllowlistEntry(_ dict: [String: Any]) -> AllowlistEntry? {
     let signingID   = dict["SigningID"]   as? String ?? ""
     let processPath = dict["ProcessPath"] as? String ?? ""
     guard !signingID.isEmpty || !processPath.isEmpty else {
-        NSLog("ManagedAllowlistLoader: Skipping entry with no SigningID or ProcessPath")
+        logger.warning("ManagedAllowlistLoader: Skipping entry with no SigningID or ProcessPath")
         return nil
     }
 

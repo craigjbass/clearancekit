@@ -7,7 +7,10 @@
 //
 
 import Foundation
+import os
 import SQLite3
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "database-migrations")
 
 // MARK: - Migration infrastructure
 
@@ -161,7 +164,7 @@ private func migration002CombineSignatures(_ db: Database) {
     db.execute("DROP TABLE user_rules")
     db.execute("ALTER TABLE user_rules_new RENAME TO user_rules")
     db.execute("DELETE FROM data_signatures WHERE table_name = 'user_rules'")
-    NSLog("Migration 002: Migrated %d rule(s) to combined signatures schema", oldRules.count)
+    logger.info("Migration 002: Migrated \(oldRules.count, privacy: .public) rule(s) to combined signatures schema")
 }
 
 private func crossProductSignatures(teamIDs: [String], signingIDs: [String]) -> [String] {
@@ -194,7 +197,7 @@ private func migration003CreateAncestorAllowlist(_ db: Database) {
             team_id TEXT NOT NULL DEFAULT ''
         )
     """)
-    NSLog("Migration 003: Created user_ancestor_allowlist table")
+    logger.info("Migration 003: Created user_ancestor_allowlist table")
 }
 
 // MARK: - Legacy JSON files
@@ -208,7 +211,7 @@ private func reportIgnoredLegacyJSONFiles(_ db: Database) {
     for name in ["user-policy.json", "global-allowlist.json"] {
         let url = db.directory.appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: url.path) else { continue }
-        NSLog("Migration 001: Ignoring legacy %@ — import from the pre-database format is no longer supported", name)
+        logger.warning("Migration 001: Ignoring legacy \(name, privacy: .public) — import from the pre-database format is no longer supported")
     }
 }
 
@@ -223,7 +226,7 @@ private func migration004CreateJailRules(_ db: Database) {
             allowed_path_prefixes TEXT NOT NULL DEFAULT '[]'
         )
     """)
-    NSLog("Migration 004: Created user_jail_rules table")
+    logger.info("Migration 004: Created user_jail_rules table")
 }
 
 // MARK: - Migration 005: Create feature flags table
@@ -244,7 +247,7 @@ private func migration005CreateFeatureFlags(_ db: Database) {
             .int(0),
         ]
     )
-    NSLog("Migration 005: Created feature_flags table with mcp_server_enabled=false")
+    logger.info("Migration 005: Created feature_flags table with mcp_server_enabled=false")
 }
 
 // MARK: - Migration 006: Add enforce_on_write_only column to user_rules
@@ -258,7 +261,7 @@ private func migration005CreateFeatureFlags(_ db: Database) {
 
 private func migration006AddEnforceOnWriteOnlyColumn(_ db: Database) {
     db.execute("ALTER TABLE user_rules ADD COLUMN enforce_on_write_only INTEGER NOT NULL DEFAULT 0")
-    NSLog("Migration 006: Added enforce_on_write_only column to user_rules")
+    logger.info("Migration 006: Added enforce_on_write_only column to user_rules")
 }
 
 // MARK: - Migration 007: Add require_valid_signing and authorization columns to user_rules
@@ -278,7 +281,7 @@ private func migration007AddAuthorizationColumns(_ db: Database) {
     db.execute("ALTER TABLE user_rules ADD COLUMN authorized_signatures TEXT NOT NULL DEFAULT '[]'")
     db.execute("ALTER TABLE user_rules ADD COLUMN requires_authorization INTEGER NOT NULL DEFAULT 0")
     db.execute("ALTER TABLE user_rules ADD COLUMN authorization_session_duration INTEGER NOT NULL DEFAULT 300")
-    NSLog("Migration 007: Added require_valid_signing and authorization columns to user_rules")
+    logger.info("Migration 007: Added require_valid_signing and authorization columns to user_rules")
 }
 
 // MARK: - Migration 008: Add bundle_updater_signatures table
@@ -291,7 +294,7 @@ private func migration008AddBundleUpdaterSignatures(_ db: Database) {
             signing_id TEXT NOT NULL
         )
     """)
-    NSLog("Migration 008: Created bundle_updater_signatures table")
+    logger.info("Migration 008: Created bundle_updater_signatures table")
 }
 
 // MARK: - Migration 009: Seed bundle_protection_enabled feature flag
@@ -305,7 +308,7 @@ private func migration009SeedBundleProtectionFlag(_ db: Database) {
             .int(1),
         ]
     )
-    NSLog("Migration 009: Seeded bundle_protection_enabled=true")
+    logger.info("Migration 009: Seeded bundle_protection_enabled=true")
 }
 
 // MARK: - Migration 010: Seed advanced_mode_enabled feature flag
@@ -319,7 +322,7 @@ private func migration010SeedAdvancedModeFlag(_ db: Database) {
             .int(0),
         ]
     )
-    NSLog("Migration 010: Seeded advanced_mode_enabled=false")
+    logger.info("Migration 010: Seeded advanced_mode_enabled=false")
 }
 
 // MARK: - Migration 011: Add epoch column to data_signatures
@@ -331,7 +334,7 @@ private func migration010SeedAdvancedModeFlag(_ db: Database) {
 
 private func migration011AddEpochColumn(_ db: Database) {
     db.execute("ALTER TABLE data_signatures ADD COLUMN epoch INTEGER NOT NULL DEFAULT 0")
-    NSLog("Migration 011: Added epoch column to data_signatures (legacy signatures remain valid at epoch=0)")
+    logger.info("Migration 011: Added epoch column to data_signatures (legacy signatures remain valid at epoch=0)")
 }
 
 // MARK: - Migration 012: Add double_star_parent_matching column to user_rules
@@ -354,11 +357,11 @@ private func migration012AddDoubleStarParentMatchingColumn(_ db: Database) {
         }
     }
     guard !columnAlreadyExists else {
-        NSLog("Migration 012: double_star_parent_matching column already present on user_rules, skipping ALTER")
+        logger.info("Migration 012: double_star_parent_matching column already present on user_rules, skipping ALTER")
         return
     }
     db.execute("ALTER TABLE user_rules ADD COLUMN double_star_parent_matching TEXT")
-    NSLog("Migration 012: Added double_star_parent_matching column to user_rules")
+    logger.info("Migration 012: Added double_star_parent_matching column to user_rules")
 }
 
 // MARK: - Migration 013: Create user quiet list table
@@ -373,7 +376,7 @@ private func migration013CreateQuietList(_ db: Database) {
             team_id TEXT NOT NULL DEFAULT ''
         )
     """)
-    NSLog("Migration 013: Created user_quiet_list table")
+    logger.info("Migration 013: Created user_quiet_list table")
 }
 
 // MARK: - Migration 014: Add responsible_process_checks column to user_rules
@@ -392,11 +395,11 @@ private func migration014AddResponsibleProcessChecksColumn(_ db: Database) {
         }
     }
     guard !columnAlreadyExists else {
-        NSLog("Migration 014: responsible_process_checks column already present on user_rules, skipping ALTER")
+        logger.info("Migration 014: responsible_process_checks column already present on user_rules, skipping ALTER")
         return
     }
     db.execute("ALTER TABLE user_rules ADD COLUMN responsible_process_checks TEXT")
-    NSLog("Migration 014: Added responsible_process_checks column to user_rules")
+    logger.info("Migration 014: Added responsible_process_checks column to user_rules")
 }
 
 // MARK: - Migration 015: Create user disabled baseline allowlist table
@@ -407,5 +410,5 @@ private func migration015CreateUserDisabledBaselineAllowlist(_ db: Database) {
             signing_id TEXT PRIMARY KEY
         )
     """)
-    NSLog("Migration 015: Created user_disabled_baseline_allowlist table")
+    logger.info("Migration 015: Created user_disabled_baseline_allowlist table")
 }

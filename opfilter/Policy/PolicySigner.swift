@@ -19,7 +19,10 @@
 //
 
 import Foundation
+import os
 import Security
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "policy-signer")
 
 /// Legacy marker files used by earlier opfilter builds to track ACL-migration
 /// state on disk. They are now ignored — the keychain version counter is the
@@ -62,7 +65,7 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
         // explicit keychain paths; the warning is expected and intentional.
         let status = SecKeychainOpen("/Library/Keychains/System.keychain", &kc)
         if status != errSecSuccess {
-            NSLog("PolicySigner: Could not open System Keychain (%d)", status)
+            logger.error("PolicySigner: Could not open System Keychain (\(status, privacy: .public))")
         }
         return kc
     }()
@@ -85,7 +88,7 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
             try verify(data, signature: signature)
             return .valid
         } catch {
-            NSLog("PolicySigner: Signature did not verify — %@", String(describing: error))
+            logger.warning("PolicySigner: Signature did not verify — \(String(describing: error))")
             return .invalid
         }
     }
@@ -147,11 +150,11 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
         let status = SecItemDelete(query as CFDictionary)
         switch status {
         case errSecSuccess:
-            NSLog("PolicySigner: Rotated System Keychain key")
+            logger.info("PolicySigner: Rotated System Keychain key")
         case errSecItemNotFound:
-            NSLog("PolicySigner: rotateKey — no existing key")
+            logger.info("PolicySigner: rotateKey — no existing key")
         default:
-            NSLog("PolicySigner: SecItemDelete during rotateKey failed (%d)", status)
+            logger.error("PolicySigner: SecItemDelete during rotateKey failed (\(status, privacy: .public))")
         }
     }
 
@@ -198,7 +201,7 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
         guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &cfError) else {
             throw cfError!.takeRetainedValue()
         }
-        NSLog("PolicySigner: Created and stored software key in System Keychain with opfilter-only ACL")
+        logger.info("PolicySigner: Created and stored software key in System Keychain with opfilter-only ACL")
         return key
     }
 
@@ -206,7 +209,7 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
         do {
             return try DaemonOnlyKeychainAccess.make(description: keyLabel)
         } catch {
-            NSLog("PolicySigner: Could not build the opfilter-only keychain access (%@)", String(describing: error))
+            logger.error("PolicySigner: Could not build the opfilter-only keychain access (\(String(describing: error)))")
             throw PolicySignerError.aclCreationFailed
         }
     }
@@ -253,16 +256,16 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
         let update: [CFString: Any] = [kSecValueData: data]
         let updateStatus = SecItemUpdate(matchQuery as CFDictionary, update as CFDictionary)
         if updateStatus == errSecSuccess {
-            NSLog("PolicySigner: Updated ACL migration version to %d in System Keychain", version)
+            logger.info("PolicySigner: Updated ACL migration version to \(version, privacy: .public) in System Keychain")
             return
         }
         guard updateStatus == errSecItemNotFound else {
-            NSLog("PolicySigner: SecItemUpdate failed for ACL version counter (%d)", updateStatus)
+            logger.error("PolicySigner: SecItemUpdate failed for ACL version counter (\(updateStatus, privacy: .public))")
             return
         }
 
         guard let access = try? makeDaemonOnlyAccess() else {
-            NSLog("PolicySigner: Could not build ACL for migration version counter")
+            logger.error("PolicySigner: Could not build ACL for migration version counter")
             return
         }
 
@@ -277,9 +280,9 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
 
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
         if addStatus == errSecSuccess {
-            NSLog("PolicySigner: Wrote ACL migration version=%d to System Keychain with opfilter-only ACL", version)
+            logger.info("PolicySigner: Wrote ACL migration version=\(version, privacy: .public) to System Keychain with opfilter-only ACL")
         } else {
-            NSLog("PolicySigner: SecItemAdd failed for ACL version counter (%d)", addStatus)
+            logger.error("PolicySigner: SecItemAdd failed for ACL version counter (\(addStatus, privacy: .public))")
         }
     }
 }

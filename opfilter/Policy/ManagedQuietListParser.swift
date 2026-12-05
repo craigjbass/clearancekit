@@ -12,6 +12,9 @@
 //
 
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "managed-config")
 
 enum ManagedQuietListPreference {
     case absent
@@ -40,7 +43,7 @@ func parseManagedQuietListEntry(_ dict: [String: Any]) -> QuietListEntry? {
     let signingID   = dict["SigningID"]   as? String ?? ""
     let processPath = dict["ProcessPath"] as? String ?? ""
     guard !signingID.isEmpty || !processPath.isEmpty else {
-        NSLog("ManagedQuietListLoader: Skipping entry with no SigningID or ProcessPath")
+        logger.warning("ManagedQuietListLoader: Skipping entry with no SigningID or ProcessPath")
         return nil
     }
 
@@ -65,7 +68,7 @@ func parseManagedQuietListEntry(_ dict: [String: Any]) -> QuietListEntry? {
 
 private func parseManagedQuietListItem(_ item: Any) -> QuietListEntry? {
     guard let dict = item as? [String: Any] else {
-        NSLog("ManagedQuietListLoader: Skipping GlobalQuietList item that is not a dictionary")
+        logger.warning("ManagedQuietListLoader: Skipping GlobalQuietList item that is not a dictionary")
         return nil
     }
     return parseManagedQuietListEntry(dict)

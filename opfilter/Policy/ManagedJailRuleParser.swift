@@ -15,25 +15,28 @@
 //
 
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "managed-config")
 
 /// Converts a single plist dictionary from the managed JailRules array into
 /// a JailRule. Returns nil when Name or JailedSignature are absent or malformed.
 func parseManagedJailRule(_ dict: [String: Any]) -> JailRule? {
     let name = dict["Name"] as? String ?? ""
     guard !name.isEmpty else {
-        NSLog("ManagedJailRuleLoader: Skipping entry with no Name")
+        logger.warning("ManagedJailRuleLoader: Skipping entry with no Name")
         return nil
     }
 
     let signatureString = dict["JailedSignature"] as? String ?? ""
     guard let colonIndex = signatureString.firstIndex(of: ":") else {
-        NSLog("ManagedJailRuleLoader: Skipping entry with invalid JailedSignature (missing colon): %@", signatureString)
+        logger.warning("ManagedJailRuleLoader: Skipping entry with invalid JailedSignature (missing colon): \(signatureString)")
         return nil
     }
     let team = String(signatureString[signatureString.startIndex..<colonIndex])
     let signing = String(signatureString[signatureString.index(after: colonIndex)...])
     guard !signing.isEmpty else {
-        NSLog("ManagedJailRuleLoader: Skipping entry with empty signingID in JailedSignature: %@", signatureString)
+        logger.warning("ManagedJailRuleLoader: Skipping entry with empty signingID in JailedSignature: \(signatureString)")
         return nil
     }
 
