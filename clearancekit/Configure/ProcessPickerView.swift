@@ -31,9 +31,8 @@ struct ProcessPickerView: View {
     let onSelect: (RunningProcess) -> Void
     let onCancel: () -> Void
 
-    @StateObject private var loader = ProcessListLoader { () async throws(ServiceReadError) -> [RunningProcessInfo] in
-        try await XPCClient.shared.fetchProcessList()
-    }
+    @EnvironmentObject private var xpcClient: XPCClient
+    @StateObject private var loader = ProcessListLoader()
     @State private var processes: [RunningProcess] = []
     @State private var searchText = ""
 
@@ -112,7 +111,9 @@ struct ProcessPickerView: View {
     }
 
     private func reload() async {
-        await loader.load()
+        await loader.load { () async throws(ServiceReadError) -> [RunningProcessInfo] in
+            try await xpcClient.fetchProcessList()
+        }
         guard case .loaded(let raw) = loader.state else { return }
         processes = pickableProcesses(from: raw)
     }

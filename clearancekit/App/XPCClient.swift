@@ -27,8 +27,6 @@ nonisolated(unsafe) private let logger = Logger(subsystem: "uk.craigbass.clearan
 
 @MainActor
 final class XPCClient: NSObject, ObservableObject {
-    static let shared = XPCClient()
-
     @Published private(set) var isConnected = false
     @Published private(set) var isServiceReady = false
     @Published private(set) var hasServiceVersionMismatch = false
@@ -56,7 +54,7 @@ final class XPCClient: NSObject, ObservableObject {
     private var pendingEvents: [FolderOpenEvent] = []
     private var pendingTamperEvents: [TamperAttemptEvent] = []
 
-    private override init() {
+    override init() {
         super.init()
         Task { @MainActor in
             while true {

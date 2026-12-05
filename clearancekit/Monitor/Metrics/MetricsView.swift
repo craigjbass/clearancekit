@@ -7,7 +7,7 @@ import SwiftUI
 import Charts
 
 struct MetricsView: View {
-    @StateObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

@@ -6,7 +6,7 @@
 import SwiftUI
 
 struct TamperEventsView: View {
-    @StateObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
 
     var body: some View {
         Group {

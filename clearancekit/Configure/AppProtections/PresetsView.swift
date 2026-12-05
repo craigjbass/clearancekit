@@ -153,7 +153,7 @@ struct PresetsView: View {
 // MARK: - BundleProtectionToggleRow
 
 private struct BundleProtectionToggleRow: View {
-    @StateObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
     @State private var isToggling = false
     @State private var authError: Error? = nil
 
@@ -207,7 +207,7 @@ private struct BundleProtectionToggleRow: View {
                     ? "Turn on App Tamper Protection"
                     : "Turn off App Tamper Protection"
                 try await BiometricAuth.authenticate(reason: reason)
-                try await XPCClient.shared.setBundleProtectionEnabled(on)
+                try await xpcClient.setBundleProtectionEnabled(on)
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { authError = error }
             }

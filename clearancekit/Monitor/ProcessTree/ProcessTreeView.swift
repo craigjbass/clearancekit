@@ -31,9 +31,8 @@ struct ProcessTreeView: View {
     private static let monoBody    = Font.system(.body,    design: .monospaced)
     private static let monoCaption = Font.system(.caption, design: .monospaced)
 
-    @StateObject private var loader = ProcessListLoader { () async throws(ServiceReadError) -> [RunningProcessInfo] in
-        try await XPCClient.shared.fetchProcessTree()
-    }
+    @EnvironmentObject private var xpcClient: XPCClient
+    @StateObject private var loader = ProcessListLoader()
     @State private var isLoading = false
     @State private var sortOrder = [KeyPathComparator(\RunningProcessInfo.pid)]
     @State private var selectedProcessID: RunningProcessInfo.ID?
@@ -168,6 +167,8 @@ struct ProcessTreeView: View {
     private func load() async {
         isLoading = true
         defer { isLoading = false }
-        await loader.load()
+        await loader.load { () async throws(ServiceReadError) -> [RunningProcessInfo] in
+            try await xpcClient.fetchProcessTree()
+        }
     }
 }

@@ -29,7 +29,7 @@ final class AppComposition {
 
     init() {
         navigation = NavigationState()
-        xpcClient = XPCClient.shared
+        xpcClient = XPCClient()
         systemExtensionManager = SystemExtensionManager(xpcClient: xpcClient)
         let authenticate: Authenticate = { try await BiometricAuth.authenticate(reason: $0) }
         policyStore = PolicyStore(service: xpcClient, authenticate: authenticate)

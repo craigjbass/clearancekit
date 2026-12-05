@@ -9,7 +9,7 @@ import SwiftUI
 // MARK: - ProcessesView
 
 struct ProcessesView: View {
-    @StateObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var jailStore: JailStore
     @State private var knownProcesses = KnownJailedProcesses()
     @State private var activeProcessReadFailure: ServiceReadError? = nil

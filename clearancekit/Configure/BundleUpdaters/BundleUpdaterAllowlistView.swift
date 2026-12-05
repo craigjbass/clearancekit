@@ -7,7 +7,7 @@ import SwiftUI
 
 struct BundleUpdaterAllowlistView: View {
     @EnvironmentObject private var store: BundleUpdaterStore
-    @ObservedObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
     @State private var isAddingEntry = false
     @State private var authError: Error? = nil
     @StateObject private var saveGate = WriteInProgressGate()

@@ -47,7 +47,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 }
 
 struct ContentView: View {
-    @StateObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var extensionManager: SystemExtensionManager
     @EnvironmentObject private var nav: NavigationState
     @EnvironmentObject private var protectionStore: AppProtectionStore
@@ -274,7 +274,7 @@ private enum ExtensionAction: String, Identifiable {
 
 struct SetupView: View {
     @EnvironmentObject private var auditLogPrivacyStore: AuditLogPrivacyStore
-    @StateObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var extensionManager: SystemExtensionManager
     @EnvironmentObject private var jailStore: JailStore
     @State private var pendingExtensionAction: ExtensionAction?

@@ -12,7 +12,7 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "j
 
 struct JailView: View {
     @EnvironmentObject private var store: JailStore
-    @ObservedObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
 
     @State private var editingRule: JailRule?
     @State private var showAddSheet = false

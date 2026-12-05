@@ -21,13 +21,7 @@ final class ProcessListLoader: ObservableObject {
 
     @Published private(set) var state: ProcessListState = .loading
 
-    private let fetch: Fetch
-
-    init(fetch: @escaping Fetch) {
-        self.fetch = fetch
-    }
-
-    func load() async {
+    func load(using fetch: Fetch) async {
         do throws(ServiceReadError) {
             state = .loaded(try await fetch())
         } catch {

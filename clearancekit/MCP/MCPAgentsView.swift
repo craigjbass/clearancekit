@@ -7,7 +7,7 @@ import SwiftUI
 
 struct MCPAgentsView: View {
     @EnvironmentObject private var store: MCPSessionStore
-    @ObservedObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,7 +50,7 @@ struct MCPAgentsView: View {
 // MARK: - MCPSecurityWarningView
 
 private struct MCPSecurityWarningView: View {
-    @ObservedObject private var xpcClient = XPCClient.shared
+    @EnvironmentObject private var xpcClient: XPCClient
     @StateObject private var settingGate = WriteInProgressGate()
     @State private var settingError: Error? = nil
 
