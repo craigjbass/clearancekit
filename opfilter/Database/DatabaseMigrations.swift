@@ -18,7 +18,7 @@ struct Migration {
 }
 
 let allMigrations: [Migration] = [
-    Migration(version: 1, name: "Create tables and import from JSON", up: migration001CreateTablesAndImportJSON),
+    Migration(version: 1, name: "Create tables", up: migration001CreateTables),
     Migration(version: 2, name: "Replace separate team/signing ID columns with combined signatures", up: migration002CombineSignatures),
     Migration(version: 3, name: "Create user ancestor allowlist table", up: migration003CreateAncestorAllowlist),
     Migration(version: 4, name: "Create user jail rules table", up: migration004CreateJailRules),
@@ -35,9 +35,9 @@ let allMigrations: [Migration] = [
     Migration(version: 15, name: "Create user disabled baseline allowlist table", up: migration015CreateUserDisabledBaselineAllowlist),
 ]
 
-// MARK: - Migration 001: Create tables and import existing JSON data
+// MARK: - Migration 001: Create tables
 
-private func migration001CreateTablesAndImportJSON(_ db: Database) {
+private func migration001CreateTables(_ db: Database) {
     db.execute("""
         CREATE TABLE user_rules (
             id TEXT PRIMARY KEY,
@@ -68,8 +68,7 @@ private func migration001CreateTablesAndImportJSON(_ db: Database) {
         )
     """)
 
-    importUserRulesFromJSON(db)
-    importUserAllowlistFromJSON(db)
+    reportIgnoredLegacyJSONFiles(db)
 }
 
 // MARK: - Migration 002: Replace separate team/signing ID columns with combined signatures
@@ -177,60 +176,19 @@ private func migration003CreateAncestorAllowlist(_ db: Database) {
     NSLog("Migration 003: Created user_ancestor_allowlist table")
 }
 
-// MARK: - JSON import helpers
+// MARK: - Legacy JSON files
 
-private func importUserRulesFromJSON(_ db: Database) {
-    let jsonURL = db.directory.appendingPathComponent("user-policy.json")
-    let sigURL = db.directory.appendingPathComponent("user-policy.json.sig")
-
-    guard let data = try? Data(contentsOf: jsonURL) else {
-        NSLog("Migration 001: No user-policy.json found — starting fresh")
-        return
+/// Migration 001 no longer imports the pre-database JSON files. The import
+/// wrote rows through the current Database code, which writes columns that a
+/// later migration adds, so opfilter stopped at every start on such an
+/// install. An install that still has these files starts with empty user
+/// tables.
+private func reportIgnoredLegacyJSONFiles(_ db: Database) {
+    for name in ["user-policy.json", "global-allowlist.json"] {
+        let url = db.directory.appendingPathComponent(name)
+        guard FileManager.default.fileExists(atPath: url.path) else { continue }
+        NSLog("Migration 001: Ignoring legacy %@ — import from the pre-database format is no longer supported", name)
     }
-
-    if let sigData = try? Data(contentsOf: sigURL) {
-        do {
-            try PolicySigner.verify(data, signature: sigData)
-        } catch {
-            NSLog("Migration 001: user-policy.json signature FAILED — discarding")
-            return
-        }
-    }
-
-    guard let rules = try? JSONDecoder().decode([FAARule].self, from: data) else {
-        NSLog("Migration 001: Failed to decode user-policy.json")
-        return
-    }
-
-    db.saveUserRules(rules)
-    NSLog("Migration 001: Imported %d user rule(s) from JSON", rules.count)
-}
-
-private func importUserAllowlistFromJSON(_ db: Database) {
-    let jsonURL = db.directory.appendingPathComponent("global-allowlist.json")
-    let sigURL = db.directory.appendingPathComponent("global-allowlist.json.sig")
-
-    guard let data = try? Data(contentsOf: jsonURL) else {
-        NSLog("Migration 001: No global-allowlist.json found — starting fresh")
-        return
-    }
-
-    if let sigData = try? Data(contentsOf: sigURL) {
-        do {
-            try PolicySigner.verify(data, signature: sigData)
-        } catch {
-            NSLog("Migration 001: global-allowlist.json signature FAILED — discarding")
-            return
-        }
-    }
-
-    guard let entries = try? JSONDecoder().decode([AllowlistEntry].self, from: data) else {
-        NSLog("Migration 001: Failed to decode global-allowlist.json")
-        return
-    }
-
-    db.saveUserAllowlist(entries)
-    NSLog("Migration 001: Imported %d user allowlist entry/entries from JSON", entries.count)
 }
 
 // MARK: - Migration 004: Create user jail rules table
