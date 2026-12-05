@@ -583,6 +583,48 @@ struct ManagedAuditLogSensitiveFieldsPreferenceTests {
     }
 }
 
+@Suite("parseManagedAuditLogAllowDecisions")
+struct ManagedAuditLogAllowDecisionsParserTests {
+    @Test("a missing preference is absent")
+    func missingPreferenceIsAbsent() {
+        #expect(parseManagedAuditLogAllowDecisions(nil) == .absent)
+    }
+
+    @Test("true logs allow decisions")
+    func trueIsLogged() {
+        #expect(parseManagedAuditLogAllowDecisions(true) == .allowDecisions(.logged))
+    }
+
+    @Test("false omits allow decisions")
+    func falseIsOmitted() {
+        #expect(parseManagedAuditLogAllowDecisions(false) == .allowDecisions(.omitted))
+    }
+
+    @Test("a value that is not a plist boolean is malformed, including the integer 1")
+    func nonBooleanIsMalformed() {
+        #expect(parseManagedAuditLogAllowDecisions("true") == .malformed)
+        #expect(parseManagedAuditLogAllowDecisions(NSNumber(value: 1)) == .malformed)
+    }
+}
+
+@Suite("ManagedAuditLogAllowDecisionsPreference.profileAllowDecisions")
+struct ManagedAuditLogAllowDecisionsPreferenceTests {
+    @Test("absent resolves to no profile value")
+    func absentResolvesToNil() {
+        #expect(ManagedAuditLogAllowDecisionsPreference.absent.profileAllowDecisions == nil)
+    }
+
+    @Test("malformed resolves to omitted, so a bad profile never adds allow lines")
+    func malformedResolvesToOmitted() {
+        #expect(ManagedAuditLogAllowDecisionsPreference.malformed.profileAllowDecisions == .omitted)
+    }
+
+    @Test("a value resolves to itself")
+    func valueResolvesToItself() {
+        #expect(ManagedAuditLogAllowDecisionsPreference.allowDecisions(.logged).profileAllowDecisions == .logged)
+    }
+}
+
 @Suite("parseManagedPolicy")
 struct ManagedPolicyListParserTests {
     @Test("a missing preference is absent")

@@ -12,6 +12,7 @@ final class PostRespondHandler: @unchecked Sendable {
     private let quietListProvider: @Sendable () -> [QuietListEntry]
     private let auditLogger: any AuditLogging
     private let auditLogSensitiveFieldsProvider: @Sendable () -> AuditLogSensitiveFields
+    private let auditLogAllowDecisionsProvider: @Sendable () -> AuditLogAllowDecisions
     private let ttyNotifier: any TTYDenialNotifying
     private let currentTime: () -> Date
     private let onEvent: (FolderOpenEvent) -> Void
@@ -21,6 +22,7 @@ final class PostRespondHandler: @unchecked Sendable {
         quietListProvider: @escaping @Sendable () -> [QuietListEntry],
         auditLogger: any AuditLogging,
         auditLogSensitiveFieldsProvider: @escaping @Sendable () -> AuditLogSensitiveFields,
+        auditLogAllowDecisionsProvider: @escaping @Sendable () -> AuditLogAllowDecisions,
         ttyNotifier: any TTYDenialNotifying,
         currentTime: @escaping () -> Date,
         onEvent: @escaping (FolderOpenEvent) -> Void,
@@ -29,6 +31,7 @@ final class PostRespondHandler: @unchecked Sendable {
         self.quietListProvider = quietListProvider
         self.auditLogger = auditLogger
         self.auditLogSensitiveFieldsProvider = auditLogSensitiveFieldsProvider
+        self.auditLogAllowDecisionsProvider = auditLogAllowDecisionsProvider
         self.ttyNotifier = ttyNotifier
         self.currentTime = currentTime
         self.onEvent = onEvent
@@ -39,7 +42,9 @@ final class PostRespondHandler: @unchecked Sendable {
         postRespondQueue.async { [self] in
             let allowed = decision.isAllowed
 
-            auditLogger.log(decision, for: fileEvent, ancestors: ancestors, dwellNanoseconds: dwellNanoseconds, operationID: fileEvent.correlationID, sensitiveFields: auditLogSensitiveFieldsProvider())
+            if writesAuditLine(for: decision) {
+                auditLogger.log(decision, for: fileEvent, ancestors: ancestors, dwellNanoseconds: dwellNanoseconds, operationID: fileEvent.correlationID, sensitiveFields: auditLogSensitiveFieldsProvider())
+            }
 
             if !allowed {
                 writeTTYDenial(for: fileEvent)
@@ -68,6 +73,14 @@ final class PostRespondHandler: @unchecked Sendable {
                 eventID: fileEvent.correlationID
             )
             onEvent(folderOpenEvent)
+        }
+    }
+
+    private func writesAuditLine(for decision: PolicyDecision) -> Bool {
+        guard decision.isAllowed else { return true }
+        switch auditLogAllowDecisionsProvider() {
+        case .logged: return true
+        case .omitted: return false
         }
     }
 

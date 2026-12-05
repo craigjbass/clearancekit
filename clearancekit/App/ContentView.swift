@@ -274,6 +274,7 @@ private enum ExtensionAction: String, Identifiable {
 
 struct SetupView: View {
     @EnvironmentObject private var auditLogPrivacyStore: AuditLogPrivacyStore
+    @EnvironmentObject private var auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore
     @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var extensionManager: SystemExtensionManager
     @EnvironmentObject private var jailStore: JailStore
@@ -291,6 +292,8 @@ struct SetupView: View {
             connectionStatusRow
             Divider()
             AuditLogPrivacyRow(store: auditLogPrivacyStore)
+            Divider()
+            AuditLogAllowDecisionsRow(store: auditLogAllowDecisionsStore)
             Spacer()
             Divider()
             versionRow

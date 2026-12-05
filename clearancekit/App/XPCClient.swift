@@ -531,6 +531,33 @@ final class XPCClient: NSObject, ObservableObject {
         }
     }
 
+    func setAuditLogAllowDecisions(_ allowDecisions: AuditLogAllowDecisions) async throws {
+        let operation = "setAuditLogAllowDecisions"
+        let data = try encodeForWrite(allowDecisions, operation: operation)
+        try await sendRequest(operation, { $0.setAuditLogAllowDecisions(data, withReply: $1) }) { outcomeData in
+            try Self.requireApplied(Self.decodedAuditLogAllowDecisionsChangeOutcome(outcomeData), operation: operation)
+        }
+    }
+
+    private nonisolated static func decodedAuditLogAllowDecisionsChangeOutcome(_ outcomeData: NSData) throws -> AuditLogAllowDecisionsChangeOutcome {
+        do {
+            return try JSONDecoder().decode(AuditLogAllowDecisionsChangeOutcome.self, from: outcomeData as Data)
+        } catch let error as DecodingError {
+            logger.error("XPCClient: setAuditLogAllowDecisions reply does not decode: \(String(describing: error), privacy: .private)")
+            throw PolicyServiceError.transportFailure
+        }
+    }
+
+    private nonisolated static func requireApplied(_ outcome: AuditLogAllowDecisionsChangeOutcome, operation: String) throws {
+        switch outcome {
+        case .applied:
+            return
+        case .serviceNotConfigured, .malformedRequest:
+            logger.error("XPCClient: \(operation, privacy: .public) rejected by service: \(outcome.rawValue, privacy: .public)")
+            throw PolicyServiceError.rejectedByService
+        }
+    }
+
     // MARK: - Process list
 
     private func sendProcessListRead(
@@ -771,6 +798,7 @@ extension XPCClient: QuietListServiceProtocol {}
 extension XPCClient: JailServiceProtocol {}
 extension XPCClient: BundleUpdaterServiceProtocol {}
 extension XPCClient: AuditLogPrivacyServiceProtocol {}
+extension XPCClient: AuditLogAllowDecisionsServiceProtocol {}
 
 // MARK: - ClientProtocol
 
@@ -974,6 +1002,12 @@ extension XPCClient: ClientProtocol {
         }
         Task { @MainActor in
             self.requirePushReceivers().auditLogPrivacyStore.receivedSetting(setting)
+        }
+    }
+
+    nonisolated func auditLogAllowDecisionsUpdated(_ settingData: NSData) {
+        decodePush(AuditLogAllowDecisionsSetting.self, from: settingData, describedAs: "audit log allow decisions setting") { setting in
+            self.requirePushReceivers().auditLogAllowDecisionsStore.receivedSetting(setting)
         }
     }
 

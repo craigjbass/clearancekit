@@ -38,6 +38,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         let adapter: ESInboundAdapter
         let jailAdapter: ESJailAdapter
         let managedAuditLogSensitiveFieldsLoader: ManagedAuditLogSensitiveFieldsLoader
+        let managedAuditLogAllowDecisionsLoader: ManagedAuditLogAllowDecisionsLoader
     }
 
     // MARK: - Stored state
@@ -422,6 +423,18 @@ final class XPCServer: NSObject, @unchecked Sendable {
         return .applied
     }
 
+    // MARK: - Audit log allow decisions mutations
+
+    fileprivate func setAuditLogAllowDecisions(_ allowDecisions: AuditLogAllowDecisions) -> AuditLogAllowDecisionsChangeOutcome {
+        guard let context else {
+            logger.error("XPCServer: setAuditLogAllowDecisions rejected — the server is not configured yet")
+            return .serviceNotConfigured
+        }
+        context.policyRepository.setUserAuditLogAllowDecisions(allowDecisions)
+        broadcaster.broadcastToAllClients { $0.auditLogAllowDecisionsUpdated(context.policyRepository.encodedAuditLogAllowDecisionsSetting()) }
+        return .applied
+    }
+
     // MARK: - Jailed process query
 
     /// Sends the active jailed processes to each client that began the stream.
@@ -534,6 +547,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             let reloadedDisabledBaseline = ManagedDisabledBaselineAllowlistLoader.loadWithSync()
                 .resolved(keeping: context.policyRepository.managedDisabledBaselineSigningIDs())
             let reloadedAuditLogSensitiveFields = context.managedAuditLogSensitiveFieldsLoader.loadWithSync().profileSensitiveFields
+            let reloadedAuditLogAllowDecisions = context.managedAuditLogAllowDecisionsLoader.loadWithSync().profileAllowDecisions
 
             context.policyRepository.resync(
                 managedRules: reloadedRules,
@@ -542,7 +556,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 managedJailRules: reloadedJailRules,
                 xprotectEntries: reloadedXProtect,
                 managedDisabledBaselineSigningIDs: reloadedDisabledBaseline,
-                managedAuditLogSensitiveFields: reloadedAuditLogSensitiveFields
+                managedAuditLogSensitiveFields: reloadedAuditLogSensitiveFields,
+                managedAuditLogAllowDecisions: reloadedAuditLogAllowDecisions
             )
 
             applyPolicyToFilter()
@@ -574,6 +589,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.bundleUpdaterSignaturesUpdated(context.policyRepository.encodedBundleUpdaterSignatures())
         proxy.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist())
         proxy.auditLogPrivacyUpdated(context.policyRepository.encodedAuditLogPrivacySetting())
+        proxy.auditLogAllowDecisionsUpdated(context.policyRepository.encodedAuditLogAllowDecisionsSetting())
         proxy.serviceReady(true)
     }
 }
@@ -1051,6 +1067,32 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             reply(encodedAuditLogPrivacyChangeOutcome(outcome))
         }
     }
+
+    func setAuditLogAllowDecisions(_ allowDecisionsData: NSData, withReply reply: @escaping (NSData) -> Void) {
+        guard let server else {
+            reply(encodedAuditLogAllowDecisionsChangeOutcome(.serviceNotConfigured)); return
+        }
+        let allowDecisions: AuditLogAllowDecisions
+        do {
+            allowDecisions = try JSONDecoder().decode(AuditLogAllowDecisions.self, from: allowDecisionsData as Data)
+        } catch let error as DecodingError {
+            logger.error("XPCServer: setAuditLogAllowDecisions rejected — the request does not decode: \(String(describing: error), privacy: .private)")
+            reply(encodedAuditLogAllowDecisionsChangeOutcome(.malformedRequest)); return
+        } catch {
+            fatalError("XPCServer: JSONDecoder threw an error that is not a DecodingError: \(error)")
+        }
+        server.serverQueue.async {
+            let outcome = server.setAuditLogAllowDecisions(allowDecisions)
+            reply(encodedAuditLogAllowDecisionsChangeOutcome(outcome))
+        }
+    }
+}
+
+private func encodedAuditLogAllowDecisionsChangeOutcome(_ outcome: AuditLogAllowDecisionsChangeOutcome) -> NSData {
+    guard let data = try? JSONEncoder().encode(outcome) else {
+        fatalError("XPCServer: Failed to encode an audit log allow decisions change outcome — this is a bug")
+    }
+    return data as NSData
 }
 
 private func encodedAuditLogPrivacyChangeOutcome(_ outcome: AuditLogPrivacyChangeOutcome) -> NSData {

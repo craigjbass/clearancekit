@@ -22,6 +22,7 @@ final class AppComposition {
     let jailStore: JailStore
     let bundleUpdaterStore: BundleUpdaterStore
     let auditLogPrivacyStore: AuditLogPrivacyStore
+    let auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore
     let protectionStore: AppProtectionStore
     let mcpSessionStore: MCPSessionStore
     let mcpQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mcp", qos: .utility)
@@ -38,6 +39,7 @@ final class AppComposition {
         jailStore = JailStore(service: xpcClient, authenticate: authenticate)
         bundleUpdaterStore = BundleUpdaterStore(service: xpcClient, authenticate: authenticate)
         auditLogPrivacyStore = AuditLogPrivacyStore(service: xpcClient, authenticate: authenticate)
+        auditLogAllowDecisionsStore = AuditLogAllowDecisionsStore(service: xpcClient, authenticate: authenticate)
         protectionStore = AppProtectionStore(policyStore: policyStore, xpcClient: xpcClient)
         xpcClient.attachPushReceivers(XPCPushReceivers(
             policyStore: policyStore,
@@ -46,6 +48,7 @@ final class AppComposition {
             jailStore: jailStore,
             bundleUpdaterStore: bundleUpdaterStore,
             auditLogPrivacyStore: auditLogPrivacyStore,
+            auditLogAllowDecisionsStore: auditLogAllowDecisionsStore,
             authorizationRequestWindow: AuthorizationRequestWindow()
         ))
         mcpSessionStore = MCPSessionStore()
@@ -69,6 +72,7 @@ extension View {
             .environmentObject(composition.jailStore)
             .environmentObject(composition.bundleUpdaterStore)
             .environmentObject(composition.auditLogPrivacyStore)
+            .environmentObject(composition.auditLogAllowDecisionsStore)
             .environmentObject(composition.protectionStore)
             .environmentObject(composition.mcpSessionStore)
     }

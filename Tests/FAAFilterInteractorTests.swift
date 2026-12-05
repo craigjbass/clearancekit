@@ -54,6 +54,7 @@ private func makeFAAInteractor(
         quietListProvider: { [] },
         auditLogger: FakeAuditLogger(),
         auditLogSensitiveFieldsProvider: { .redacted },
+        auditLogAllowDecisionsProvider: { .omitted },
         ttyNotifier: FakeTTYNotifier(),
         currentTime: { Date(timeIntervalSince1970: 0) },
         onEvent: { _ in }

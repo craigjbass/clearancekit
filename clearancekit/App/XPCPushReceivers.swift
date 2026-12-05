@@ -13,5 +13,6 @@ struct XPCPushReceivers {
     let jailStore: JailStore
     let bundleUpdaterStore: BundleUpdaterStore
     let auditLogPrivacyStore: AuditLogPrivacyStore
+    let auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore
     let authorizationRequestWindow: AuthorizationRequestWindow
 }

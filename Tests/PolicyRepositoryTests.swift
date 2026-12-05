@@ -264,7 +264,8 @@ struct PolicyRepositoryTests {
             managedJailRules: [],
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: ["com.apple.lsd"],
-            managedAuditLogSensitiveFields: nil
+            managedAuditLogSensitiveFields: nil,
+            managedAuditLogAllowDecisions: nil
         )
 
         let signingIDs = repo.mergedAllowlist().map(\.signingID)
@@ -650,7 +651,7 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: FakeDatabase(), managedRules: [initial])
         let replacement = makeRule(prefix: "/after", source: .mdm)
 
-        repo.resync(managedRules: [replacement], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil)
+        repo.resync(managedRules: [replacement], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil)
 
         let merged = repo.mergedRules()
         #expect(!merged.contains { $0.id == initial.id })
@@ -663,7 +664,7 @@ struct PolicyRepositoryTests {
         let replacement = makeQuietEntry(signingID: "after.noisy")
         let repo = PolicyRepository(database: FakeDatabase(), managedQuietList: [initial])
 
-        repo.resync(managedRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil)
+        repo.resync(managedRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil)
 
         #expect(repo.managedQuietList() == [replacement])
     }
@@ -1080,9 +1081,92 @@ struct PolicyRepositoryAuditLogPrivacyTests {
             managedJailRules: [],
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
-            managedAuditLogSensitiveFields: nil
+            managedAuditLogSensitiveFields: nil,
+            managedAuditLogAllowDecisions: nil
         )
 
         #expect(repo.auditLogPrivacySetting().managedSensitiveFields == nil)
+    }
+}
+
+// MARK: - Audit log allow decisions
+
+@Suite("PolicyRepository audit log allow decisions")
+struct PolicyRepositoryAuditLogAllowDecisionsTests {
+    private let allowDecisionsFlagID = FeatureFlagID.auditLogAllowDecisionsLogged
+
+    @Test("allow decisions are omitted when the database has no allow decisions flag")
+    func omittedWithoutFlag() {
+        let repo = PolicyRepository(database: FakeDatabase())
+
+        #expect(repo.auditLogAllowDecisionsSetting() == AuditLogAllowDecisionsSetting(managedAllowDecisions: nil, userAllowDecisions: .omitted))
+    }
+
+    @Test("an enabled allow decisions flag makes the user setting logged")
+    func enabledFlagLoadsLogged() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .ok([FeatureFlag(id: allowDecisionsFlagID, name: "audit_log_allow_decisions_logged", enabled: true)])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .logged)
+    }
+
+    @Test("a suspect feature flag table keeps allow decisions omitted")
+    func suspectFlagsKeepOmitted() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .suspect([FeatureFlag(id: allowDecisionsFlagID, name: "audit_log_allow_decisions_logged", enabled: true)])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .omitted)
+    }
+
+    @Test("setting the user value saves the allow decisions flag with the other flags")
+    func setUserValueSavesFlag() {
+        let db = FakeDatabase()
+        let advancedMode = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
+        db.featureFlagsResult = .ok([advancedMode])
+        let repo = PolicyRepository(database: db)
+
+        repo.setUserAuditLogAllowDecisions(.logged)
+
+        #expect(db.savedFeatureFlags == [
+            advancedMode,
+            FeatureFlag(id: allowDecisionsFlagID, name: "audit_log_allow_decisions_logged", enabled: true),
+        ])
+        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .logged)
+    }
+
+    @Test("setting the user value twice keeps one allow decisions flag")
+    func setUserValueTwiceKeepsOneFlag() {
+        let db = FakeDatabase()
+        let repo = PolicyRepository(database: db)
+
+        repo.setUserAuditLogAllowDecisions(.logged)
+        repo.setUserAuditLogAllowDecisions(.omitted)
+
+        #expect(db.savedFeatureFlags == [
+            FeatureFlag(id: allowDecisionsFlagID, name: "audit_log_allow_decisions_logged", enabled: false),
+        ])
+    }
+
+    @Test("the managed value from init and resync is part of the setting")
+    func managedValueFromInitAndResync() {
+        let repo = PolicyRepository(database: FakeDatabase(), managedAuditLogAllowDecisions: .logged)
+        #expect(repo.auditLogAllowDecisionsSetting().managedAllowDecisions == .logged)
+
+        repo.resync(
+            managedRules: [],
+            managedAllowlist: [],
+            managedQuietList: [],
+            managedJailRules: [],
+            xprotectEntries: [],
+            managedDisabledBaselineSigningIDs: [],
+            managedAuditLogSensitiveFields: nil,
+            managedAuditLogAllowDecisions: nil
+        )
+
+        #expect(repo.auditLogAllowDecisionsSetting().managedAllowDecisions == nil)
     }
 }

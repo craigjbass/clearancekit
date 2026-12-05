@@ -24,6 +24,7 @@ struct XPCClientPushDeliveryTests {
             jailStore: JailStore(service: client, authenticate: approvedAuth),
             bundleUpdaterStore: BundleUpdaterStore(service: client, authenticate: approvedAuth),
             auditLogPrivacyStore: AuditLogPrivacyStore(service: client, authenticate: approvedAuth),
+            auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore(service: client, authenticate: approvedAuth),
             authorizationRequestWindow: AuthorizationRequestWindow()
         )
         client.attachPushReceivers(receivers)

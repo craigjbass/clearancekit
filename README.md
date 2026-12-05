@@ -70,7 +70,7 @@ ClearanceKit occupies a specific part of the macOS endpoint security space. Two 
 Two components work together:
 
 - **clearancekit.app** — SwiftUI sidebar app. Manages policies, displays live events, renders a real-time pipeline throughput graph, and communicates with the system extension over XPC.
-- **uk.craigbass.clearancekit.opfilter** — System extension (Endpoint Security). Runs three Endpoint Security clients: one for path-based policy enforcement that intercepts file-system authorization events (`ES_EVENT_TYPE_AUTH_OPEN`, `AUTH_RENAME`, `AUTH_UNLINK`, `AUTH_LINK`, `AUTH_CREATE`, `AUTH_TRUNCATE`, `AUTH_COPYFILE`, `AUTH_READDIR`, `AUTH_EXCHANGEDATA`, `AUTH_CLONE`), a dedicated jail client that tracks jailed processes by audit token and denies file access outside their allowed path prefixes, and a tamper-resistance client that blocks signal- and suspend-based attacks on opfilter itself (`AUTH_SIGNAL`, `AUTH_PROC_SUSPEND_RESUME`). All three evaluate policies and serve the GUI over XPC. opfilter writes one `FILE_ACCESS` line to the unified log for each file-access decision. By default, that line hides file paths, process paths and user names (see [Audit log privacy](#audit-log-privacy)).
+- **uk.craigbass.clearancekit.opfilter** — System extension (Endpoint Security). Runs three Endpoint Security clients: one for path-based policy enforcement that intercepts file-system authorization events (`ES_EVENT_TYPE_AUTH_OPEN`, `AUTH_RENAME`, `AUTH_UNLINK`, `AUTH_LINK`, `AUTH_CREATE`, `AUTH_TRUNCATE`, `AUTH_COPYFILE`, `AUTH_READDIR`, `AUTH_EXCHANGEDATA`, `AUTH_CLONE`), a dedicated jail client that tracks jailed processes by audit token and denies file access outside their allowed path prefixes, and a tamper-resistance client that blocks signal- and suspend-based attacks on opfilter itself (`AUTH_SIGNAL`, `AUTH_PROC_SUSPEND_RESUME`). All three evaluate policies and serve the GUI over XPC. By default, opfilter writes one `FILE_ACCESS` line to the unified log for each denied file access, and no line for an allowed file access. That line hides file paths, process paths and user names by default (see [Audit log privacy](#audit-log-privacy)).
 
 ### Event pipeline
 
@@ -186,6 +186,8 @@ log stream --predicate 'subsystem == "uk.craigbass.clearancekit.opfilter"' --lev
 ```
 
 ### Audit log privacy
+
+By default, opfilter writes a `FILE_ACCESS` line for a denied file access only. To also get a line for each allowed file access, turn on **Log Allowed Access in System Log** in the Setup view, or set the managed preference [`AuditLogAllowDecisions`](#auditlogallowdecisions--log-allowed-access-in-the-system-log). The ClearanceKit event view always shows allowed and denied access.
 
 By default, `log stream` and `log show` show `<private>` in place of file paths, process paths, process names, user names, group names, policy names and the user names in the ancestry. Each `FILE_ACCESS` line keeps `action`, `decision`, `access_type`, `operation_id`, `policy_version`, `pid`, `ppid`, `uid`, `gid`, `team_id`, `codesigning_id`, the ancestry signatures (`ancestry_tree`) and `dwell_ns`. The redacted fields are written with a hash mask, so two lines with the same path have the same hash.
 
@@ -326,6 +328,21 @@ When the profile sets the key, the profile value overrides the **Show Paths in S
 ```xml
 <key>AuditLogSensitiveFieldsPublic</key>
 <false/>
+```
+
+### AuditLogAllowDecisions — log allowed access in the system log
+
+Deliver a boolean under the `AuditLogAllowDecisions` preference key to set whether opfilter writes a `FILE_ACCESS` line to the unified log for each allowed file access. opfilter always writes a line for a denied file access.
+
+| Type | Description |
+|------|-------------|
+| bool | `true` writes a line for each allowed and each denied access. `false` writes a line for denied access only. |
+
+When the profile sets the key, the profile value overrides the **Log Allowed Access in System Log** setting in the app, and the app shows the setting as set by your organization. A value that is not a boolean (for example the integer `1`) writes denied access only. When the key is absent, the app setting applies, and its default is off.
+
+```xml
+<key>AuditLogAllowDecisions</key>
+<true/>
 ```
 
 ### GlobalAncestorAllowlist — ancestor process bypass list

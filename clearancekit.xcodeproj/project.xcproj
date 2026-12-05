@@ -108,6 +108,7 @@
             "EndpointSecurity/LiveEndpointSecurityAPI.swift",
             "Info.plist",
             "Policy/ManagedAllowlistLoader.swift",
+            "Policy/ManagedAuditLogAllowDecisionsLoader.swift",
             "Policy/ManagedAuditLogSensitiveFieldsLoader.swift",
             "Policy/ManagedDisabledBaselineAllowlistLoader.swift",
             "Policy/ManagedPolicyLoader.swift",

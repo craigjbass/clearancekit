@@ -64,7 +64,7 @@ Filter orchestration, the two-stage pipeline, and audit output.
 - `FileAuthTypes` — `FileAuthEvent` and related types that carry a retained `es_message_t` through the pipeline.
 - `BoundedQueue` — the shared bounded queue primitive used by both stages.
 - `PostRespondHandler` — enqueues audit logging, TTY notification, and XPC broadcast onto `postRespondQueue` after `es_respond_*` has returned.
-- `AuditLogger` — structured denial logs to the unified log (`os.Logger`).
+- `AuditLogger` — structured `FILE_ACCESS` lines to the unified log (`os.Logger`). `PostRespondHandler` sends denied decisions always, and allowed decisions only when the `AuditLogAllowDecisions` setting is on (ADR-F15).
 - `TTYNotifier` — writes a denial message to the originating TTY if the process has one.
 - `AllowlistState` — thread-safe holder for the merged immediate + ancestor allowlists.
 - `PipelineMetrics` — atomic counters for the live throughput graph.

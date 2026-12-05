@@ -78,6 +78,7 @@ private func publishedEvent(
         quietListProvider: { quietList },
         auditLogger: FakeAuditLogger(),
         auditLogSensitiveFieldsProvider: { .redacted },
+        auditLogAllowDecisionsProvider: { .omitted },
         ttyNotifier: FakeTTYNotifier(),
         currentTime: { fixedTime },
         onEvent: { capture.events.append($0) },
@@ -170,13 +171,14 @@ struct PostRespondHandlerOutputTests {
         let capture = EventCapture()
     }
 
-    private func postRespond(_ decision: PolicyDecision, event: FileAuthEvent) -> Outputs {
+    private func postRespond(_ decision: PolicyDecision, event: FileAuthEvent, allowDecisions: AuditLogAllowDecisions = .omitted) -> Outputs {
         let outputs = Outputs()
         let queue = DispatchQueue(label: "test.post-respond.outputs")
         let handler = PostRespondHandler(
             quietListProvider: { [] },
             auditLogger: outputs.auditLogger,
             auditLogSensitiveFieldsProvider: { .redacted },
+            auditLogAllowDecisionsProvider: { allowDecisions },
             ttyNotifier: outputs.ttyNotifier,
             currentTime: { fixedTime },
             onEvent: { outputs.capture.events.append($0) },
@@ -198,15 +200,36 @@ struct PostRespondHandlerOutputTests {
         #expect(outputs.ttyNotifier.denials == [FakeTTYNotifier.Denial(path: "/protected/file", ttyPath: "/dev/ttys001")])
     }
 
-    @Test("an allowed event writes an audit entry and no terminal denial")
-    func allowedEventWritesNoTerminalDenial() {
+    @Test("an allowed event writes no audit entry and no terminal denial when allow decisions are omitted")
+    func allowedEventWritesNoAuditEntryByDefault() {
+        let event = makeFileEvent(signingID: "com.example.shell", teamID: "TEAM123", ttyPath: "/dev/ttys001")
+
+        let outputs = postRespond(.noRuleApplies, event: event, allowDecisions: .omitted)
+
+        #expect(outputs.auditLogger.entries == [])
+        #expect(outputs.ttyNotifier.denials == [])
+        #expect(outputs.capture.events.map(\.accessAllowed) == [true])
+    }
+
+    @Test("an allowed event writes an audit entry when allow decisions are logged")
+    func allowedEventWritesAuditEntryWhenLogged() {
         let correlationID = UUID()
         let event = makeFileEvent(signingID: "com.example.shell", teamID: "TEAM123", correlationID: correlationID, ttyPath: "/dev/ttys001")
 
-        let outputs = postRespond(.noRuleApplies, event: event)
+        let outputs = postRespond(.noRuleApplies, event: event, allowDecisions: .logged)
 
         #expect(outputs.auditLogger.entries == [FakeAuditLogger.Entry(path: "/protected/file", allowed: true, operationID: correlationID, sensitiveFields: .redacted)])
         #expect(outputs.ttyNotifier.denials == [])
+    }
+
+    @Test("a denied event writes an audit entry when allow decisions are omitted")
+    func deniedEventWritesAuditEntryWhenAllowDecisionsOmitted() {
+        let correlationID = UUID()
+        let event = makeFileEvent(signingID: "com.example.shell", teamID: "TEAM123", correlationID: correlationID)
+
+        let outputs = postRespond(deniedDecision(), event: event, allowDecisions: .omitted)
+
+        #expect(outputs.auditLogger.entries == [FakeAuditLogger.Entry(path: "/protected/file", allowed: false, operationID: correlationID, sensitiveFields: .redacted)])
     }
 
     @Test("the published event has the time from the injected clock")

@@ -501,6 +501,10 @@ public protocol ServiceProtocol {
     // AuditLogSensitiveFields) and pushes the setting to all GUI clients. The
     // reply is a JSON-encoded AuditLogPrivacyChangeOutcome.
     func setAuditLogSensitiveFields(_ sensitiveFieldsData: NSData, withReply reply: @escaping (NSData) -> Void)
+    // Sets the user value of the audit log allow decisions setting (a
+    // JSON-encoded AuditLogAllowDecisions) and pushes the setting to all GUI
+    // clients. The reply is a JSON-encoded AuditLogAllowDecisionsChangeOutcome.
+    func setAuditLogAllowDecisions(_ allowDecisionsData: NSData, withReply reply: @escaping (NSData) -> Void)
 }
 
 // MARK: - Client Protocol (exported by the GUI app for opfilter callbacks)
@@ -557,6 +561,9 @@ public protocol ClientProtocol {
     // Opfilter pushes the JSON-encoded AuditLogPrivacySetting on connect and
     // whenever the managed or the user value changes.
     func auditLogPrivacyUpdated(_ settingData: NSData)
+    // Opfilter pushes the JSON-encoded AuditLogAllowDecisionsSetting on connect
+    // and whenever the managed or the user value changes.
+    func auditLogAllowDecisionsUpdated(_ settingData: NSData)
     /// Opfilter calls this to request a Touch ID authorization decision from
     /// the GUI. The GUI must respond with `true` (allow and open a session)
     /// or `false` (deny) within `remainingSeconds`, otherwise opfilter fails

@@ -105,6 +105,8 @@ let xprotectEntries = enumerateXProtectEntries()
 let managedDisabledBaselineSigningIDs = ManagedDisabledBaselineAllowlistLoader.load().resolved(keeping: [])
 let managedAuditLogSensitiveFieldsLoader = ManagedAuditLogSensitiveFieldsLoader(preferencesDomain: XPCConstants.managedPreferencesDomain)
 let managedAuditLogSensitiveFields = managedAuditLogSensitiveFieldsLoader.load().profileSensitiveFields
+let managedAuditLogAllowDecisionsLoader = ManagedAuditLogAllowDecisionsLoader(preferencesDomain: XPCConstants.managedPreferencesDomain)
+let managedAuditLogAllowDecisions = managedAuditLogAllowDecisionsLoader.load().profileAllowDecisions
 let policyRepository = PolicyRepository(
     database: database,
     managedRules: managedRules,
@@ -113,13 +115,15 @@ let policyRepository = PolicyRepository(
     managedJailRules: managedJailRules,
     xprotectEntries: xprotectEntries,
     managedDisabledBaselineSigningIDs: managedDisabledBaselineSigningIDs,
-    managedAuditLogSensitiveFields: managedAuditLogSensitiveFields
+    managedAuditLogSensitiveFields: managedAuditLogSensitiveFields,
+    managedAuditLogAllowDecisions: managedAuditLogAllowDecisions
 )
 
 let postRespondHandler: PostRespondHandler = PostRespondHandler(
     quietListProvider: { policyRepository.mergedQuietList() },
     auditLogger: AuditLogger(accountNames: .system),
     auditLogSensitiveFieldsProvider: { policyRepository.auditLogPrivacySetting().effectiveSensitiveFields },
+    auditLogAllowDecisionsProvider: { policyRepository.auditLogAllowDecisionsSetting().effectiveAllowDecisions },
     ttyNotifier: TTYNotifier(),
     currentTime: Date.init,
     onEvent: { event in server.handleEvent(event) },
@@ -233,7 +237,8 @@ server.configure(XPCServer.ServerContext(
     jailInteractor: jailInteractor,
     adapter: adapter,
     jailAdapter: jailAdapter,
-    managedAuditLogSensitiveFieldsLoader: managedAuditLogSensitiveFieldsLoader
+    managedAuditLogSensitiveFieldsLoader: managedAuditLogSensitiveFieldsLoader,
+    managedAuditLogAllowDecisionsLoader: managedAuditLogAllowDecisionsLoader
 ))
 
 tamperResistanceAdapter.start()
@@ -257,7 +262,8 @@ managedDisabledBaselineSigningIDs=\(managedDisabledBaselineSigningIDs.isEmpty ? 
 jail=\(server.isJailEnabled ? "on" : "off", privacy: .public) \
 mcp=\(policyRepository.mcpEnabled ? "on" : "off", privacy: .public) \
 bundleProtection=\(policyRepository.bundleProtectionEnabled ? "on" : "off", privacy: .public) \
-advancedMode=\(policyRepository.advancedModeEnabled ? "on" : "off", privacy: .public)
+advancedMode=\(policyRepository.advancedModeEnabled ? "on" : "off", privacy: .public) \
+auditLogAllowDecisions=\(policyRepository.auditLogAllowDecisionsSetting().effectiveAllowDecisions.rawValue, privacy: .public)
 """)
 
 dispatchMain()

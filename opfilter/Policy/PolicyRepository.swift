@@ -131,6 +131,8 @@ final class PolicyRepository: @unchecked Sendable {
         var advancedModeEnabled: Bool = false
         var managedAuditLogSensitiveFields: AuditLogSensitiveFields?
         var userAuditLogSensitiveFields: AuditLogSensitiveFields = .redacted
+        var managedAuditLogAllowDecisions: AuditLogAllowDecisions?
+        var userAuditLogAllowDecisions: AuditLogAllowDecisions = .omitted
         var bundleUpdaterSignatures: [BundleUpdaterSignature] = []
     }
 
@@ -150,7 +152,8 @@ final class PolicyRepository: @unchecked Sendable {
         managedJailRules: [JailRule] = [],
         xprotectEntries: [AllowlistEntry] = [],
         managedDisabledBaselineSigningIDs: Set<String> = [],
-        managedAuditLogSensitiveFields: AuditLogSensitiveFields? = nil
+        managedAuditLogSensitiveFields: AuditLogSensitiveFields? = nil,
+        managedAuditLogAllowDecisions: AuditLogAllowDecisions? = nil
     ) {
         var initialState = State()
         initialState.managedRules = managedRules
@@ -160,6 +163,7 @@ final class PolicyRepository: @unchecked Sendable {
         initialState.xprotectEntries = xprotectEntries
         initialState.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
         initialState.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
+        initialState.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
 
         switch database.loadUserRulesResult() {
         case .ok(let rules):
@@ -211,13 +215,15 @@ final class PolicyRepository: @unchecked Sendable {
             initialState.bundleProtectionEnabled = flags.first(where: { $0.id == FeatureFlagID.bundleProtectionEnabled })?.enabled ?? true
             initialState.advancedModeEnabled = flags.first(where: { $0.id == FeatureFlagID.advancedModeEnabled })?.enabled ?? false
             initialState.userAuditLogSensitiveFields = auditLogSensitiveFields(from: flags)
+            initialState.userAuditLogAllowDecisions = auditLogAllowDecisions(from: flags)
         case .suspect:
             // Signature failure on feature flags: disable MCP (safe default),
             // keep bundle protection ON (kill-switch should default to maximum
             // protection if the row is missing or tampered with), and turn
             // advanced mode OFF (matches first-launch default). The audit log
-            // flag is left out, so the audit log redacts the sensitive fields.
-            logger.warning("PolicyRepository: Signature issue for feature_flags — disabling MCP server, leaving bundle protection enabled, disabling advanced mode, redacting audit log paths")
+            // flags are left out, so the audit log redacts the sensitive fields
+            // and writes denied accesses only.
+            logger.warning("PolicyRepository: Signature issue for feature_flags — disabling MCP server, leaving bundle protection enabled, disabling advanced mode, redacting audit log paths, omitting audit log allow decisions")
             initialState.featureFlags = [
                 FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: false),
                 FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: true),
@@ -258,7 +264,8 @@ final class PolicyRepository: @unchecked Sendable {
         managedJailRules: [JailRule],
         xprotectEntries: [AllowlistEntry],
         managedDisabledBaselineSigningIDs: Set<String>,
-        managedAuditLogSensitiveFields: AuditLogSensitiveFields?
+        managedAuditLogSensitiveFields: AuditLogSensitiveFields?,
+        managedAuditLogAllowDecisions: AuditLogAllowDecisions?
     ) {
         storage.withLock {
             $0.managedRules = managedRules
@@ -268,6 +275,7 @@ final class PolicyRepository: @unchecked Sendable {
             $0.xprotectEntries = xprotectEntries
             $0.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
             $0.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
+            $0.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
         }
     }
 
@@ -605,6 +613,43 @@ final class PolicyRepository: @unchecked Sendable {
 
     private static let auditLogSensitiveFieldsFlagName = "audit_log_sensitive_fields_public"
 
+    // MARK: - Audit log allow decisions
+
+    func auditLogAllowDecisionsSetting() -> AuditLogAllowDecisionsSetting {
+        storage.withLock {
+            AuditLogAllowDecisionsSetting(
+                managedAllowDecisions: $0.managedAuditLogAllowDecisions,
+                userAllowDecisions: $0.userAuditLogAllowDecisions
+            )
+        }
+    }
+
+    func setUserAuditLogAllowDecisions(_ allowDecisions: AuditLogAllowDecisions) {
+        let flag = FeatureFlag(
+            id: FeatureFlagID.auditLogAllowDecisionsLogged,
+            name: Self.auditLogAllowDecisionsFlagName,
+            enabled: allowDecisions == .logged
+        )
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let flags = storage.withLock { state -> [FeatureFlag] in
+            state.userAuditLogAllowDecisions = allowDecisions
+            state.featureFlags.removeAll { $0.id == FeatureFlagID.auditLogAllowDecisionsLogged }
+            state.featureFlags.append(flag)
+            return state.featureFlags
+        }
+        database.saveFeatureFlags(flags)
+    }
+
+    func encodedAuditLogAllowDecisionsSetting() -> NSData {
+        guard let data = try? JSONEncoder().encode(auditLogAllowDecisionsSetting()) else {
+            fatalError("PolicyRepository: Failed to encode audit log allow decisions setting — this is a bug")
+        }
+        return data as NSData
+    }
+
+    private static let auditLogAllowDecisionsFlagName = "audit_log_allow_decisions_logged"
+
     // MARK: - Bundle updater signatures
 
     func bundleUpdaterSignatures() -> [BundleUpdaterSignature] {
@@ -787,4 +832,9 @@ private func encodedSuspectRows<Row: Encodable>(_ rows: [Row]) -> NSData {
 private func auditLogSensitiveFields(from flags: [FeatureFlag]) -> AuditLogSensitiveFields {
     let isPublic = flags.first { $0.id == FeatureFlagID.auditLogSensitiveFieldsPublic }?.enabled ?? false
     return isPublic ? .visible : .redacted
+}
+
+private func auditLogAllowDecisions(from flags: [FeatureFlag]) -> AuditLogAllowDecisions {
+    let isLogged = flags.first { $0.id == FeatureFlagID.auditLogAllowDecisionsLogged }?.enabled ?? false
+    return isLogged ? .logged : .omitted
 }
