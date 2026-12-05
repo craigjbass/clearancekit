@@ -11,15 +11,6 @@ enum ProcessEnumerator {
         pids.compactMap(runningProcessInfo(forPID:))
     }
 
-    static func enumerateAll() -> [RunningProcessInfo] {
-        let estimated = proc_listallpids(nil, 0)
-        guard estimated > 0 else { return [] }
-        var pids = [pid_t](repeating: 0, count: Int(estimated) + 64)
-        let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
-        guard count > 0 else { return [] }
-        return pids.prefix(count).compactMap(runningProcessInfo(forPID:))
-    }
-
     private static func runningProcessInfo(forPID pid: pid_t) -> RunningProcessInfo? {
         guard pid > 0 else { return nil }
         var bsdInfo = proc_bsdinfo()

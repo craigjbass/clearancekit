@@ -430,28 +430,47 @@ final class XPCServer: NSObject, @unchecked Sendable {
     // MARK: - Jailed process query
 
     fileprivate func activeJailedProcesses() -> [RunningProcessInfo] {
-        guard let context else { return [] }
+        guard let context else {
+            logger.error("XPCServer: fetchActiveJailedProcesses replied with no processes — the server is not configured yet")
+            return []
+        }
         return ProcessEnumerator.enumerate(pids: context.jailAdapter.activeJailedPIDs())
     }
 
     // MARK: - Process tree snapshot
 
     fileprivate func processTreeSnapshot() -> [RunningProcessInfo] {
-        guard let context else { return [] }
-        return context.processTree.allRecords().map { record in
-            RunningProcessInfo(
-                pid: record.identity.pid,
-                pidVersion: record.identity.pidVersion,
-                parentPID: record.parentIdentity.pid,
-                parentPIDVersion: record.parentIdentity.pidVersion,
-                path: record.path,
-                teamID: record.teamID,
-                signingID: record.signingID,
-                uid: record.uid,
-                gid: record.gid,
-                lifecycle: record.lifecycle
-            )
+        guard let context else {
+            logger.error("XPCServer: fetchProcessTree replied with no processes — the server is not configured yet")
+            return []
         }
+        return context.processTree.allRecords().map(runningProcessInfo(from:))
+    }
+
+    fileprivate func runningProcessList() -> [RunningProcessInfo] {
+        guard let context else {
+            logger.error("XPCServer: fetchProcessList replied with no processes — the server is not configured yet")
+            return []
+        }
+        return context.processTree.allRecords()
+            .filter { $0.lifecycle == .running }
+            .filter { !$0.path.isEmpty }
+            .map(runningProcessInfo(from:))
+    }
+
+    private func runningProcessInfo(from record: ProcessRecord) -> RunningProcessInfo {
+        RunningProcessInfo(
+            pid: record.identity.pid,
+            pidVersion: record.identity.pidVersion,
+            parentPID: record.parentIdentity.pid,
+            parentPIDVersion: record.parentIdentity.pidVersion,
+            path: record.path,
+            teamID: record.teamID,
+            signingID: record.signingID,
+            uid: record.uid,
+            gid: record.gid,
+            lifecycle: record.lifecycle
+        )
     }
 
     // MARK: - Discovery mode
@@ -889,7 +908,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
     func fetchProcessList(withReply reply: @escaping ([RunningProcessInfo]) -> Void) {
         guard let server else { reply([]); return }
         server.serverQueue.async {
-            reply(ProcessEnumerator.enumerateAll())
+            reply(server.runningProcessList())
         }
     }
 
