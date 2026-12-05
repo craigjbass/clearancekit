@@ -36,6 +36,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         let jailInteractor: JailFilterInteractor
         let adapter: ESInboundAdapter
         let jailAdapter: ESJailAdapter
+        let managedAuditLogSensitiveFieldsLoader: ManagedAuditLogSensitiveFieldsLoader
     }
 
     // MARK: - Stored state
@@ -397,6 +398,18 @@ final class XPCServer: NSObject, @unchecked Sendable {
         return .applied
     }
 
+    // MARK: - Audit log privacy mutations
+
+    fileprivate func setAuditLogSensitiveFields(_ sensitiveFields: AuditLogSensitiveFields) -> AuditLogPrivacyChangeOutcome {
+        guard let context else {
+            logger.error("XPCServer: setAuditLogSensitiveFields rejected — the server is not configured yet")
+            return .serviceNotConfigured
+        }
+        context.policyRepository.setUserAuditLogSensitiveFields(sensitiveFields)
+        broadcaster.broadcastToAllClients { $0.auditLogPrivacyUpdated(context.policyRepository.encodedAuditLogPrivacySetting()) }
+        return .applied
+    }
+
     // MARK: - Jailed process query
 
     fileprivate func activeJailedProcesses() -> [RunningProcessInfo] {
@@ -460,6 +473,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             let reloadedXProtect = enumerateXProtectEntries()
             let reloadedDisabledBaseline = ManagedDisabledBaselineAllowlistLoader.loadWithSync()
                 .resolved(keeping: context.policyRepository.managedDisabledBaselineSigningIDs())
+            let reloadedAuditLogSensitiveFields = context.managedAuditLogSensitiveFieldsLoader.loadWithSync().profileSensitiveFields
 
             context.policyRepository.resync(
                 managedRules: reloadedRules,
@@ -467,7 +481,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 managedQuietList: reloadedQuietList,
                 managedJailRules: reloadedJailRules,
                 xprotectEntries: reloadedXProtect,
-                managedDisabledBaselineSigningIDs: reloadedDisabledBaseline
+                managedDisabledBaselineSigningIDs: reloadedDisabledBaseline,
+                managedAuditLogSensitiveFields: reloadedAuditLogSensitiveFields
             )
 
             applyPolicyToFilter()
@@ -498,6 +513,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.advancedModeEnabledUpdated(context.policyRepository.advancedModeEnabled)
         proxy.bundleUpdaterSignaturesUpdated(context.policyRepository.encodedBundleUpdaterSignatures())
         proxy.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist())
+        proxy.auditLogPrivacyUpdated(context.policyRepository.encodedAuditLogPrivacySetting())
         proxy.serviceReady(true)
     }
 }
@@ -943,4 +959,30 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             reply(outcome == .applied)
         }
     }
+
+    func setAuditLogSensitiveFields(_ sensitiveFieldsData: NSData, withReply reply: @escaping (NSData) -> Void) {
+        guard let server else {
+            reply(encodedAuditLogPrivacyChangeOutcome(.serviceNotConfigured)); return
+        }
+        let sensitiveFields: AuditLogSensitiveFields
+        do {
+            sensitiveFields = try JSONDecoder().decode(AuditLogSensitiveFields.self, from: sensitiveFieldsData as Data)
+        } catch let error as DecodingError {
+            logger.error("XPCServer: setAuditLogSensitiveFields rejected — the request does not decode: \(String(describing: error), privacy: .private)")
+            reply(encodedAuditLogPrivacyChangeOutcome(.malformedRequest)); return
+        } catch {
+            fatalError("XPCServer: JSONDecoder threw an error that is not a DecodingError: \(error)")
+        }
+        server.serverQueue.async {
+            let outcome = server.setAuditLogSensitiveFields(sensitiveFields)
+            reply(encodedAuditLogPrivacyChangeOutcome(outcome))
+        }
+    }
+}
+
+private func encodedAuditLogPrivacyChangeOutcome(_ outcome: AuditLogPrivacyChangeOutcome) -> NSData {
+    guard let data = try? JSONEncoder().encode(outcome) else {
+        fatalError("XPCServer: Failed to encode an audit log privacy change outcome — this is a bug")
+    }
+    return data as NSData
 }

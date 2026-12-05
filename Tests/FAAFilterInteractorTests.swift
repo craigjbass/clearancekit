@@ -51,7 +51,7 @@ private func makeFAAInteractor(
     policyGeneration: PolicyGeneration = PolicyGeneration()
 ) -> FAAFilterInteractor {
     let allowlistState = AllowlistState(initialAllowlist: allowlist, initialAncestorAllowlist: ancestorAllowlist)
-    let postRespondHandler = PostRespondHandler(quietListProvider: { [] })
+    let postRespondHandler = PostRespondHandler(quietListProvider: { [] }, auditLogger: AuditLogger(accountNames: .system), auditLogSensitiveFieldsProvider: { .redacted })
     let ref = WeakBox<FAAFilterInteractor>()
     let pipeline = FileAuthPipeline(
         processTree: processTree,

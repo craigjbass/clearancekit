@@ -305,6 +305,19 @@ final class XPCClient: NSObject, ObservableObject {
         _ operation: String,
         _ send: (ServiceProtocol, @escaping (Bool) -> Void) -> Void
     ) async throws {
+        try await sendRequest(operation, send) { success in
+            guard success else {
+                logger.error("XPCClient: \(operation, privacy: .public) rejected by service")
+                throw PolicyServiceError.rejectedByService
+            }
+        }
+    }
+
+    private func sendRequest<Reply>(
+        _ operation: String,
+        _ send: (ServiceProtocol, @escaping (Reply) -> Void) -> Void,
+        accept: @escaping (Reply) throws -> Void
+    ) async throws {
         guard let connection else {
             logger.error("XPCClient: \(operation, privacy: .public) failed: not connected")
             throw PolicyServiceError.notConnected
@@ -320,14 +333,16 @@ final class XPCClient: NSObject, ObservableObject {
                 resumeOnce.runOnce { continuation.resume(throwing: PolicyServiceError.transportFailure) }
                 return
             }
-            send(service) { success in
+            send(service) { reply in
                 resumeOnce.runOnce {
-                    guard success else {
-                        logger.error("XPCClient: \(operation, privacy: .public) rejected by service")
-                        continuation.resume(throwing: PolicyServiceError.rejectedByService)
-                        return
+                    do {
+                        try accept(reply)
+                        continuation.resume()
+                    } catch let error as PolicyServiceError {
+                        continuation.resume(throwing: error)
+                    } catch {
+                        fatalError("XPCClient: a reply check threw an error that is not a PolicyServiceError: \(error)")
                     }
-                    continuation.resume()
                 }
             }
         }
@@ -446,6 +461,33 @@ final class XPCClient: NSObject, ObservableObject {
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) async throws {
         let data = try encodeForWrite(signingIDs, operation: "saveUserDisabledBaselineSigningIDs")
         try await sendWrite("saveUserDisabledBaselineSigningIDs") { $0.saveUserDisabledBaselineSigningIDs(data, withReply: $1) }
+    }
+
+    func setAuditLogSensitiveFields(_ sensitiveFields: AuditLogSensitiveFields) async throws {
+        let operation = "setAuditLogSensitiveFields"
+        let data = try encodeForWrite(sensitiveFields, operation: operation)
+        try await sendRequest(operation, { $0.setAuditLogSensitiveFields(data, withReply: $1) }) { outcomeData in
+            try Self.requireApplied(Self.decodedAuditLogPrivacyChangeOutcome(outcomeData), operation: operation)
+        }
+    }
+
+    private nonisolated static func decodedAuditLogPrivacyChangeOutcome(_ outcomeData: NSData) throws -> AuditLogPrivacyChangeOutcome {
+        do {
+            return try JSONDecoder().decode(AuditLogPrivacyChangeOutcome.self, from: outcomeData as Data)
+        } catch let error as DecodingError {
+            logger.error("XPCClient: setAuditLogSensitiveFields reply does not decode: \(String(describing: error), privacy: .private)")
+            throw PolicyServiceError.transportFailure
+        }
+    }
+
+    private nonisolated static func requireApplied(_ outcome: AuditLogPrivacyChangeOutcome, operation: String) throws {
+        switch outcome {
+        case .applied:
+            return
+        case .serviceNotConfigured, .malformedRequest:
+            logger.error("XPCClient: \(operation, privacy: .public) rejected by service: \(outcome.rawValue, privacy: .public)")
+            throw PolicyServiceError.rejectedByService
+        }
     }
 
     // MARK: - Process list
@@ -674,7 +716,7 @@ extension XPCClient: PolicyServiceProtocol {}
 
 extension XPCClient: ClientProtocol {
     nonisolated func folderOpened(_ event: FolderOpenEvent) {
-        logger.debug("XPCClient: Received folder open event: \(event.path, privacy: .public)")
+        logger.debug("XPCClient: Received folder open event: \(event.path, privacy: .private(mask: .hash))")
         Task { @MainActor in
             self.pendingEvents.append(event)
             if !event.accessAllowed {
@@ -893,6 +935,22 @@ extension XPCClient: ClientProtocol {
         }
         Task { @MainActor in
             AllowlistStore.shared.receivedDisabledBaselineAllowlist(disabled)
+        }
+    }
+
+    nonisolated func auditLogPrivacyUpdated(_ settingData: NSData) {
+        let setting: AuditLogPrivacySetting
+        do {
+            setting = try JSONDecoder().decode(AuditLogPrivacySetting.self, from: settingData as Data)
+        } catch let error as DecodingError {
+            logger.fault("XPCClient: Failed to decode audit log privacy setting — version mismatch, invalidating connection: \(String(describing: error), privacy: .private)")
+            Task { @MainActor in self.handleServiceVersionMismatch() }
+            return
+        } catch {
+            fatalError("XPCClient: JSONDecoder threw an error that is not a DecodingError: \(error)")
+        }
+        Task { @MainActor in
+            AuditLogPrivacyStore.shared.receivedSetting(setting)
         }
     }
 

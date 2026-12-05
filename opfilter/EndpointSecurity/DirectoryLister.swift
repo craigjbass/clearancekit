@@ -30,7 +30,7 @@ private func listingForOpenFailure(_ errorNumber: Int32, path: String) -> Direct
     case ENOENT, ENOTDIR:
         return .missing
     default:
-        logger.error("Cannot list \(path, privacy: .public): errno \(errorNumber)")
+        logger.error("Cannot list \(path, privacy: .private(mask: .hash)): errno \(errorNumber)")
         return .unreadable
     }
 }

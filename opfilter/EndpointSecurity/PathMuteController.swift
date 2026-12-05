@@ -207,7 +207,7 @@ final class PathMuteController: @unchecked Sendable {
     }
 
     private func logFailure(action: String, target: MuteTarget) {
-        logger.error("Failed to \(action, privacy: .public) target path \(target.path, privacy: .private) — the next update tries again")
+        logger.error("Failed to \(action, privacy: .public) target path \(target.path, privacy: .private(mask: .hash)) — the next update tries again")
     }
 }
 

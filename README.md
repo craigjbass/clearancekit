@@ -70,7 +70,7 @@ ClearanceKit occupies a specific part of the macOS endpoint security space. Two 
 Two components work together:
 
 - **clearancekit.app** — SwiftUI sidebar app. Manages policies, displays live events, renders a real-time pipeline throughput graph, and communicates with the system extension over XPC.
-- **uk.craigbass.clearancekit.opfilter** — System extension (Endpoint Security). Runs three Endpoint Security clients: one for path-based policy enforcement that intercepts file-system authorization events (`ES_EVENT_TYPE_AUTH_OPEN`, `AUTH_RENAME`, `AUTH_UNLINK`, `AUTH_LINK`, `AUTH_CREATE`, `AUTH_TRUNCATE`, `AUTH_COPYFILE`, `AUTH_READDIR`, `AUTH_EXCHANGEDATA`, `AUTH_CLONE`), a dedicated jail client that tracks jailed processes by audit token and denies file access outside their allowed path prefixes, and a tamper-resistance client that blocks signal- and suspend-based attacks on opfilter itself (`AUTH_SIGNAL`, `AUTH_PROC_SUSPEND_RESUME`). All three evaluate policies and serve the GUI over XPC.
+- **uk.craigbass.clearancekit.opfilter** — System extension (Endpoint Security). Runs three Endpoint Security clients: one for path-based policy enforcement that intercepts file-system authorization events (`ES_EVENT_TYPE_AUTH_OPEN`, `AUTH_RENAME`, `AUTH_UNLINK`, `AUTH_LINK`, `AUTH_CREATE`, `AUTH_TRUNCATE`, `AUTH_COPYFILE`, `AUTH_READDIR`, `AUTH_EXCHANGEDATA`, `AUTH_CLONE`), a dedicated jail client that tracks jailed processes by audit token and denies file access outside their allowed path prefixes, and a tamper-resistance client that blocks signal- and suspend-based attacks on opfilter itself (`AUTH_SIGNAL`, `AUTH_PROC_SUSPEND_RESUME`). All three evaluate policies and serve the GUI over XPC. opfilter writes one `FILE_ACCESS` line to the unified log for each file-access decision. By default, that line hides file paths, process paths and user names (see [Audit log privacy](#audit-log-privacy)).
 
 ### Event pipeline
 
@@ -185,6 +185,22 @@ View extension logs:
 log stream --predicate 'subsystem == "uk.craigbass.clearancekit.opfilter"' --level debug
 ```
 
+### Audit log privacy
+
+By default, `log stream` and `log show` show `<private>` in place of file paths, process paths, process names, user names, group names, policy names and the user names in the ancestry. Each `FILE_ACCESS` line keeps `action`, `decision`, `access_type`, `operation_id`, `policy_version`, `pid`, `ppid`, `uid`, `gid`, `team_id`, `codesigning_id`, the ancestry signatures (`ancestry_tree`) and `dwell_ns`. The redacted fields are written with a hash mask, so two lines with the same path have the same hash.
+
+**Caution:** the hash does not keep a path secret. Anyone can confirm a guessed path by hashing the guess.
+
+The redacted line has a different format from the line of earlier releases:
+
+- `secondary_path` is always present, and its value is empty when the operation has no secondary path.
+- `ancestry_tree` holds only the signatures, for example `(signature=:com.apple.zsh)`.
+- `ancestry_users` holds the user names of the ancestry.
+
+To get the earlier format with all fields visible, turn on **Show Paths in System Log** in the Setup view, or set the managed preference [`AuditLogSensitiveFieldsPublic`](#auditlogsensitivefieldspublic--show-paths-in-the-system-log). The ClearanceKit event view always shows the full detail.
+
+The `PIPELINE-DROP` and `SLOW-DROP` warnings, and the directory-listing and mute errors, also hide their paths. These lines always hide paths, whatever the setting.
+
 ### Too many Endpoint Security clients
 
 If `opfilter` logs `ES_NEW_CLIENT_RESULT_ERR_TOO_MANY_CLIENTS` at startup, the system-wide Endpoint Security client limit (48 slots, shared across every ES-based tool on the machine) has been exhausted. ClearanceKit itself takes three of those slots. Enumerate other installed system extensions with:
@@ -293,6 +309,23 @@ On a Mac without a profile, use the **Disable** button on a baseline entry in th
 <array>
     <string>com.apple.finder</string>
 </array>
+```
+
+### AuditLogSensitiveFieldsPublic — show paths in the system log
+
+**Caution:** any process that can read the unified log can read the paths and user names when this value is `true`.
+
+Deliver a boolean under the `AuditLogSensitiveFieldsPublic` preference key to set whether the `FILE_ACCESS` lines in the unified log show file paths, process paths and user names.
+
+| Type | Description |
+|------|-------------|
+| bool | `true` shows the sensitive fields in the format of earlier releases. `false` hides them. |
+
+When the profile sets the key, the profile value overrides the **Show Paths in System Log** setting in the app, and the app shows the setting as set by your organization. A value that is not a boolean (for example the integer `1`) hides the sensitive fields. When the key is absent, the app setting applies, and its default is off.
+
+```xml
+<key>AuditLogSensitiveFieldsPublic</key>
+<false/>
 ```
 
 ### GlobalAncestorAllowlist — ancestor process bypass list

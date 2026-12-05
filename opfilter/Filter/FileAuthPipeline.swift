@@ -100,7 +100,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             eventSignal.signal()
         case .full:
             metricsStorage.withLock { $0.eventBufferDropCount += 1 }
-            logger.warning("PIPELINE-DROP cid=\(event.correlationID) pid=\(event.processID) path=\(event.path, privacy: .public) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
+            logger.warning("PIPELINE-DROP cid=\(event.correlationID, privacy: .public) pid=\(event.processID, privacy: .public) path=\(event.path, privacy: .private(mask: .hash)) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
             respondToDroppedEvent(event, rules: rulesProvider(), allowlist: allowlistProvider())
         }
     }
@@ -236,7 +236,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         case .full:
             let event = workItem.fileEvent
             metricsStorage.withLock { $0.slowQueueDropCount += 1 }
-            logger.warning("SLOW-DROP cid=\(event.correlationID) pid=\(event.processID) path=\(event.path, privacy: .public) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
+            logger.warning("SLOW-DROP cid=\(event.correlationID, privacy: .public) pid=\(event.processID, privacy: .public) path=\(event.path, privacy: .private(mask: .hash)) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             respondToDroppedEvent(event, rules: workItem.rules, allowlist: workItem.allowlist)
         }

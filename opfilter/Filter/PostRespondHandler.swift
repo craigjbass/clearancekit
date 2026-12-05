@@ -12,15 +12,20 @@ final class PostRespondHandler: @unchecked Sendable {
 
     private let postRespondQueue: DispatchQueue
     private let quietListProvider: @Sendable () -> [QuietListEntry]
-    private let auditLogger = AuditLogger()
+    private let auditLogger: AuditLogger
+    private let auditLogSensitiveFieldsProvider: @Sendable () -> AuditLogSensitiveFields
     private let ttyNotifier = TTYNotifier()
     private var ttyDenialThrottle = TTYDenialThrottle(debounceInterval: PostRespondHandler.ttyDenialDebounceInterval)
 
     init(
         quietListProvider: @escaping @Sendable () -> [QuietListEntry],
+        auditLogger: AuditLogger,
+        auditLogSensitiveFieldsProvider: @escaping @Sendable () -> AuditLogSensitiveFields,
         postRespondQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.post-respond", qos: .background)
     ) {
         self.quietListProvider = quietListProvider
+        self.auditLogger = auditLogger
+        self.auditLogSensitiveFieldsProvider = auditLogSensitiveFieldsProvider
         self.postRespondQueue = postRespondQueue
     }
 
@@ -28,7 +33,8 @@ final class PostRespondHandler: @unchecked Sendable {
         postRespondQueue.async { [self] in
             let allowed = decision.isAllowed
 
-            auditLogger.log(decision, for: fileEvent, ancestors: ancestors, dwellNanoseconds: dwellNanoseconds, operationID: fileEvent.correlationID)
+            let auditEntry = auditLogger.entry(decision, for: fileEvent, ancestors: ancestors, dwellNanoseconds: dwellNanoseconds, operationID: fileEvent.correlationID)
+            auditLogger.log(auditEntry, sensitiveFields: auditLogSensitiveFieldsProvider())
 
             if !allowed {
                 writeTTYDenial(for: fileEvent)

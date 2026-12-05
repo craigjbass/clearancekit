@@ -447,6 +447,10 @@ public protocol ServiceProtocol {
     // Replaces the user list of baseline allowlist signing IDs to remove
     // (a JSON-encoded [String]) and pushes the result to all GUI clients.
     func saveUserDisabledBaselineSigningIDs(_ signingIDsData: NSData, withReply reply: @escaping (Bool) -> Void)
+    // Sets the user value of the audit log privacy setting (a JSON-encoded
+    // AuditLogSensitiveFields) and pushes the setting to all GUI clients. The
+    // reply is a JSON-encoded AuditLogPrivacyChangeOutcome.
+    func setAuditLogSensitiveFields(_ sensitiveFieldsData: NSData, withReply reply: @escaping (NSData) -> Void)
 }
 
 // MARK: - Client Protocol (exported by the GUI app for opfilter callbacks)
@@ -495,6 +499,9 @@ public protocol ClientProtocol {
     // Opfilter pushes the JSON-encoded DisabledBaselineAllowlist on connect
     // and whenever the managed or the user list changes.
     func disabledBaselineAllowlistUpdated(_ disabledData: NSData)
+    // Opfilter pushes the JSON-encoded AuditLogPrivacySetting on connect and
+    // whenever the managed or the user value changes.
+    func auditLogPrivacyUpdated(_ settingData: NSData)
     /// Opfilter calls this to request a Touch ID authorization decision from
     /// the GUI. The GUI must respond with `true` (allow and open a session)
     /// or `false` (deny) within `remainingSeconds`, otherwise opfilter fails

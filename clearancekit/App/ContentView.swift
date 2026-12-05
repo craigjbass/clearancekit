@@ -268,6 +268,8 @@ struct SetupView: View {
             fullDiskAccessRow
             Divider()
             connectionStatusRow
+            Divider()
+            AuditLogPrivacyRow(store: AuditLogPrivacyStore.shared)
             Spacer()
             Divider()
             versionRow

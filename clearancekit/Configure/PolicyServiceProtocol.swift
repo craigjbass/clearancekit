@@ -25,6 +25,7 @@ protocol PolicyServiceProtocol: AnyObject {
     func setJailEnabled(_ enabled: Bool) async throws
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) async throws
+    func setAuditLogSensitiveFields(_ sensitiveFields: AuditLogSensitiveFields) async throws
 }
 
 /// A function that authenticates the user before a sensitive mutation is applied.

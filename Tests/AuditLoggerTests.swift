@@ -9,7 +9,10 @@ import Foundation
 @Suite("AuditLogger")
 struct AuditLoggerTests {
 
-    private let auditLogger = AuditLogger()
+    private let auditLogger = AuditLogger(accountNames: AccountNameResolver(
+        userName: { uid in ["0": "root", "501": "alice"]["\(uid)"] ?? "\(uid)" },
+        groupName: { gid in ["0": "wheel", "20": "staff"]["\(gid)"] ?? "\(gid)" }
+    ))
 
     private func makeFileEvent(
         path: String = "/protected/file.txt",
@@ -48,13 +51,13 @@ struct AuditLoggerTests {
 
     @Test("entry starts with action=FILE_ACCESS")
     func entryStartsWithActionField() {
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.hasPrefix("action=FILE_ACCESS|"))
     }
 
     @Test("allowed decision produces ALLOW tag")
     func allowedDecisionProducesAllowTag() {
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|decision=ALLOW|"))
     }
 
@@ -67,14 +70,14 @@ struct AuditLoggerTests {
             allowedCriteria: "",
             checkedProcess: .itself
         )
-        let entry = auditLogger.formatEntry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|decision=DENIED|"))
     }
 
     @Test("entry includes path and process path fields")
     func entryIncludesPathFields() {
         let event = makeFileEvent(path: "/some/path/file.db", processPath: "/usr/bin/myapp")
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|path=/some/path/file.db|"))
         #expect(entry.contains("|processpath=/usr/bin/myapp|"))
         #expect(entry.contains("|process=myapp|"))
@@ -82,34 +85,34 @@ struct AuditLoggerTests {
 
     @Test("entry includes access_type from operation")
     func entryIncludesAccessType() {
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: makeFileEvent(operation: .open), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(operation: .open), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|access_type=open|"))
     }
 
     @Test("entry includes pid and ppid fields")
     func entryIncludesPidFields() {
         let event = makeFileEvent(processID: 42, parentPID: 7)
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|pid=42|"))
         #expect(entry.contains("|ppid=7|"))
     }
 
     @Test("entry includes dwell_ns field")
     func entryIncludesDwellNanoseconds() {
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 42000)
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 42000).visibleLine
         #expect(entry.contains("|dwell_ns=42000"))
     }
 
     @Test("entry includes operation_id as a valid UUID")
     func entryIncludesValidOperationID() {
         let fixedID = UUID(uuidString: "12345678-1234-1234-1234-123456789ABC")!
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0, operationID: fixedID)
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0, operationID: fixedID).visibleLine
         #expect(entry.contains("|operation_id=12345678-1234-1234-1234-123456789ABC|"))
     }
 
     @Test("empty ancestors produce empty ancestry tree marker")
     func emptyAncestorsProduceEmptyTreeMarker() {
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|ancestry_tree=()|"))
     }
 
@@ -119,7 +122,7 @@ struct AuditLoggerTests {
             AncestorInfo(path: "/usr/bin/shell", teamID: "ATEAM", signingID: "com.shell"),
             AncestorInfo(path: "/usr/bin/parent", teamID: "BTEAM", signingID: "com.parent"),
         ]
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: makeFileEvent(), ancestors: ancestors, dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: ancestors, dwellNanoseconds: 0).visibleLine
         let firstRange = entry.range(of: "ATEAM:com.shell")
         let secondRange = entry.range(of: "BTEAM:com.parent")
         #expect(firstRange != nil)
@@ -137,7 +140,7 @@ struct AuditLoggerTests {
             matchedCriterion: "process-path",
             checkedProcess: .itself
         )
-        let entry = auditLogger.formatEntry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|policy_version=\(BuildInfo.gitHash)|"))
     }
 
@@ -150,7 +153,7 @@ struct AuditLoggerTests {
             matchedCriterion: "process-path",
             checkedProcess: .itself
         )
-        let entry = auditLogger.formatEntry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|policy_version=user|"))
     }
 
@@ -163,20 +166,20 @@ struct AuditLoggerTests {
             matchedCriterion: "process-path",
             checkedProcess: .itself
         )
-        let entry = auditLogger.formatEntry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|policy_version=mdm|"))
     }
 
     @Test("globally allowed decision produces empty policy version")
     func globallyAllowedProducesEmptyPolicyVersion() {
-        let entry = auditLogger.formatEntry(.globallyAllowed, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.globallyAllowed, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|policy_version=|"))
     }
 
     @Test("entry includes team and signing ID fields")
     func entryIncludesSignatureFields() {
         let event = makeFileEvent(teamID: "MYTEAM", signingID: "com.example.myapp")
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|team_id=MYTEAM|"))
         #expect(entry.contains("|codesigning_id=com.example.myapp|"))
     }
@@ -184,7 +187,7 @@ struct AuditLoggerTests {
     @Test("invalid signature sentinel is used when both team and signing IDs are empty")
     func invalidSignatureSentinelWhenBothIDsEmpty() {
         let event = makeFileEvent(teamID: "", signingID: "")
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|team_id=\(invalidSignature)|"))
         #expect(entry.contains("|codesigning_id=\(invalidSignature)|"))
     }
@@ -192,7 +195,7 @@ struct AuditLoggerTests {
     @Test("empty team ID is logged as-is when signing ID is set")
     func emptyTeamIDLoggedAsIs() {
         let event = makeFileEvent(teamID: "", signingID: "com.apple.example")
-        let entry = auditLogger.formatEntry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(.noRuleApplies, for: event, ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|team_id=|"))
         #expect(entry.contains("|codesigning_id=com.apple.example|"))
     }
@@ -206,7 +209,47 @@ struct AuditLoggerTests {
             allowedCriteria: "",
             checkedProcess: .itself
         )
-        let entry = auditLogger.formatEntry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+        let entry = auditLogger.entry(decision, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
         #expect(entry.contains("|policy_name=my-policy-rule|"))
+    }
+
+    @Test("visible line with every field matches the format before redaction")
+    func visibleLineMatchesPreviousFormat() {
+        let event = makeFileEvent(path: "/Users/alice/secret.txt", processPath: "/usr/bin/cat", processID: 42, parentPID: 7, uid: 501, gid: 20)
+        let ancestors = [AncestorInfo(path: "/bin/zsh", teamID: "", signingID: "com.apple.zsh", uid: 501)]
+        let operationID = UUID(uuidString: "12345678-1234-1234-1234-123456789ABC")!
+
+        let line = auditLogger.entry(.noRuleApplies, for: event, ancestors: ancestors, dwellNanoseconds: 9, operationID: operationID).visibleLine
+
+        #expect(line == "action=FILE_ACCESS|policy_version=|policy_name=|path=/Users/alice/secret.txt|access_type=open|decision=ALLOW|operation_id=12345678-1234-1234-1234-123456789ABC|pid=42|ppid=7|process=cat|processpath=/usr/bin/cat|uid=501|user=alice|gid=20|group=staff|team_id=TEAM1|codesigning_id=com.example.app|ancestry_tree=(user=alice,signature=:com.apple.zsh)|dwell_ns=9")
+    }
+
+    @Test("redacted ancestry keeps the signatures and moves the user names to their own field")
+    func redactedAncestrySplitsSignaturesFromUserNames() {
+        let ancestors = [
+            AncestorInfo(path: "/bin/zsh", teamID: "", signingID: "com.apple.zsh", uid: 501),
+            AncestorInfo(path: "/sbin/launchd", teamID: "", signingID: "com.apple.xpc.launchd", uid: 0),
+        ]
+
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: ancestors, dwellNanoseconds: 0)
+
+        #expect(entry.ancestrySignatures == "(signature=:com.apple.zsh)->(signature=:com.apple.xpc.launchd)")
+        #expect(entry.ancestryUserNames == "(alice)->(root)")
+    }
+
+    @Test("redacted ancestry of no ancestors is the empty tree marker")
+    func redactedAncestryOfNoAncestorsIsEmptyMarker() {
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+
+        #expect(entry.ancestrySignatures == "()")
+        #expect(entry.ancestryUserNames == "()")
+    }
+
+    @Test("an event without a secondary path gives an empty secondary path field")
+    func noSecondaryPathGivesEmptyField() {
+        let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0)
+
+        #expect(entry.secondaryPath == "")
+        #expect(!entry.visibleLine.contains("secondary_path="))
     }
 }

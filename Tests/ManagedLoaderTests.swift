@@ -540,3 +540,45 @@ struct EnabledBaselineAllowlistTests {
         #expect(enabled.count == baselineAllowlist.count - 1)
     }
 }
+
+@Suite("parseManagedAuditLogSensitiveFieldsPublic")
+struct ManagedAuditLogSensitiveFieldsParserTests {
+    @Test("a missing preference is absent")
+    func missingPreferenceIsAbsent() {
+        #expect(parseManagedAuditLogSensitiveFieldsPublic(nil) == .absent)
+    }
+
+    @Test("true makes the sensitive fields visible")
+    func trueIsVisible() {
+        #expect(parseManagedAuditLogSensitiveFieldsPublic(true) == .sensitiveFields(.visible))
+    }
+
+    @Test("false keeps the sensitive fields redacted")
+    func falseIsRedacted() {
+        #expect(parseManagedAuditLogSensitiveFieldsPublic(false) == .sensitiveFields(.redacted))
+    }
+
+    @Test("a value that is not a plist boolean is malformed, including the integer 1")
+    func nonBooleanIsMalformed() {
+        #expect(parseManagedAuditLogSensitiveFieldsPublic("true") == .malformed)
+        #expect(parseManagedAuditLogSensitiveFieldsPublic(NSNumber(value: 1)) == .malformed)
+    }
+}
+
+@Suite("ManagedAuditLogSensitiveFieldsPreference.profileSensitiveFields")
+struct ManagedAuditLogSensitiveFieldsPreferenceTests {
+    @Test("absent resolves to no profile value")
+    func absentResolvesToNil() {
+        #expect(ManagedAuditLogSensitiveFieldsPreference.absent.profileSensitiveFields == nil)
+    }
+
+    @Test("malformed resolves to redacted, so a bad profile never shows the sensitive fields")
+    func malformedResolvesToRedacted() {
+        #expect(ManagedAuditLogSensitiveFieldsPreference.malformed.profileSensitiveFields == .redacted)
+    }
+
+    @Test("a value resolves to itself")
+    func valueResolvesToItself() {
+        #expect(ManagedAuditLogSensitiveFieldsPreference.sensitiveFields(.visible).profileSensitiveFields == .visible)
+    }
+}

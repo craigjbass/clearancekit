@@ -45,7 +45,7 @@ private func publishedEvent(
     quietList: [QuietListEntry] = baselineQuietList
 ) -> FolderOpenEvent? {
     let queue = DispatchQueue(label: "test.post-respond")
-    let handler = PostRespondHandler(quietListProvider: { quietList }, postRespondQueue: queue)
+    let handler = PostRespondHandler(quietListProvider: { quietList }, auditLogger: AuditLogger(accountNames: .system), auditLogSensitiveFieldsProvider: { .redacted }, postRespondQueue: queue)
     let capture = EventCapture()
     handler.onEvent = { capture.events.append($0) }
 

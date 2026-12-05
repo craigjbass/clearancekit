@@ -26,7 +26,7 @@ private func makeJailInteractor(
     processTree: ProcessTreeProtocol = FakeProcessTree()
 ) -> JailFilterInteractor {
     let allowlistState = AllowlistState(initialAllowlist: allowlist)
-    let postRespondHandler = PostRespondHandler(quietListProvider: { [] })
+    let postRespondHandler = PostRespondHandler(quietListProvider: { [] }, auditLogger: AuditLogger(accountNames: .system), auditLogSensitiveFieldsProvider: { .redacted })
     return JailFilterInteractor(
         initialJailRules: jailRules,
         allowlistState: allowlistState,

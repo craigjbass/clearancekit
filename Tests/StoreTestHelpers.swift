@@ -24,6 +24,7 @@ final class FakePolicyService: PolicyServiceProtocol {
     private(set) var removedQuietListEntryIDs: [UUID] = []
     private(set) var savedUserDisabledBaselineSigningIDs: [Set<String>] = []
     private(set) var savedBundleUpdaterSignatures: [[BundleUpdaterSignature]] = []
+    private(set) var savedAuditLogSensitiveFields: [AuditLogSensitiveFields] = []
 
     /// When set, every write throws this error and records nothing, as opfilter
     /// does when it replies `false`.
@@ -49,6 +50,7 @@ final class FakePolicyService: PolicyServiceProtocol {
     func addQuietListEntry(_ entry: QuietListEntry) async throws { try requireAccepted(); addedQuietListEntries.append(entry) }
     func removeQuietListEntry(entryID: UUID) async throws { try requireAccepted(); removedQuietListEntryIDs.append(entryID) }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) async throws { try requireAccepted(); savedUserDisabledBaselineSigningIDs.append(signingIDs) }
+    func setAuditLogSensitiveFields(_ sensitiveFields: AuditLogSensitiveFields) async throws { try requireAccepted(); savedAuditLogSensitiveFields.append(sensitiveFields) }
 }
 
 // MARK: - Auth helpers

@@ -74,6 +74,8 @@ let managedQuietList = ManagedQuietListLoader.load().resolved(keeping: [])
 let managedJailRules = ManagedJailRuleLoader.load()
 let xprotectEntries = enumerateXProtectEntries()
 let managedDisabledBaselineSigningIDs = ManagedDisabledBaselineAllowlistLoader.load().resolved(keeping: [])
+let managedAuditLogSensitiveFieldsLoader = ManagedAuditLogSensitiveFieldsLoader(preferencesDomain: XPCConstants.managedPreferencesDomain)
+let managedAuditLogSensitiveFields = managedAuditLogSensitiveFieldsLoader.load().profileSensitiveFields
 let policyRepository = PolicyRepository(
     database: database,
     managedRules: managedRules,
@@ -81,11 +83,14 @@ let policyRepository = PolicyRepository(
     managedQuietList: managedQuietList,
     managedJailRules: managedJailRules,
     xprotectEntries: xprotectEntries,
-    managedDisabledBaselineSigningIDs: managedDisabledBaselineSigningIDs
+    managedDisabledBaselineSigningIDs: managedDisabledBaselineSigningIDs,
+    managedAuditLogSensitiveFields: managedAuditLogSensitiveFields
 )
 
 let postRespondHandler = PostRespondHandler(
     quietListProvider: { policyRepository.mergedQuietList() },
+    auditLogger: AuditLogger(accountNames: .system),
+    auditLogSensitiveFieldsProvider: { policyRepository.auditLogPrivacySetting().effectiveSensitiveFields },
     postRespondQueue: postRespondQueue
 )
 let allowlistState = AllowlistState()
@@ -161,7 +166,8 @@ server.configure(XPCServer.ServerContext(
     faaInteractor: faaInteractor,
     jailInteractor: jailInteractor,
     adapter: adapter,
-    jailAdapter: jailAdapter
+    jailAdapter: jailAdapter,
+    managedAuditLogSensitiveFieldsLoader: managedAuditLogSensitiveFieldsLoader
 ))
 
 postRespondHandler.onEvent = { event in

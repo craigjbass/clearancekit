@@ -224,7 +224,8 @@ struct PolicyRepositoryTests {
             managedQuietList: [],
             managedJailRules: [],
             xprotectEntries: [],
-            managedDisabledBaselineSigningIDs: ["com.apple.lsd"]
+            managedDisabledBaselineSigningIDs: ["com.apple.lsd"],
+            managedAuditLogSensitiveFields: nil
         )
 
         let signingIDs = repo.mergedAllowlist().map(\.signingID)
@@ -598,7 +599,7 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: FakeDatabase(), managedRules: [initial])
         let replacement = makeRule(prefix: "/after", source: .mdm)
 
-        repo.resync(managedRules: [replacement], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [])
+        repo.resync(managedRules: [replacement], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil)
 
         let merged = repo.mergedRules()
         #expect(!merged.contains { $0.id == initial.id })
@@ -611,7 +612,7 @@ struct PolicyRepositoryTests {
         let replacement = makeQuietEntry(signingID: "after.noisy")
         let repo = PolicyRepository(database: FakeDatabase(), managedQuietList: [initial])
 
-        repo.resync(managedRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [])
+        repo.resync(managedRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil)
 
         #expect(repo.managedQuietList() == [replacement])
     }
@@ -720,5 +721,73 @@ struct PolicyRepositoryTests {
         let decoded = try JSONDecoder().decode([FAARule].self, from: data)
 
         #expect(decoded.contains { $0.id == managed.id })
+    }
+}
+
+// MARK: - Audit log privacy
+
+@Suite("PolicyRepository audit log privacy")
+struct PolicyRepositoryAuditLogPrivacyTests {
+    private let auditLogFlagID = FeatureFlagID.auditLogSensitiveFieldsPublic
+
+    @Test("sensitive fields are redacted when the database has no audit log flag")
+    func redactedWithoutFlag() {
+        let repo = PolicyRepository(database: FakeDatabase())
+
+        #expect(repo.auditLogPrivacySetting() == AuditLogPrivacySetting(managedSensitiveFields: nil, userSensitiveFields: .redacted))
+    }
+
+    @Test("an enabled audit log flag makes the user setting visible")
+    func enabledFlagLoadsVisible() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .ok([FeatureFlag(id: auditLogFlagID, name: "audit_log_sensitive_fields_public", enabled: true)])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .visible)
+    }
+
+    @Test("a suspect feature flag table keeps the sensitive fields redacted")
+    func suspectFlagsKeepRedacted() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .suspect([FeatureFlag(id: auditLogFlagID, name: "audit_log_sensitive_fields_public", enabled: true)])
+
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .redacted)
+    }
+
+    @Test("setting the user value saves the audit log flag with the other flags")
+    func setUserValueSavesFlag() {
+        let db = FakeDatabase()
+        let advancedMode = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
+        db.featureFlagsResult = .ok([advancedMode])
+        let repo = PolicyRepository(database: db)
+
+        repo.setUserAuditLogSensitiveFields(.visible)
+
+        #expect(db.savedFeatureFlags == [
+            advancedMode,
+            FeatureFlag(id: auditLogFlagID, name: "audit_log_sensitive_fields_public", enabled: true),
+        ])
+        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .visible)
+    }
+
+    @Test("the managed value from init and resync is part of the setting")
+    func managedValueFromInitAndResync() {
+        let repo = PolicyRepository(database: FakeDatabase(), managedAuditLogSensitiveFields: .visible)
+        #expect(repo.auditLogPrivacySetting().managedSensitiveFields == .visible)
+
+        repo.resync(
+            managedRules: [],
+            managedAllowlist: [],
+            managedQuietList: [],
+            managedJailRules: [],
+            xprotectEntries: [],
+            managedDisabledBaselineSigningIDs: [],
+            managedAuditLogSensitiveFields: nil
+        )
+
+        #expect(repo.auditLogPrivacySetting().managedSensitiveFields == nil)
     }
 }
