@@ -187,9 +187,9 @@ final class ESJailAdapter {
                         jailPolicyGeneration.respondAllow(cacheable: nonJailedCache, decidedAt: policySnapshot) { cacheable in
                             switch operation {
                             case .open:
-                                es_respond_flags_result(esClient, message, UInt32.max, cacheable)
+                                checkResponse(es_respond_flags_result(esClient, message, UInt32.max, cacheable), client: .jail)
                             case .rename, .unlink, .link, .create, .truncate, .copyfile, .readdir, .exchangedata, .clone:
-                                es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, cacheable)
+                                checkResponse(es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, cacheable), client: .jail)
                             }
                         }
                         es_release_message(message)
@@ -198,42 +198,42 @@ final class ESJailAdapter {
 
                     switch operation {
                     case .open where message.pointee.event.open.file.pointee.path.data == nil:
-                        es_respond_flags_result(esClient, message, UInt32(message.pointee.event.open.fflag), false)
+                        checkResponse(es_respond_flags_result(esClient, message, UInt32(message.pointee.event.open.fflag), false), client: .jail)
                         es_release_message(message)
                     case .open:
-                        interactor.handleJailEventSync(ESInboundAdapter.openFileEvent(from: message, esClient: esClient, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.openFileEvent(from: message, esClient: esClient, clientName: .jail, correlationID: correlationID), jailRuleID: ruleID)
                     case .rename:
                         let path = ESInboundAdapter.string(from: message.pointee.event.rename.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.renameDestinationPath(from: message.pointee.event.rename)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .rename, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .rename, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
                     case .unlink:
                         let path = ESInboundAdapter.string(from: message.pointee.event.unlink.target.pointee.path)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .unlink, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .unlink, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
                     case .link:
                         let path = ESInboundAdapter.string(from: message.pointee.event.link.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.linkDestinationPath(from: message.pointee.event.link)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .link, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .link, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
                     case .create:
                         let path = ESInboundAdapter.createEventPath(from: message.pointee.event.create)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .create, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .create, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
                     case .truncate:
                         let path = ESInboundAdapter.string(from: message.pointee.event.truncate.target.pointee.path)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .truncate, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .truncate, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
                     case .copyfile:
                         let path = ESInboundAdapter.string(from: message.pointee.event.copyfile.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.copyfileDestinationPath(from: message.pointee.event.copyfile)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .copyfile, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .copyfile, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
                     case .readdir:
                         let path = ESInboundAdapter.string(from: message.pointee.event.readdir.target.pointee.path)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .readdir, accessKind: .read, path: path, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .readdir, accessKind: .read, path: path, correlationID: correlationID), jailRuleID: ruleID)
                     case .exchangedata:
                         let path = ESInboundAdapter.string(from: message.pointee.event.exchangedata.file1.pointee.path)
                         let secondaryPath = ESInboundAdapter.string(from: message.pointee.event.exchangedata.file2.pointee.path)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .exchangedata, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .exchangedata, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
                     case .clone:
                         let path = ESInboundAdapter.string(from: message.pointee.event.clone.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.cloneDestinationPath(from: message.pointee.event.clone)
-                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .clone, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
+                        interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, clientName: .jail, operation: .clone, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
                     }
                 }
             }
@@ -271,13 +271,13 @@ final class ESJailAdapter {
         rulesLock.withLock { $0 = rules }
         jailPolicyGeneration.advance()
         if let client {
-            es_clear_cache(client)
+            checkCacheClear(es_clear_cache(client), client: .jail)
         }
     }
 
     func clearCache() {
         guard let client else { return }
-        es_clear_cache(client)
+        checkCacheClear(es_clear_cache(client), client: .jail)
     }
 
     func activeJailedPIDs() -> Set<pid_t> {
@@ -316,7 +316,7 @@ final class ESJailAdapter {
         jailedProcessesLock.withLock {
             for entry in newlyJailed { $0[entry.key] = entry.ruleID }
         }
-        if let client { es_clear_cache(client) }
+        if let client { checkCacheClear(es_clear_cache(client), client: .jail) }
         logger.info("ESJailAdapter sweep: added \(newlyJailed.count, privacy: .public) untracked processes to jail")
 
         let seeds = newlyJailed.map { (pid: $0.pid, ruleID: $0.ruleID) }
@@ -349,7 +349,7 @@ final class ESJailAdapter {
                 jailedProcessesLock.withLock {
                     for (key, ruleID) in batch { $0[key] = ruleID }
                 }
-                if let client { es_clear_cache(client) }
+                if let client { checkCacheClear(es_clear_cache(client), client: .jail) }
                 logger.info("ESJailAdapter cascade: jailed \(batch.count, privacy: .public) descendant processes")
             }
 

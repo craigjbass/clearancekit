@@ -26,11 +26,11 @@ struct LiveEndpointSecurityAPI: EndpointSecurityAPI {
         return es_subscribe(client, &mutableEvents, UInt32(events.count))
     }
 
-    func respondAuthResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ result: es_auth_result_t, _ cacheable: Bool) {
+    func respondAuthResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ result: es_auth_result_t, _ cacheable: Bool) -> es_respond_result_t {
         es_respond_auth_result(client, message, result, cacheable)
     }
 
-    func respondFlagsResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ authorizedFlags: UInt32, _ cacheable: Bool) {
+    func respondFlagsResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ authorizedFlags: UInt32, _ cacheable: Bool) -> es_respond_result_t {
         es_respond_flags_result(client, message, authorizedFlags, cacheable)
     }
 
@@ -70,7 +70,7 @@ struct LiveEndpointSecurityAPI: EndpointSecurityAPI {
         es_invert_muting(client, type)
     }
 
-    func clearCache(_ client: OpaquePointer) {
+    func clearCache(_ client: OpaquePointer) -> es_clear_cache_result_t {
         es_clear_cache(client)
     }
 }

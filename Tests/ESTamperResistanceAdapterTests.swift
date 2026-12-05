@@ -198,15 +198,16 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
         return ES_RETURN_SUCCESS
     }
 
-    func respondAuthResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ result: es_auth_result_t, _ cacheable: Bool) {
+    func respondAuthResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ result: es_auth_result_t, _ cacheable: Bool) -> es_respond_result_t {
         lastAuthResult = result
         lastCacheable = cacheable
+        return ES_RESPOND_RESULT_SUCCESS
     }
 
     // MARK: Unused in tamper resistance tests
 
     func deleteClient(_ client: OpaquePointer) {}
-    func respondFlagsResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ authorizedFlags: UInt32, _ cacheable: Bool) {}
+    func respondFlagsResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ authorizedFlags: UInt32, _ cacheable: Bool) -> es_respond_result_t { ES_RESPOND_RESULT_SUCCESS }
     func retainMessage(_ message: UnsafePointer<es_message_t>) { retainCount += 1 }
     func releaseMessage(_ message: UnsafePointer<es_message_t>) { releaseCount += 1 }
     func mutePath(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t) {}
@@ -215,7 +216,7 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     func unmutePathEvents(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t, _ events: [es_event_type_t]) -> es_return_t { ES_RETURN_SUCCESS }
     func unmuteAllTargetPaths(_ client: OpaquePointer) {}
     func invertMuting(_ client: OpaquePointer, _ type: es_mute_inversion_type_t) {}
-    func clearCache(_ client: OpaquePointer) {}
+    func clearCache(_ client: OpaquePointer) -> es_clear_cache_result_t { ES_CLEAR_CACHE_RESULT_SUCCESS }
 
     // MARK: - Event simulation
 

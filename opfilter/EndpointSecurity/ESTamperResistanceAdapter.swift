@@ -65,7 +65,7 @@ final class ESTamperResistanceAdapter {
             switch kind {
             case .suspendResume:
                 guard let target = message.pointee.event.proc_suspend_resume.target else {
-                    esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, false)
+                    checkResponse(esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, false), client: .tamperResistance)
                     esAPI.releaseMessage(message)
                     return
                 }
@@ -75,7 +75,7 @@ final class ESTamperResistanceAdapter {
             }
 
             guard targetPID == ownPID else {
-                esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, true)
+                checkResponse(esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, true), client: .tamperResistance)
                 esAPI.releaseMessage(message)
                 return
             }
@@ -88,13 +88,13 @@ final class ESTamperResistanceAdapter {
 
             if sourcePID == ownPID || sourcePID == ownParentPID {
                 if isTrustedBySignature(sourceProcess) {
-                    esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, true)
+                    checkResponse(esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, true), client: .tamperResistance)
                 } else {
                     let sourcePIDVersion = sourceToken.val.6
                     let signingID = esString(sourceProcess.pointee.signing_id)
                     let teamID = resolvedTeamID(rawTeamID: esString(sourceProcess.pointee.team_id), platformStatus: PlatformBinaryStatus(isPlatformBinary: sourceProcess.pointee.is_platform_binary))
                     logger.fault("Blocking spoofed expected source (event: \(message.pointee.event_type.rawValue, privacy: .public), PID \(sourcePID, privacy: .public) version \(sourcePIDVersion, privacy: .public), signingID: \(signingID, privacy: .public), teamID: \(teamID, privacy: .public))")
-                    esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false)
+                    checkResponse(esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false), client: .tamperResistance)
                     onTamperDenied(TamperAttemptEvent(
                         sourcePID: sourcePID,
                         sourcePIDVersion: UInt32(sourcePIDVersion),
@@ -108,7 +108,7 @@ final class ESTamperResistanceAdapter {
                 let signingID = esString(sourceProcess.pointee.signing_id)
                 let teamID = resolvedTeamID(rawTeamID: esString(sourceProcess.pointee.team_id), platformStatus: PlatformBinaryStatus(isPlatformBinary: sourceProcess.pointee.is_platform_binary))
                 logger.fault("Preventing tamper attempt against opfilter (event: \(message.pointee.event_type.rawValue, privacy: .public), from PID \(sourcePID, privacy: .public) version \(sourcePIDVersion, privacy: .public), signingID: \(signingID, privacy: .public), teamID: \(teamID, privacy: .public))")
-                esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false)
+                checkResponse(esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false), client: .tamperResistance)
                 onTamperDenied(TamperAttemptEvent(
                     sourcePID: sourcePID,
                     sourcePIDVersion: UInt32(sourcePIDVersion),

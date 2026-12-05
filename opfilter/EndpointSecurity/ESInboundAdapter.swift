@@ -39,7 +39,7 @@ final class ESInboundAdapter {
             }
             switch kind {
             case .mountAuthorization:
-                es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, false)
+                checkResponse(es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, false), client: .fileAccess)
             case .mountNotification:
                 pathMuteController.requestDeferredRefresh()
             case .writeNotification:
@@ -64,7 +64,7 @@ final class ESInboundAdapter {
                 es_retain_message(message)
                 esAdapterQueue.async {
                     guard !Self.isXProtectEvent(message) else {
-                        es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, false)
+                        checkResponse(es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, false), client: .fileAccess)
                         es_release_message(message)
                         onXProtectChanged()
                         return
@@ -75,7 +75,7 @@ final class ESInboundAdapter {
                 es_retain_message(message)
                 esAdapterQueue.async {
                     logger.error("Path invariant not met. Got nil path.")
-                    es_respond_flags_result(esClient, message, UInt32(message.pointee.event.open.fflag), false)
+                    checkResponse(es_respond_flags_result(esClient, message, UInt32(message.pointee.event.open.fflag), false), client: .fileAccess)
                     es_release_message(message)
                 }
             case .fileAuthorization(let operation):
@@ -116,7 +116,7 @@ final class ESInboundAdapter {
         guard let client else { return }
         pathMuteController.updatePolicy(rules)
         interactor.updatePolicy(rules)
-        es_clear_cache(client)
+        checkCacheClear(es_clear_cache(client), client: .fileAccess)
     }
 
     /// Temporarily widens monitoring to deliver events for paths with no policy rules.
@@ -124,12 +124,12 @@ final class ESInboundAdapter {
     func setDiscoveryPaths(_ paths: [String]) {
         guard let client else { return }
         pathMuteController.setDiscoveryPaths(paths)
-        es_clear_cache(client)
+        checkCacheClear(es_clear_cache(client), client: .fileAccess)
     }
 
     func clearCache() {
         guard let client else { return }
-        es_clear_cache(client)
+        checkCacheClear(es_clear_cache(client), client: .fileAccess)
     }
 
     // A new entry in a wildcard directory is muted here, on the ES thread, before
@@ -194,47 +194,47 @@ final class ESInboundAdapter {
     private static func dispatchFileAuth(_ operation: FileOperation, from message: UnsafePointer<es_message_t>, esClient: OpaquePointer, interactor: FAAFilterInteractor, correlationID: UUID) {
         switch operation {
         case .open:
-            interactor.handleFileAuth(openFileEvent(from: message, esClient: esClient, correlationID: correlationID))
+            interactor.handleFileAuth(openFileEvent(from: message, esClient: esClient, clientName: .fileAccess, correlationID: correlationID))
         case .rename:
             let path = string(from: message.pointee.event.rename.source.pointee.path)
             let secondaryPath = renameDestinationPath(from: message.pointee.event.rename)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .rename, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .rename, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
         case .unlink:
             let path = string(from: message.pointee.event.unlink.target.pointee.path)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .unlink, accessKind: .write, path: path, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .unlink, accessKind: .write, path: path, correlationID: correlationID))
         case .link:
             let path = string(from: message.pointee.event.link.source.pointee.path)
             let secondaryPath = linkDestinationPath(from: message.pointee.event.link)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .link, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .link, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
         case .create:
             let path = createEventPath(from: message.pointee.event.create)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .create, accessKind: .write, path: path, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .create, accessKind: .write, path: path, correlationID: correlationID))
         case .truncate:
             let path = string(from: message.pointee.event.truncate.target.pointee.path)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .truncate, accessKind: .write, path: path, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .truncate, accessKind: .write, path: path, correlationID: correlationID))
         case .copyfile:
             let path = string(from: message.pointee.event.copyfile.source.pointee.path)
             let secondaryPath = copyfileDestinationPath(from: message.pointee.event.copyfile)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .copyfile, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .copyfile, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
         case .readdir:
             let path = string(from: message.pointee.event.readdir.target.pointee.path)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .readdir, accessKind: .read, path: path, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .readdir, accessKind: .read, path: path, correlationID: correlationID))
         case .exchangedata:
             let path = string(from: message.pointee.event.exchangedata.file1.pointee.path)
             let secondaryPath = string(from: message.pointee.event.exchangedata.file2.pointee.path)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .exchangedata, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .exchangedata, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
         case .clone:
             let path = string(from: message.pointee.event.clone.source.pointee.path)
             let secondaryPath = cloneDestinationPath(from: message.pointee.event.clone)
-            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .clone, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
+            interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, clientName: .fileAccess, operation: .clone, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
         }
     }
 
-    static func openFileEvent(from message: UnsafePointer<es_message_t>, esClient: OpaquePointer, correlationID: UUID = UUID()) -> FileAuthEvent {
+    static func openFileEvent(from message: UnsafePointer<es_message_t>, esClient: OpaquePointer, clientName: ESClientName, correlationID: UUID = UUID()) -> FileAuthEvent {
         let path = string(from: message.pointee.event.open.file.pointee.path)
         let kind = accessKind(forOpenFlags: Int32(message.pointee.event.open.fflag))
         let respond: @Sendable (_ allowed: Bool, _ cache: Bool) -> Void = { allowed, cache in
-            es_respond_flags_result(esClient, message, allowed ? UInt32.max : 0, cache)
+            checkResponse(es_respond_flags_result(esClient, message, allowed ? UInt32.max : 0, cache), client: clientName)
             es_release_message(message)
         }
         return fileAuthEvent(from: message, esClient: esClient, operation: .open, accessKind: kind, path: path, secondaryPath: nil, correlationID: correlationID, respond: respond)
@@ -243,6 +243,7 @@ final class ESInboundAdapter {
     static func fileAuthEvent(
         from message: UnsafePointer<es_message_t>,
         esClient: OpaquePointer,
+        clientName: ESClientName,
         operation: FileOperation,
         accessKind: AccessKind,
         path: String,
@@ -250,7 +251,7 @@ final class ESInboundAdapter {
         correlationID: UUID = UUID()
     ) -> FileAuthEvent {
         let respond: @Sendable (_ allowed: Bool, _ cache: Bool) -> Void = { allowed, cache in
-            es_respond_auth_result(esClient, message, allowed ? ES_AUTH_RESULT_ALLOW : ES_AUTH_RESULT_DENY, cache)
+            checkResponse(es_respond_auth_result(esClient, message, allowed ? ES_AUTH_RESULT_ALLOW : ES_AUTH_RESULT_DENY, cache), client: clientName)
             es_release_message(message)
         }
         return fileAuthEvent(from: message, esClient: esClient, operation: operation, accessKind: accessKind, path: path, secondaryPath: secondaryPath, correlationID: correlationID, respond: respond)
