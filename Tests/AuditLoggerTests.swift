@@ -61,7 +61,7 @@ struct AuditLoggerTests {
         let event = makeFileEvent(path: "/protected/file.txt", processPath: "/usr/bin/myapp", processID: 42, parentPID: 7)
         let operationID = UUID(uuidString: "12345678-1234-1234-1234-123456789ABC")!
 
-        let entry = auditLogger.formatEntry(decision, for: event, ancestors: [], dwellNanoseconds: 1500, operationID: operationID)
+        let entry = auditLogger.entry(decision, for: event, ancestors: [], dwellNanoseconds: 1500, operationID: operationID).visibleLine
 
         #expect(entry == "action=FILE_ACCESS|policy_version=user|policy_name=allow-rule|path=/protected/file.txt|access_type=open|decision=ALLOW|operation_id=12345678-1234-1234-1234-123456789ABC|pid=42|ppid=7|process=myapp|processpath=/usr/bin/myapp|uid=0|user=root|gid=0|group=wheel|team_id=TEAM1|codesigning_id=com.example.app|ancestry_tree=()|dwell_ns=1500")
     }
@@ -79,7 +79,7 @@ struct AuditLoggerTests {
         let ancestors = [AncestorInfo(path: "/bin/zsh", teamID: "ATEAM", signingID: "com.shell")]
         let operationID = UUID(uuidString: "ABCDEF01-2345-6789-ABCD-EF0123456789")!
 
-        let entry = auditLogger.formatEntry(decision, for: event, ancestors: ancestors, dwellNanoseconds: 0, operationID: operationID)
+        let entry = auditLogger.entry(decision, for: event, ancestors: ancestors, dwellNanoseconds: 0, operationID: operationID).visibleLine
 
         #expect(entry == "action=FILE_ACCESS|policy_version=mdm|policy_name=deny-rule|path=/protected/secret.db|access_type=unlink|decision=DENIED|operation_id=ABCDEF01-2345-6789-ABCD-EF0123456789|pid=9|ppid=3|process=intruder|processpath=/usr/bin/intruder|uid=0|user=root|gid=0|group=wheel|team_id=TEAM1|codesigning_id=com.example.app|ancestry_tree=(user=root,signature=ATEAM:com.shell)|dwell_ns=0")
     }
