@@ -7,6 +7,9 @@
 //
 
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "managed-config")
 
 enum ManagedListPreference<Entry> {
     case absent
@@ -30,7 +33,7 @@ func parseManagedList<Entry>(_ preferenceValue: Any?, entry parseEntry: ([String
     guard let items = preferenceValue as? [Any] else { return .malformed }
     return .entries(items.compactMap { item in
         guard let dictionary = item as? [String: Any] else {
-            NSLog("ManagedListPreference: Skipping an item that is not a dictionary")
+            logger.error("ManagedListPreference: Skipping an item that is not a dictionary")
             return nil
         }
         return parseEntry(dictionary)

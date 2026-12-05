@@ -37,11 +37,11 @@ enum ManagedJailRuleLoader {
     private static func logLoadedPreference(_ preference: ManagedListPreference<JailRule>) {
         switch preference {
         case .absent:
-            NSLog("ManagedJailRuleLoader: No managed JailRules found — running without managed jail tier")
+            logger.info("ManagedJailRuleLoader: No managed JailRules found — running without managed jail tier")
         case .entries(let rules):
-            NSLog("ManagedJailRuleLoader: Loaded %d managed jail rule(s)", rules.count)
+            logger.info("ManagedJailRuleLoader: Loaded \(rules.count, privacy: .public) managed jail rule(s)")
         case .malformed:
-            NSLog("ManagedJailRuleLoader: JailRules is not an array — keeping the previous managed jail rules")
+            logger.error("ManagedJailRuleLoader: JailRules is not an array — keeping the previous managed jail rules")
         }
     }
 }
