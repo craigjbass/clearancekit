@@ -83,6 +83,29 @@ struct FolderOpenEventCodingTests {
         #expect(decoded?.notificationPolicy == .notify)
     }
 
+    @Test("payload from an opfilter older than v4.2 without an operation decodes as open")
+    func missingOperationDecodesAsOpen() throws {
+        let decoded = try decodeLegacyEvent(notificationPolicyValue: nil)
+
+        #expect(decoded?.operation == "open")
+    }
+
+    @Test("payload from an opfilter older than v3.1 without an event ID decodes with a new event ID")
+    func missingEventIDDecodesWithNewEventID() throws {
+        let first = try decodeLegacyEvent(notificationPolicyValue: nil)
+        let second = try decodeLegacyEvent(notificationPolicyValue: nil)
+
+        #expect(first != nil)
+        #expect(second != nil)
+        #expect(first?.eventID != second?.eventID)
+    }
+
+    @Test("notification policy wire values stay fixed")
+    func notificationPolicyWireValues() {
+        #expect(NotificationPolicy.notify.rawValue == 0)
+        #expect(NotificationPolicy.quiet.rawValue == 1)
+    }
+
     private func decodeLegacyEvent(notificationPolicyValue: Int?) throws -> FolderOpenEvent? {
         let archiver = NSKeyedArchiver(requiringSecureCoding: true)
         archiver.setClassName("FolderOpenEvent", for: HandBuiltFolderOpenEvent.self)

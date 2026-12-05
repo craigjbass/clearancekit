@@ -138,6 +138,9 @@ public class FolderOpenEvent: NSObject, NSSecureCoding {
               let processPath = coder.decodeObject(of: NSString.self, forKey: "processPath") as String? else {
             return nil
         }
+        // An opfilter older than v3.1 sends no event ID, and the app needs
+        // one to list the event. An opfilter older than v4.2 sends no
+        // operation, because it reported only open events.
         self.eventID = (coder.decodeObject(of: NSUUID.self, forKey: "eventID") as UUID?) ?? UUID()
         self.operation = (coder.decodeObject(of: NSString.self, forKey: "operation") as String?) ?? "open"
         self.path = path
@@ -313,8 +316,9 @@ public class TamperAttemptEvent: NSObject, NSSecureCoding, @unchecked Sendable {
     }
 
     public required init?(coder: NSCoder) {
-        guard let timestamp = coder.decodeObject(of: NSDate.self, forKey: "timestamp") as Date? else { return nil }
-        self.eventID = (coder.decodeObject(of: NSUUID.self, forKey: "eventID") as UUID?) ?? UUID()
+        guard let timestamp = coder.decodeObject(of: NSDate.self, forKey: "timestamp") as Date?,
+              let eventID = coder.decodeObject(of: NSUUID.self, forKey: "eventID") as UUID? else { return nil }
+        self.eventID = eventID
         self.timestamp = timestamp
         self.sourcePID = coder.decodeInt32(forKey: "sourcePID")
         self.sourcePIDVersion = UInt32(bitPattern: coder.decodeInt32(forKey: "sourcePIDVersion"))
