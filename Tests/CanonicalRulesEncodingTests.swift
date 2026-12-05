@@ -87,7 +87,7 @@ struct CanonicalRulesEncodingTests {
         )
         let json = String(data: canonicalRulesJSON([rule]), encoding: .utf8) ?? ""
 
-        #expect(json.contains("\"enforceOnWriteOnly\":true"))
+        #expect(json == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"enforceOnWriteOnly":true,"id":"00000000-0000-0000-0000-000000000003","protectedPathPrefix":"\/etc\/ssh","source":"user"}]"#)
     }
 
     @Test("default-false requireValidSigning is omitted from canonical JSON")
@@ -131,7 +131,7 @@ struct CanonicalRulesEncodingTests {
         )
         let json = String(data: canonicalRulesJSON([rule]), encoding: .utf8) ?? ""
 
-        #expect(json.contains("\"requireValidSigning\":true"))
+        #expect(json == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"id":"00000000-0000-0000-0000-000000000006","protectedPathPrefix":"\/protected","requireValidSigning":true,"source":"user"}]"#)
     }
 
     @Test("default requiresAuthorization is omitted from canonical JSON")
@@ -159,8 +159,7 @@ struct CanonicalRulesEncodingTests {
         )
         let json = String(data: canonicalRulesJSON([rule]), encoding: .utf8) ?? ""
 
-        #expect(json.contains("\"requiresAuthorization\":true"))
-        #expect(json.contains("\"authorizationSessionDuration\":900"))
+        #expect(json == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"authorizationSessionDuration":900,"id":"00000000-0000-0000-0000-000000000008","protectedPathPrefix":"\/protected","requiresAuthorization":true,"source":"user"}]"#)
     }
 
     @Test("default authorizationSessionDuration (300) is omitted from canonical JSON")
@@ -187,8 +186,7 @@ struct CanonicalRulesEncodingTests {
         )
         let json = String(data: canonicalRulesJSON([rule]), encoding: .utf8) ?? ""
 
-        #expect(json.contains("authorizedSignatures"))
-        #expect(json.contains("ABCDE12345:com.example.app"))
+        #expect(json == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"authorizedSignatures":["ABCDE12345:com.example.app"],"id":"00000000-0000-0000-0000-00000000000A","protectedPathPrefix":"\/protected","source":"user"}]"#)
     }
 
     // MARK: - doubleStarParentMatching
@@ -241,7 +239,7 @@ struct CanonicalRulesEncodingTests {
         let encoded = canonicalRulesJSON([original])
         let decoded = try JSONDecoder().decode([FAARule].self, from: encoded)
 
-        #expect(String(data: encoded, encoding: .utf8)?.contains(#""doubleStarParentMatching":"all_nested_directories""#) == true)
+        #expect(String(data: encoded, encoding: .utf8) == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"doubleStarParentMatching":"all_nested_directories","id":"00000000-0000-0000-0000-00000000000D","protectedPathPrefix":"\/a\/**\/secret","source":"user"}]"#)
         #expect(decoded == [original])
     }
 
@@ -256,7 +254,7 @@ struct CanonicalRulesEncodingTests {
         let encoded = canonicalRulesJSON([original])
         let decoded = try JSONDecoder().decode([FAARule].self, from: encoded)
 
-        #expect(String(data: encoded, encoding: .utf8)?.contains(#""doubleStarParentMatching":"stop_at_double_star""#) == true)
+        #expect(String(data: encoded, encoding: .utf8) == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"doubleStarParentMatching":"stop_at_double_star","id":"00000000-0000-0000-0000-00000000000E","protectedPathPrefix":"\/a\/secret","source":"user"}]"#)
         #expect(decoded == [original])
     }
 
@@ -332,7 +330,7 @@ struct CanonicalRulesEncodingTests {
         let encoded = canonicalRulesJSON([original])
         let decoded = try JSONDecoder().decode([FAARule].self, from: encoded)
 
-        #expect(String(data: encoded, encoding: .utf8)?.contains(#""responsibleProcessChecks":[]"#) == true)
+        #expect(String(data: encoded, encoding: .utf8) == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"id":"00000000-0000-0000-0000-000000000011","protectedPathPrefix":"\/Users\/*\/goal","responsibleProcessChecks":[],"source":"user"}]"#)
         #expect(decoded[0].responsibleProcessChecks == [])
         #expect(decoded == [original])
     }
@@ -348,7 +346,7 @@ struct CanonicalRulesEncodingTests {
         let encoded = canonicalRulesJSON([original])
         let decoded = try JSONDecoder().decode([FAARule].self, from: encoded)
 
-        #expect(String(data: encoded, encoding: .utf8)?.contains(#""responsibleProcessChecks":["apple:com.apple.WebKit.Networking"]"#) == true)
+        #expect(String(data: encoded, encoding: .utf8) == #"[{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"id":"00000000-0000-0000-0000-000000000012","protectedPathPrefix":"\/Users\/*\/goal","responsibleProcessChecks":["apple:com.apple.WebKit.Networking"],"source":"user"}]"#)
         #expect(decoded == [original])
     }
 

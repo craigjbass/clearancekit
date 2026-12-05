@@ -35,8 +35,7 @@ struct MCPRuleChangeTests {
     func wildcardRefusalText() {
         let message = MCPToolFailure.wildcardResponsibleProcessCheck(ProcessSignature(teamID: appleTeamID, signingID: "*")).message
 
-        #expect(message.contains("apple:*"))
-        #expect(message.contains("responsible_process_checks"))
+        #expect(message == "The rule was not saved. The responsible_process_checks entry \"apple:*\" contains a wildcard. List each process by team ID and signing ID.")
     }
 
     @Test("add without responsible_process_checks gives the default list")

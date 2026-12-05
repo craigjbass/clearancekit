@@ -776,8 +776,7 @@ struct AccessEvaluationTests {
         let sig = ProcessSignature(teamID: "TEAM1", signingID: "com.allowed")
         let rules = [ruleProtecting("/secret", allowedSignatures: [sig])]
         let decision = await decide(rules: rules, path: "/secret/file", processPath: "/evil", teamID: "BAD", signingID: "com.evil")
-        #expect(decision.reason.contains("/secret"))
-        #expect(decision.reason.contains("TEAM1:com.allowed"))
+        #expect(decision.reason == "Denied by rule \"/secret\" — allowed: signatures: TEAM1:com.allowed")
     }
 
     // MARK: Policy evaluation — wildcard path rules
@@ -811,7 +810,7 @@ struct AccessEvaluationTests {
         let rules = [ruleProtecting("/protected", allowedProcessPaths: ["/usr/bin/safe"], allowedSignatures: [sig])]
         let decision = await decide(rules: rules, path: "/protected/file", processPath: "/usr/bin/safe", teamID: "TEAM1", signingID: "com.x")
         #expect(decision.isAllowed)
-        #expect(decision.reason.contains("process path"))
+        #expect(decision.reason == "Allowed: matched process path /usr/bin/safe")
     }
 
     // MARK: Policy evaluation — write-only rules

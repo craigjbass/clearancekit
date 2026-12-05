@@ -54,9 +54,7 @@ struct MCPAllowRiskGateTests {
     func refusalTextIsComplete() {
         let message = MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer).message
 
-        #expect(message.contains("Spotlight indexer"))
-        #expect(message.contains("acknowledge_allow_risk"))
-        #expect(message.contains("not saved"))
+        #expect(message == "The rule was not saved. It allows a Spotlight indexer. Spotlight indexers read files for any user on this Mac. If you allow an indexer, any account can read protected files with `mdimport` and search their contents with `mdfind`. To save the rule anyway, call the tool again with acknowledge_allow_risk: true.")
     }
 
     @Test("risky rule with the flag is accepted")
@@ -98,8 +96,6 @@ struct MCPAllowRiskGateTests {
     func webKitRefusalText() {
         let message = MCPToolFailure.allowRiskNotAcknowledged(.webKitService).message
 
-        #expect(message.contains("WebKit service"))
-        #expect(message.contains("acknowledge_allow_risk"))
-        #expect(message.contains("not saved"))
+        #expect(message == "The rule was not saved. It allows a WebKit service. Any app that shows web content can use WebKit services to read files this entry allows. To save the rule anyway, call the tool again with acknowledge_allow_risk: true.")
     }
 }

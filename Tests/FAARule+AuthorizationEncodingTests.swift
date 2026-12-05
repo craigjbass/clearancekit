@@ -36,14 +36,15 @@ struct FAARuleAuthorizationEncodingTests {
     @Test("omits sessionDuration from canonical JSON when equal to 300 default")
     func omitsDefaultSessionDurationFromCanonicalJSON() throws {
         let rule = FAARule(
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             protectedPathPrefix: "/Users/me/Secrets",
             requiresAuthorization: true,
             authorizationSessionDuration: 300
         )
-        let encoded = try JSONEncoder().encode(rule)
-        let json = String(data: encoded, encoding: .utf8) ?? ""
-        #expect(json.contains("requiresAuthorization"))
-        #expect(!json.contains("authorizationSessionDuration"))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let json = String(data: try encoder.encode(rule), encoding: .utf8)
+        #expect(json == #"{"allowedAncestorProcessPaths":[],"allowedAncestorSignatures":[],"allowedProcessPaths":[],"allowedSignatures":[],"id":"00000000-0000-0000-0000-000000000001","protectedPathPrefix":"\/Users\/me\/Secrets","requiresAuthorization":true,"source":"user"}"#)
     }
 
     @Test("decodes rule written by older build with no authorization keys")

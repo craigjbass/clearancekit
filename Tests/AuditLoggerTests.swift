@@ -49,6 +49,41 @@ struct AuditLoggerTests {
         )
     }
 
+    @Test("an allowed decision gives the exact audit line")
+    func allowedDecisionGivesExactLine() {
+        let decision = PolicyDecision.allowed(
+            ruleID: UUID(),
+            ruleName: "allow-rule",
+            ruleSource: .user,
+            matchedCriterion: "",
+            checkedProcess: .itself
+        )
+        let event = makeFileEvent(path: "/protected/file.txt", processPath: "/usr/bin/myapp", processID: 42, parentPID: 7)
+        let operationID = UUID(uuidString: "12345678-1234-1234-1234-123456789ABC")!
+
+        let entry = auditLogger.formatEntry(decision, for: event, ancestors: [], dwellNanoseconds: 1500, operationID: operationID)
+
+        #expect(entry == "action=FILE_ACCESS|policy_version=user|policy_name=allow-rule|path=/protected/file.txt|access_type=open|decision=ALLOW|operation_id=12345678-1234-1234-1234-123456789ABC|pid=42|ppid=7|process=myapp|processpath=/usr/bin/myapp|uid=0|user=root|gid=0|group=wheel|team_id=TEAM1|codesigning_id=com.example.app|ancestry_tree=()|dwell_ns=1500")
+    }
+
+    @Test("a denied decision gives the exact audit line")
+    func deniedDecisionGivesExactLine() {
+        let decision = PolicyDecision.denied(
+            ruleID: UUID(),
+            ruleName: "deny-rule",
+            ruleSource: .mdm,
+            allowedCriteria: "",
+            checkedProcess: .itself
+        )
+        let event = makeFileEvent(path: "/protected/secret.db", processPath: "/usr/bin/intruder", operation: .unlink, processID: 9, parentPID: 3)
+        let ancestors = [AncestorInfo(path: "/bin/zsh", teamID: "ATEAM", signingID: "com.shell")]
+        let operationID = UUID(uuidString: "ABCDEF01-2345-6789-ABCD-EF0123456789")!
+
+        let entry = auditLogger.formatEntry(decision, for: event, ancestors: ancestors, dwellNanoseconds: 0, operationID: operationID)
+
+        #expect(entry == "action=FILE_ACCESS|policy_version=mdm|policy_name=deny-rule|path=/protected/secret.db|access_type=unlink|decision=DENIED|operation_id=ABCDEF01-2345-6789-ABCD-EF0123456789|pid=9|ppid=3|process=intruder|processpath=/usr/bin/intruder|uid=0|user=root|gid=0|group=wheel|team_id=TEAM1|codesigning_id=com.example.app|ancestry_tree=(user=root,signature=ATEAM:com.shell)|dwell_ns=0")
+    }
+
     @Test("entry starts with action=FILE_ACCESS")
     func entryStartsWithActionField() {
         let entry = auditLogger.entry(.noRuleApplies, for: makeFileEvent(), ancestors: [], dwellNanoseconds: 0).visibleLine
