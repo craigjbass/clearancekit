@@ -166,15 +166,16 @@ enum MCPDispatcher {
         MCPSessionStore.shared.recordToolCall(sessionID: sessionID, tool: name)
         do {
             let result: JSONValue
-            switch name {
-            case "list_events":  result = try listEvents(args: args)
-            case "list_rules":   result = listRules()
-            case "add_rule":     result = try await addRule(args: args)
-            case "update_rule":  result = try await updateRule(args: args)
-            case "remove_rule":  result = try await removeRule(args: args)
-            case "list_presets": result = listPresets()
-            default:
+            guard let tool = MCPToolName(rawValue: name) else {
                 return MCPResponse(error: MCPRPCError(code: -32601, message: "Unknown tool: \(name)"), id: requestID)
+            }
+            switch tool {
+            case .listEvents:  result = try listEvents(args: args)
+            case .listRules:   result = listRules()
+            case .addRule:     result = try await addRule(args: args)
+            case .updateRule:  result = try await updateRule(args: args)
+            case .removeRule:  result = try await removeRule(args: args)
+            case .listPresets: result = listPresets()
             }
             return MCPResponse(result: result, id: requestID)
         } catch {
@@ -530,61 +531,73 @@ enum MCPDispatcher {
 
     // MARK: - Tool definitions
 
-    private static var toolDefinitions: [JSONValue] {[
-        toolDef(
-            name: "list_events",
-            description: "List recent file access events observed by ClearanceKit, grouped by unique process. Denied events appear first — these signing IDs need to be added to the rule. For each denied process, distinct deny patterns are shown with operation type, primary path, secondary path (for rename/link/copyfile/exchangedata/clone), and decision reason — the secondary path is essential for diagnosing dual-path denies. Supports * wildcard in path_prefix (e.g. /Users/*/Library/Mail).",
-            params: [
-                "path_prefix": (type: "string",  description: "Path prefix filter, supports * wildcard", required: false),
-                "limit":       (type: "integer", description: "Max unique processes to return (default 200, maximum 1000)", required: false)
-            ]
-        ),
-        toolDef(
-            name: "list_rules",
-            description: "List all active FAA rules: baseline (built-in), managed (MDM), and user rules.",
-            params: [:]
-        ),
-        toolDef(
-            name: "add_rule",
-            description: "Add a new user FAA rule. Requires Touch ID. Pass allowed_signatures: [] to create a blank discovery rule — ClearanceKit will deny and log all access, letting you collect signing IDs via list_events.",
-            params: [
-                "protected_path_prefix":  (type: "string",  description: "Path to protect (e.g. /Users/*/Library/Mail)", required: true),
-                "allowed_signatures":     (type: "array",   description: "Allowed signing IDs as [\"teamID:signingID\"]. Apple binaries: \"apple:com.apple.Foo\".", required: false),
-                "enforce_on_write_only":  (type: "boolean", description: "When true, the rule only enforces on writes (rename/unlink/link/create/truncate/copyfile/exchangedata/clone, plus opens with FWRITE/O_APPEND/O_TRUNC). Reads from any process pass through. Defaults to false.", required: false),
-                "double_star_parent_matching": (type: "string", description: "Only for patterns with a ** component. \"all_nested_directories\" (default): a rename, clone or copy of any directory that can hold a protected path needs this rule's permission. \"stop_at_double_star\": compatibility mode. Directories below ** can be moved or copied without this rule's permission, so protected files can be moved out of the protected location.", required: false),
-                "responsible_process_checks": (type: "array", description: responsibleProcessChecksParameterDescription(omittedMeans: "the default list: com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU, com.apple.WebKit.WebContent.CaptivePortal, com.apple.WebKit.WebContent.Development and com.apple.WebKit.WebContent.EnhancedSecurity"), required: false),
-                "id":                     (type: "string",  description: "Optional deterministic UUID (from APP_PROTECTIONS_PLAN.md allocation)", required: false),
-                "acknowledge_allow_risk": (type: "boolean", description: allowRiskParameterDescription, required: false)
-            ]
-        ),
-        toolDef(
-            name: "update_rule",
-            description: "Replace the allowed_signatures list on an existing user rule. Requires Touch ID. enforce_on_write_only, double_star_parent_matching and responsible_process_checks are preserved from the existing rule when omitted.",
-            params: [
-                "id":                     (type: "string",  description: "UUID of the user rule to update", required: true),
-                "allowed_signatures":     (type: "array",   description: "Complete new list of signatures as [\"teamID:signingID\"]", required: true),
-                "enforce_on_write_only":  (type: "boolean", description: "Optional override of the rule's write-only enforcement flag. Omit to preserve the current value.", required: false),
-                "double_star_parent_matching": (type: "string", description: "Optional: \"all_nested_directories\" or \"stop_at_double_star\" (compatibility mode, directories below ** can be moved or copied without this rule's permission). Omit to preserve the current value.", required: false),
-                "responsible_process_checks": (type: "array", description: responsibleProcessChecksParameterDescription(omittedMeans: "the current value of the rule"), required: false),
-                "acknowledge_allow_risk": (type: "boolean", description: allowRiskParameterDescription, required: false)
-            ]
-        ),
-        toolDef(
-            name: "remove_rule",
-            description: "Remove a user FAA rule by ID. Requires Touch ID.",
-            params: [
-                "id": (type: "string", description: "UUID of the user rule to remove", required: true)
-            ]
-        ),
-        toolDef(
-            name: "list_presets",
-            description: "List all built-in app protection presets with enabled state and per-rule UUIDs.",
-            params: [:]
-        )
-    ]}
+    private static var toolDefinitions: [JSONValue] {
+        MCPToolName.allCases.map(toolDefinition(for:))
+    }
+
+    private static func toolDefinition(for tool: MCPToolName) -> JSONValue {
+        switch tool {
+        case .listEvents:
+            return toolDef(
+                name: .listEvents,
+                description: "List recent file access events observed by ClearanceKit, grouped by unique process. Denied events appear first — these signing IDs need to be added to the rule. For each denied process, distinct deny patterns are shown with operation type, primary path, secondary path (for rename/link/copyfile/exchangedata/clone), and decision reason — the secondary path is essential for diagnosing dual-path denies. Supports * wildcard in path_prefix (e.g. /Users/*/Library/Mail).",
+                params: [
+                    "path_prefix": (type: "string",  description: "Path prefix filter, supports * wildcard", required: false),
+                    "limit":       (type: "integer", description: "Max unique processes to return (default 200, maximum 1000)", required: false)
+                ]
+            )
+        case .listRules:
+            return toolDef(
+                name: .listRules,
+                description: "List all active FAA rules: baseline (built-in), managed (MDM), and user rules.",
+                params: [:]
+            )
+        case .addRule:
+            return toolDef(
+                name: .addRule,
+                description: "Add a new user FAA rule. Requires Touch ID. Pass allowed_signatures: [] to create a blank discovery rule — ClearanceKit will deny and log all access, letting you collect signing IDs via list_events.",
+                params: [
+                    "protected_path_prefix":  (type: "string",  description: "Path to protect (e.g. /Users/*/Library/Mail)", required: true),
+                    "allowed_signatures":     (type: "array",   description: "Allowed signing IDs as [\"teamID:signingID\"]. Apple binaries: \"apple:com.apple.Foo\".", required: false),
+                    "enforce_on_write_only":  (type: "boolean", description: "When true, the rule only enforces on writes (rename/unlink/link/create/truncate/copyfile/exchangedata/clone, plus opens with FWRITE/O_APPEND/O_TRUNC). Reads from any process pass through. Defaults to false.", required: false),
+                    "double_star_parent_matching": (type: "string", description: "Only for patterns with a ** component. \"all_nested_directories\" (default): a rename, clone or copy of any directory that can hold a protected path needs this rule's permission. \"stop_at_double_star\": compatibility mode. Directories below ** can be moved or copied without this rule's permission, so protected files can be moved out of the protected location.", required: false),
+                    "responsible_process_checks": (type: "array", description: responsibleProcessChecksParameterDescription(omittedMeans: "the default list: com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU, com.apple.WebKit.WebContent.CaptivePortal, com.apple.WebKit.WebContent.Development and com.apple.WebKit.WebContent.EnhancedSecurity"), required: false),
+                    "id":                     (type: "string",  description: "Optional deterministic UUID (from APP_PROTECTIONS_PLAN.md allocation)", required: false),
+                    "acknowledge_allow_risk": (type: "boolean", description: allowRiskParameterDescription, required: false)
+                ]
+            )
+        case .updateRule:
+            return toolDef(
+                name: .updateRule,
+                description: "Replace the allowed_signatures list on an existing user rule. Requires Touch ID. enforce_on_write_only, double_star_parent_matching and responsible_process_checks are preserved from the existing rule when omitted.",
+                params: [
+                    "id":                     (type: "string",  description: "UUID of the user rule to update", required: true),
+                    "allowed_signatures":     (type: "array",   description: "Complete new list of signatures as [\"teamID:signingID\"]", required: true),
+                    "enforce_on_write_only":  (type: "boolean", description: "Optional override of the rule's write-only enforcement flag. Omit to preserve the current value.", required: false),
+                    "double_star_parent_matching": (type: "string", description: "Optional: \"all_nested_directories\" or \"stop_at_double_star\" (compatibility mode, directories below ** can be moved or copied without this rule's permission). Omit to preserve the current value.", required: false),
+                    "responsible_process_checks": (type: "array", description: responsibleProcessChecksParameterDescription(omittedMeans: "the current value of the rule"), required: false),
+                    "acknowledge_allow_risk": (type: "boolean", description: allowRiskParameterDescription, required: false)
+                ]
+            )
+        case .removeRule:
+            return toolDef(
+                name: .removeRule,
+                description: "Remove a user FAA rule by ID. Requires Touch ID.",
+                params: [
+                    "id": (type: "string", description: "UUID of the user rule to remove", required: true)
+                ]
+            )
+        case .listPresets:
+            return toolDef(
+                name: .listPresets,
+                description: "List all built-in app protection presets with enabled state and per-rule UUIDs.",
+                params: [:]
+            )
+        }
+    }
 
     private static func toolDef(
-        name: String,
+        name: MCPToolName,
         description: String,
         params: [String: (type: String, description: String, required: Bool)]
     ) -> JSONValue {
@@ -598,7 +611,7 @@ enum MCPDispatcher {
         }
         var schema: [String: JSONValue] = ["type": .string("object"), "properties": .object(properties)]
         if !required.isEmpty { schema["required"] = .array(required) }
-        return .object(["name": .string(name), "description": .string(description), "inputSchema": .object(schema)])
+        return .object(["name": .string(name.rawValue), "description": .string(description), "inputSchema": .object(schema)])
     }
 }
 
