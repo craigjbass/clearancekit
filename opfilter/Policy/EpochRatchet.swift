@@ -32,6 +32,11 @@ enum RatchetVerdict: Equatable {
     case unverifiable
 }
 
+enum UnsignedTableVerdict: Equatable {
+    case neverSaved
+    case signatureRemoved
+}
+
 enum EpochRatchet {
     /// Pure decision function. A missing keychain epoch is treated as a one-time
     /// forgiveness case (fresh install, keychain wipe) — we do not have a
@@ -56,6 +61,18 @@ enum EpochRatchet {
             return max(diskEpoch, keychainEpoch) &+ 1
         case .notFound, .unreadable:
             return diskEpoch &+ 1
+        }
+    }
+
+    /// Every save writes the signature row and then the keychain epoch. A
+    /// keychain epoch with no signature row on disk means the row was removed
+    /// after a save, so the table cannot be trusted.
+    static func unsignedTableVerdict(storedEpoch: StoredEpoch) -> UnsignedTableVerdict {
+        switch storedEpoch {
+        case .found:
+            return .signatureRemoved
+        case .notFound, .unreadable:
+            return .neverSaved
         }
     }
 }

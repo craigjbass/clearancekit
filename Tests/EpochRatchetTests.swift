@@ -57,3 +57,22 @@ struct EpochRatchetNextEpochTests {
         #expect(EpochRatchet.nextEpoch(diskEpoch: 4, storedEpoch: .unreadable(errSecInteractionNotAllowed)) == 5)
     }
 }
+
+@Suite("EpochRatchet.unsignedTableVerdict")
+struct EpochRatchetUnsignedTableVerdictTests {
+
+    @Test("a table with no signature row and no keychain epoch was never saved")
+    func noKeychainEpochMeansNeverSaved() {
+        #expect(EpochRatchet.unsignedTableVerdict(storedEpoch: .notFound) == .neverSaved)
+    }
+
+    @Test("a table with no signature row and a keychain epoch had its signature removed")
+    func keychainEpochMeansSignatureRemoved() {
+        #expect(EpochRatchet.unsignedTableVerdict(storedEpoch: .found(3)) == .signatureRemoved)
+    }
+
+    @Test("a table with no signature row and an unreadable keychain epoch was never saved")
+    func unreadableKeychainEpochMeansNeverSaved() {
+        #expect(EpochRatchet.unsignedTableVerdict(storedEpoch: .unreadable(errSecInteractionNotAllowed)) == .neverSaved)
+    }
+}

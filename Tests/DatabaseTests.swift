@@ -264,6 +264,57 @@ struct DatabaseTests {
         #expect(fixture.ratchetStore.epoch(forTable: "user_rules") == .notFound)
     }
 
+    @Test("a removed signature row loads as suspect when the keychain holds an epoch")
+    func removedSignatureRowWithKeychainEpochLoadsAsSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let rules = [makeRule()]
+        database.saveUserRules(rules)
+
+        database.execute("DELETE FROM data_signatures WHERE table_name = 'user_rules'")
+        let result = fixture.openDatabase().loadUserRulesResult()
+
+        #expect(isSuspect(result))
+        #expect(loadedRows(result) == rules)
+    }
+
+    @Test("an emptied table with its signature row removed loads as suspect when the keychain holds an epoch")
+    func emptiedTableWithKeychainEpochLoadsAsSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.saveUserJailRules([JailRule(id: UUID(), name: "Jail", source: .user, jailedSignature: ProcessSignature(teamID: "TEAM123456", signingID: "com.example.d"), allowedPathPrefixes: ["/tmp"])])
+
+        database.execute("DELETE FROM user_jail_rules")
+        database.execute("DELETE FROM data_signatures WHERE table_name = 'user_jail_rules'")
+
+        #expect(isSuspect(fixture.openDatabase().loadUserJailRulesResult()))
+    }
+
+    @Test("seeded feature flags with their signature row removed load as suspect when the keychain holds an epoch")
+    func seededFeatureFlagsWithKeychainEpochLoadAsSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.saveFeatureFlags(featureFlagsSeededByMigrations)
+
+        database.execute("DELETE FROM data_signatures WHERE table_name = 'feature_flags'")
+
+        #expect(isSuspect(database.loadFeatureFlagsResult()))
+    }
+
+    @Test("a table with no signature row loads as never saved when the keychain epoch is unreadable")
+    func unsignedEmptyTableWithUnreadableKeychainEpochLoadsAsNeverSaved() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+
+        fixture.ratchetStore.replaceStoredEpoch(.unreadable(errSecInteractionNotAllowed), forTable: "user_rules")
+
+        #expect(isOK(database.loadUserRulesResult()))
+    }
+
     @Test("feature flags seeded by the migrations load as verified on a new database")
     func seededFeatureFlagsLoadAsVerified() {
         let fixture = DatabaseFixture()

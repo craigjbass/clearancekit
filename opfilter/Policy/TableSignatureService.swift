@@ -74,6 +74,10 @@ struct TableSignatureService: Sendable {
         }
     }
 
+    func unsignedTableVerdict(table: String) -> UnsignedTableVerdict {
+        EpochRatchet.unsignedTableVerdict(storedEpoch: ratchetStore.epoch(forTable: table))
+    }
+
     func recordCommittedEpoch(_ epoch: UInt64, table: String) {
         ratchetStore.setEpoch(epoch, forTable: table)
     }

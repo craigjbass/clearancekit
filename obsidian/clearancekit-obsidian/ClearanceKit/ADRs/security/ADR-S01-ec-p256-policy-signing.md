@@ -41,3 +41,16 @@ Initial implementation introduced in `4bb6687`. ACL tightened and migration adde
 - The deprecated `SecKeychain*` APIs are used intentionally; the deprecation warning is accepted as known noise with no viable modern replacement for explicit keychain paths in the daemon context.
 - ACL migration runs once at daemon startup, gated by a marker file at `/Library/Application Support/clearancekit/.key-acl-v2`. Subsequent startups are a no-op.
 - Software-backed EC-P256 does not provide hardware key binding (unlike Secure Enclave); a root attacker who can modify opfilter's executable could extract the key. The ACL only prevents access by other processes, not offline extraction by a privileged attacker.
+
+## Update 2026-12-05: missing signature row with a keychain epoch
+
+Each save writes the signature row and its epoch to the database, and then writes the same epoch to the System Keychain (the epoch ratchet). Before this update, a table with no signature row and no rows loaded as `.uninitialized`. An attacker with root could delete the rows and the signature row of a table, and the table then loaded as "never saved" with no warning.
+
+Rule:
+
+- Keychain epoch present and signature row missing: the table loads as `.suspect`. The table fails closed and the GUI shows the signature warning.
+- Keychain epoch absent (or unreadable) and signature row missing: the table loads as before. An empty table is `.uninitialized`. A table with rows is `.suspect` unless the rows are the migration seed for `feature_flags`.
+
+`EpochRatchet.unsignedTableVerdict(storedEpoch:)` holds the decision. `TableSignatureService` reads the keychain epoch, and `Database.checkSignature` calls it when no signature row exists.
+
+Consequence: a reinstall that deletes the database but keeps the System Keychain items shows the signature warning for each table that had a save. Approve in the warning re-signs the tables that the warning shows, with an epoch above the keychain epoch. A suspect `feature_flags` table keeps its fail-closed defaults until the next flag change re-signs it.

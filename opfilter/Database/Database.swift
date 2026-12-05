@@ -797,8 +797,19 @@ final class Database {
 
     /// A table with no signature row has not been saved yet. The first save
     /// signs it. Migrations seed feature_flags with no signature, so those
-    /// exact rows also count as not saved yet.
+    /// exact rows also count as not saved yet. A keychain epoch for the table
+    /// shows that a save happened, so a missing signature row is then suspect.
     private func unsignedTableResult(table: SignedTable, content: Data) -> SignatureCheckResult {
+        switch signatureService.unsignedTableVerdict(table: table.name) {
+        case .signatureRemoved:
+            logger.error("Database: No signature for \(table.name, privacy: .public) but the keychain holds an epoch — treating as suspect")
+            return .suspect
+        case .neverSaved:
+            return unsavedTableResult(table: table, content: content)
+        }
+    }
+
+    private func unsavedTableResult(table: SignedTable, content: Data) -> SignatureCheckResult {
         guard tableHasRows(table) else { return .uninitialized }
         guard content == migrationSeedContent(of: table) else {
             logger.error("Database: No signature for \(table.name, privacy: .public) but table has rows — treating as suspect")
