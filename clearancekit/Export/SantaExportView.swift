@@ -21,8 +21,8 @@ private enum SantaExportStep: Int, ExportStep {
 }
 
 struct SantaExportView: View {
-    @StateObject private var policyStore = PolicyStore.shared
-    @StateObject private var jailStore = JailStore.shared
+    @EnvironmentObject private var policyStore: PolicyStore
+    @EnvironmentObject private var jailStore: JailStore
     @State private var step: SantaExportStep = .selectSources
     @State private var includeUserRules     = true
     @State private var includeManagedRules  = false

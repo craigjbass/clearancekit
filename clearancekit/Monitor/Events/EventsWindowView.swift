@@ -135,6 +135,9 @@ struct EventsWindowView: View {
 // MARK: - EventRow
 
 struct EventRow: View {
+    @EnvironmentObject private var jailStore: JailStore
+    @EnvironmentObject private var quietListStore: QuietListStore
+    @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var protectionStore: AppProtectionStore
     let event: FolderOpenEvent
     let isHighlighted: Bool
@@ -158,7 +161,7 @@ struct EventRow: View {
 
     private var isManagedEvent: Bool {
         guard let ruleID = event.matchedRuleID else { return false }
-        return PolicyStore.shared.managedRules.contains { $0.id == ruleID }
+        return policyStore.managedRules.contains { $0.id == ruleID }
     }
 
     /// True for any event matched by a read-only policy tier (baseline or managed).
@@ -188,13 +191,13 @@ struct EventRow: View {
 
     private var isJailedUserDeny: Bool {
         guard let ruleID = event.jailedRuleID, !event.accessAllowed else { return false }
-        return JailStore.shared.userRules.contains { $0.id == ruleID }
+        return jailStore.userRules.contains { $0.id == ruleID }
     }
 
     private var matchedRule: FAARule? {
         guard let ruleID = event.matchedRuleID else { return nil }
-        return PolicyStore.shared.userRules.first { $0.id == ruleID }
-            ?? PolicyStore.shared.managedRules.first { $0.id == ruleID }
+        return policyStore.userRules.first { $0.id == ruleID }
+            ?? policyStore.managedRules.first { $0.id == ruleID }
             ?? faaPolicy.first { $0.id == ruleID }
     }
 
@@ -300,7 +303,7 @@ struct EventRow: View {
                     .foregroundColor(event.accessAllowed ? .green : .red)
                 if isJailedUserDeny, let ruleID = event.jailedRuleID {
                     allowButton(label: event.path, itemKey: "jail-path", risk: .noKnownRisk) {
-                        try await JailStore.shared.allowPath(event.path, inRule: ruleID)
+                        try await jailStore.allowPath(event.path, inRule: ruleID)
                     }
                     .font(.system(.body, design: .monospaced))
                     .lineLimit(1)
@@ -424,7 +427,7 @@ struct EventRow: View {
                         itemKey: "process",
                         risk: target.allowRisk
                     ) {
-                        try await PolicyStore.shared.allowProcess(
+                        try await policyStore.allowProcess(
                             teamID: target.teamID,
                             signingID: target.signingID,
                             inRule: ruleID
@@ -446,7 +449,7 @@ struct EventRow: View {
         }
         if canQuietNotifications {
             allowButton(label: "Don't notify for this process", itemKey: "quiet", risk: .noKnownRisk) {
-                try await QuietListStore.shared.add(
+                try await quietListStore.add(
                     .quieting(processPath: target.processPath, signingID: target.signingID, teamID: target.teamID)
                 )
             }
@@ -483,7 +486,7 @@ struct EventRow: View {
                                         itemKey: "ancestor-\(index)",
                                         risk: eventSignatureAllowRisk(teamID: ancestor.teamID, signingID: ancestor.signingID)
                                     ) {
-                                        try await PolicyStore.shared.allowAncestor(
+                                        try await policyStore.allowAncestor(
                                             teamID: ancestor.teamID,
                                             signingID: ancestor.signingID,
                                             inRule: ruleID

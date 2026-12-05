@@ -10,7 +10,7 @@ import SwiftUI
 
 struct ProcessesView: View {
     @StateObject private var xpcClient = XPCClient.shared
-    @StateObject private var jailStore = JailStore.shared
+    @EnvironmentObject private var jailStore: JailStore
     @State private var knownProcesses = KnownJailedProcesses()
     @State private var activeProcessReadFailure: ServiceReadError? = nil
 
@@ -212,7 +212,7 @@ private struct JailedProcessRow: View {
 
 private struct DeniedJailAccessRow: View {
     let access: DeniedJailAccess
-    @StateObject private var jailStore = JailStore.shared
+    @EnvironmentObject private var jailStore: JailStore
     @State private var isAllowing = false
     @State private var writeError: Error? = nil
 
@@ -304,7 +304,7 @@ private struct DenyGroupRow: View {
     @State private var isAllowing = false
     @State private var writeError: Error? = nil
     @StateObject private var riskGate = AllowRiskGate()
-    @StateObject private var allowlistStore = AllowlistStore.shared
+    @EnvironmentObject private var allowlistStore: AllowlistStore
 
     private var displayTeamID: String {
         if group.teamID.isEmpty && group.signingID.isEmpty { return invalidSignature }
@@ -379,7 +379,7 @@ private struct DenyGroupRow: View {
                     Task {
                         defer { isAllowing = false }
                         do {
-                            try await AllowlistStore.shared.add(entry)
+                            try await allowlistStore.add(entry)
                         } catch {
                             if !BiometricAuth.isUserCancellation(error) { writeError = error }
                         }

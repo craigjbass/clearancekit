@@ -7,7 +7,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct PresetsView: View {
-    @StateObject private var policyStore = PolicyStore.shared
+    @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var protectionStore: AppProtectionStore
     @State private var errorMessage: String?
     @State private var isUpdatingAll = false
@@ -96,7 +96,7 @@ struct PresetsView: View {
             defer { isUpdatingAll = false }
             do {
                 let allRules = driftedPresets.flatMap(\.rules)
-                try await PolicyStore.shared.updateAll(allRules, reason: "Update all app protections to latest definitions")
+                try await policyStore.updateAll(allRules, reason: "Update all app protections to latest definitions")
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { errorMessage = error.localizedDescription }
             }
@@ -341,6 +341,7 @@ struct DiscoverySessionRow: View {
 // MARK: - CustomProtectionRow
 
 private struct CustomProtectionRow: View {
+    @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var protectionStore: AppProtectionStore
     let protection: AppProtection
     @State private var isToggling = false
@@ -427,7 +428,7 @@ private struct CustomProtectionRow: View {
 
     private var draftForEditing: ProtectionDraft {
         let currentRules = protection.ruleIDs.compactMap { ruleID in
-            PolicyStore.shared.userRules.first { $0.id == ruleID }
+            policyStore.userRules.first { $0.id == ruleID }
         }
         let rules = currentRules.isEmpty ? (protection.snapshotRules ?? []) : currentRules
         let info = AppBundleInfo(
@@ -505,6 +506,7 @@ private struct ManagedProtectionRow: View {
 // MARK: - PresetRow
 
 private struct PresetRow: View {
+    @EnvironmentObject private var policyStore: PolicyStore
     let preset: AppPreset
     let userRules: [FAARule]
 
@@ -594,9 +596,9 @@ private struct PresetRow: View {
             defer { isToggling = false }
             do {
                 if on {
-                    try await PolicyStore.shared.addAll(preset.rules, reason: "Enable \(preset.appName) data protection")
+                    try await policyStore.addAll(preset.rules, reason: "Enable \(preset.appName) data protection")
                 } else {
-                    try await PolicyStore.shared.removeAll(preset.rules, reason: "Disable \(preset.appName) data protection")
+                    try await policyStore.removeAll(preset.rules, reason: "Disable \(preset.appName) data protection")
                 }
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { authError = error }
@@ -609,7 +611,7 @@ private struct PresetRow: View {
         Task {
             defer { isUpdating = false }
             do {
-                try await PolicyStore.shared.updateAll(preset.rules, reason: "Update \(preset.appName) data protection to latest definition")
+                try await policyStore.updateAll(preset.rules, reason: "Update \(preset.appName) data protection to latest definition")
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { authError = error }
             }

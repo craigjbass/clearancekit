@@ -6,8 +6,8 @@
 import SwiftUI
 
 struct AllowlistView: View {
-    @StateObject private var allowlistStore = AllowlistStore.shared
-    @StateObject private var quietListStore = QuietListStore.shared
+    @EnvironmentObject private var allowlistStore: AllowlistStore
+    @EnvironmentObject private var quietListStore: QuietListStore
     @StateObject private var riskGate = AllowRiskGate()
     @State private var isAddingQuietEntry = false
     @State private var isAddingEntry = false

@@ -7,6 +7,8 @@ import AppKit
 import SwiftUI
 
 struct ProcessTreeWizardSheet: View {
+    @EnvironmentObject private var jailStore: JailStore
+    @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var protectionStore: AppProtectionStore
     let process: RunningProcessInfo
     @Environment(\.dismiss) private var dismiss
@@ -47,13 +49,13 @@ struct ProcessTreeWizardSheet: View {
             typePicker
         case .policyRule:
             RuleEditView(prefilledFrom: process, isSaving: saveGate.isWriting) { rule in
-                saveThenDismiss { try await PolicyStore.shared.add(rule) }
+                saveThenDismiss { try await policyStore.add(rule) }
             } onCancel: {
                 destination = nil
             }
         case .jailRule:
             JailRuleEditView(prefilledFrom: process, isSaving: saveGate.isWriting, onSave: { rule in
-                saveThenDismiss { try await JailStore.shared.add(rule) }
+                saveThenDismiss { try await jailStore.add(rule) }
             }, onCancel: {
                 destination = nil
             })

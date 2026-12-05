@@ -51,7 +51,7 @@ struct ContentView: View {
     @EnvironmentObject private var extensionManager: SystemExtensionManager
     @EnvironmentObject private var nav: NavigationState
     @EnvironmentObject private var protectionStore: AppProtectionStore
-    @ObservedObject private var policyStore = PolicyStore.shared
+    @EnvironmentObject private var policyStore: PolicyStore
     @State private var signatureIssue: PendingSignatureIssue? = nil
     @StateObject private var settingGate = WriteInProgressGate()
     @State private var settingError: Error? = nil
@@ -273,9 +273,10 @@ private enum ExtensionAction: String, Identifiable {
 // MARK: - SetupView
 
 struct SetupView: View {
+    @EnvironmentObject private var auditLogPrivacyStore: AuditLogPrivacyStore
     @StateObject private var xpcClient = XPCClient.shared
     @EnvironmentObject private var extensionManager: SystemExtensionManager
-    @StateObject private var jailStore = JailStore.shared
+    @EnvironmentObject private var jailStore: JailStore
     @State private var pendingExtensionAction: ExtensionAction?
     @State private var activeJailedProcesses: ProcessListState = .loading
 
@@ -289,7 +290,7 @@ struct SetupView: View {
             Divider()
             connectionStatusRow
             Divider()
-            AuditLogPrivacyRow(store: AuditLogPrivacyStore.shared)
+            AuditLogPrivacyRow(store: auditLogPrivacyStore)
             Spacer()
             Divider()
             versionRow

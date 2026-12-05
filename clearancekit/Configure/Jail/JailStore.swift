@@ -8,11 +8,6 @@ import Combine
 
 @MainActor
 final class JailStore: ObservableObject {
-    static let shared = JailStore(
-        service: XPCClient.shared,
-        authenticate: { try await BiometricAuth.authenticate(reason: $0) }
-    )
-
     @Published private(set) var managedRules: [JailRule] = []
     @Published private(set) var userRules: [JailRule] = []
     @Published private(set) var userRulesPushState: PushedListState = .awaitingFirstPush

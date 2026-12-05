@@ -46,6 +46,7 @@ final class XPCClient: NSObject, ObservableObject {
     var shouldResumeQuietEventStream: @MainActor () -> Bool = { false }
     var shouldResumeMetricsStream: @MainActor () -> Bool = { false }
 
+    private var pushReceivers: XPCPushReceivers?
     private var connection: NSXPCConnection?
     private var reconnectTimer: Timer?
     private var reconnectBackoff = ReconnectBackoff.standard
@@ -87,7 +88,19 @@ final class XPCClient: NSObject, ObservableObject {
         pendingTamperEvents.removeAll(keepingCapacity: true)
     }
 
+    func attachPushReceivers(_ receivers: XPCPushReceivers) {
+        pushReceivers = receivers
+    }
+
+    private func requirePushReceivers() -> XPCPushReceivers {
+        guard let pushReceivers else {
+            preconditionFailure("XPCClient: a push arrived before attachPushReceivers(_:)")
+        }
+        return pushReceivers
+    }
+
     func connect() {
+        precondition(pushReceivers != nil, "XPCClient: connect() called before attachPushReceivers(_:)")
         guard connection == nil else { return }
 
         logger.debug("XPCClient: Connecting to \(XPCConstants.serviceName, privacy: .public)")
@@ -792,19 +805,19 @@ extension XPCClient: ClientProtocol {
 
     nonisolated func managedRulesUpdated(_ rulesData: NSData) {
         decodePush([FAARule].self, from: rulesData, describedAs: "managed rules") { rules in
-            PolicyStore.shared.receivedManagedRules(rules)
+            self.requirePushReceivers().policyStore.receivedManagedRules(rules)
         }
     }
 
     nonisolated func userRulesUpdated(_ rulesData: NSData) {
         decodePush([FAARule].self, from: rulesData, describedAs: "user rules") { rules in
-            PolicyStore.shared.receivedUserRules(rules)
+            self.requirePushReceivers().policyStore.receivedUserRules(rules)
         }
     }
 
     nonisolated func managedAllowlistUpdated(_ allowlistData: NSData) {
         decodePush([AllowlistEntry].self, from: allowlistData, describedAs: "managed allowlist") { entries in
-            AllowlistStore.shared.receivedManagedEntries(entries)
+            self.requirePushReceivers().allowlistStore.receivedManagedEntries(entries)
         }
     }
 
@@ -833,49 +846,49 @@ extension XPCClient: ClientProtocol {
 
     nonisolated func userAllowlistUpdated(_ allowlistData: NSData) {
         decodePush([AllowlistEntry].self, from: allowlistData, describedAs: "user allowlist") { entries in
-            AllowlistStore.shared.receivedUserEntries(entries)
+            self.requirePushReceivers().allowlistStore.receivedUserEntries(entries)
         }
     }
 
     nonisolated func managedAncestorAllowlistUpdated(_ allowlistData: NSData) {
         decodePush([AncestorAllowlistEntry].self, from: allowlistData, describedAs: "managed ancestor allowlist") { entries in
-            AllowlistStore.shared.receivedManagedAncestorEntries(entries)
+            self.requirePushReceivers().allowlistStore.receivedManagedAncestorEntries(entries)
         }
     }
 
     nonisolated func userAncestorAllowlistUpdated(_ allowlistData: NSData) {
         decodePush([AncestorAllowlistEntry].self, from: allowlistData, describedAs: "user ancestor allowlist") { entries in
-            AllowlistStore.shared.receivedUserAncestorEntries(entries)
+            self.requirePushReceivers().allowlistStore.receivedUserAncestorEntries(entries)
         }
     }
 
     nonisolated func managedQuietListUpdated(_ quietListData: NSData) {
         decodePush([QuietListEntry].self, from: quietListData, describedAs: "managed quiet list") { entries in
-            QuietListStore.shared.receivedManagedEntries(entries)
+            self.requirePushReceivers().quietListStore.receivedManagedEntries(entries)
         }
     }
 
     nonisolated func quietListUpdated(_ quietListData: NSData) {
         decodePush([QuietListEntry].self, from: quietListData, describedAs: "user quiet list") { entries in
-            QuietListStore.shared.receivedUserEntries(entries)
+            self.requirePushReceivers().quietListStore.receivedUserEntries(entries)
         }
     }
 
     nonisolated func managedJailRulesUpdated(_ rulesData: NSData) {
         decodePush([JailRule].self, from: rulesData, describedAs: "managed jail rules") { rules in
-            JailStore.shared.receivedManagedRules(rules)
+            self.requirePushReceivers().jailStore.receivedManagedRules(rules)
         }
     }
 
     nonisolated func userJailRulesUpdated(_ rulesData: NSData) {
         decodePush([JailRule].self, from: rulesData, describedAs: "user jail rules") { rules in
-            JailStore.shared.receivedUserRules(rules)
+            self.requirePushReceivers().jailStore.receivedUserRules(rules)
         }
     }
 
     nonisolated func jailEnabledUpdated(_ enabled: Bool) {
         Task { @MainActor in
-            JailStore.shared.receivedJailEnabled(enabled)
+            self.requirePushReceivers().jailStore.receivedJailEnabled(enabled)
         }
     }
 
@@ -922,13 +935,13 @@ extension XPCClient: ClientProtocol {
 
     nonisolated func bundleUpdaterSignaturesUpdated(_ signaturesData: NSData) {
         decodePush([BundleUpdaterSignature].self, from: signaturesData, describedAs: "bundle updater signatures") { signatures in
-            BundleUpdaterStore.shared.receivedSignatures(signatures)
+            self.requirePushReceivers().bundleUpdaterStore.receivedSignatures(signatures)
         }
     }
 
     nonisolated func disabledBaselineAllowlistUpdated(_ disabledData: NSData) {
         decodePush(DisabledBaselineAllowlist.self, from: disabledData, describedAs: "disabled baseline allowlist") { disabled in
-            AllowlistStore.shared.receivedDisabledBaselineAllowlist(disabled)
+            self.requirePushReceivers().allowlistStore.receivedDisabledBaselineAllowlist(disabled)
         }
     }
 
@@ -944,7 +957,7 @@ extension XPCClient: ClientProtocol {
             fatalError("XPCClient: JSONDecoder threw an error that is not a DecodingError: \(error)")
         }
         Task { @MainActor in
-            AuditLogPrivacyStore.shared.receivedSetting(setting)
+            self.requirePushReceivers().auditLogPrivacyStore.receivedSetting(setting)
         }
     }
 
@@ -973,7 +986,7 @@ extension XPCClient: ClientProtocol {
                 protectedPaths: protectedPaths,
                 reply: reply
             )
-            AuthorizationRequestWindow.shared.enqueue(request)
+            self.requirePushReceivers().authorizationRequestWindow.enqueue(request)
         }
     }
 }

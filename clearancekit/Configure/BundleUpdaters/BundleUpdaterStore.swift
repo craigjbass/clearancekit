@@ -8,11 +8,6 @@ import Combine
 
 @MainActor
 final class BundleUpdaterStore: ObservableObject {
-    static let shared = BundleUpdaterStore(
-        service: XPCClient.shared,
-        authenticate: { try await BiometricAuth.authenticate(reason: $0) }
-    )
-
     @Published private(set) var signatures: [BundleUpdaterSignature] = []
     @Published private(set) var signaturesPushState: PushedListState = .awaitingFirstPush
 

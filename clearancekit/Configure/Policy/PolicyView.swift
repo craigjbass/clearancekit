@@ -8,7 +8,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct PolicyView: View {
-    @StateObject private var policyStore = PolicyStore.shared
+    @EnvironmentObject private var policyStore: PolicyStore
     @ObservedObject private var xpcClient = XPCClient.shared
     @EnvironmentObject private var protectionStore: AppProtectionStore
     @State private var editingRule: FAARule? = nil

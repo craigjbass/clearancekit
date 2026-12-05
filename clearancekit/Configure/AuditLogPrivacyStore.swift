@@ -11,11 +11,6 @@ import Combine
 
 @MainActor
 final class AuditLogPrivacyStore: ObservableObject {
-    static let shared = AuditLogPrivacyStore(
-        service: XPCClient.shared,
-        authenticate: { try await BiometricAuth.authenticate(reason: $0) }
-    )
-
     /// `nil` until opfilter pushes the setting after a connect.
     @Published private(set) var setting: AuditLogPrivacySetting?
 

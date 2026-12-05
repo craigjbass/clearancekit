@@ -11,7 +11,7 @@ import os
 private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "jail-view")
 
 struct JailView: View {
-    @StateObject private var store = JailStore.shared
+    @EnvironmentObject private var store: JailStore
     @ObservedObject private var xpcClient = XPCClient.shared
 
     @State private var editingRule: JailRule?
@@ -344,7 +344,7 @@ struct JailRuleEditView: View {
 // MARK: - JailImportExportPopover
 
 private struct JailImportExportPopover: View {
-    @StateObject private var store = JailStore.shared
+    @EnvironmentObject private var store: JailStore
     @State private var selectedIDs: Set<UUID> = []
     @State private var importStatusMessage: String?
     @State private var exportStatusMessage: String?

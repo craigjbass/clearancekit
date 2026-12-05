@@ -12,11 +12,6 @@ import Combine
 /// pushed down via XPC and forwards all mutations up to opfilter.
 @MainActor
 final class AllowlistStore: ObservableObject {
-    static let shared = AllowlistStore(
-        service: XPCClient.shared,
-        authenticate: { try await BiometricAuth.authenticate(reason: $0) }
-    )
-
     /// Baseline entries: compiled-in signing-ID rules plus XProtect executables
     /// discovered by scanning the bundle at launch. Always allowed; read-only in the GUI.
     @Published private(set) var baselineEntries: [AllowlistEntry] = baselineAllowlist + enumerateXProtectEntries()

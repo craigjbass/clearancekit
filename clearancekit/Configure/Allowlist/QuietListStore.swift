@@ -8,11 +8,6 @@ import Combine
 
 @MainActor
 final class QuietListStore: ObservableObject {
-    static let shared = QuietListStore(
-        service: XPCClient.shared,
-        authenticate: { try await BiometricAuth.authenticate(reason: $0) }
-    )
-
     let baselineEntries: [QuietListEntry] = baselineQuietList
     @Published private(set) var managedEntries: [QuietListEntry] = []
     @Published private(set) var userEntries: [QuietListEntry] = []

@@ -21,10 +21,10 @@ private enum ClearanceKitExportStep: Int, ExportStep {
 }
 
 struct ClearanceKitExportView: View {
-    @StateObject private var policyStore      = PolicyStore.shared
+    @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var protectionStore: AppProtectionStore
-    @StateObject private var jailStore        = JailStore.shared
-    @StateObject private var allowlistStore   = AllowlistStore.shared
+    @EnvironmentObject private var jailStore: JailStore
+    @EnvironmentObject private var allowlistStore: AllowlistStore
 
     // Policy step toggles
     @State private var includeUserRules          = true

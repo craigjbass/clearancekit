@@ -20,11 +20,6 @@ enum RuleUpdateOutcome: Equatable {
 
 @MainActor
 final class PolicyStore: ObservableObject {
-    static let shared = PolicyStore(
-        service: XPCClient.shared,
-        authenticate: { try await BiometricAuth.authenticate(reason: $0) }
-    )
-
     /// Compile-time baseline rules. These are enforced by opfilter first and
     /// cannot be modified through the GUI.
     @Published private(set) var baselineRules: [FAARule] = faaPolicy

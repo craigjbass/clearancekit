@@ -6,7 +6,7 @@
 import SwiftUI
 
 struct BundleUpdaterAllowlistView: View {
-    @StateObject private var store = BundleUpdaterStore.shared
+    @EnvironmentObject private var store: BundleUpdaterStore
     @ObservedObject private var xpcClient = XPCClient.shared
     @State private var isAddingEntry = false
     @State private var authError: Error? = nil

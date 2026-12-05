@@ -8,8 +8,6 @@ import LocalAuthentication
 
 @MainActor
 final class AuthorizationRequestWindow: NSObject {
-    static let shared = AuthorizationRequestWindow()
-
     struct AuthRequest {
         let processName: String
         let signingID: String

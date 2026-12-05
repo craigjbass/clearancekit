@@ -16,6 +16,12 @@ final class AppComposition {
     let navigation: NavigationState
     let xpcClient: XPCClient
     let systemExtensionManager: SystemExtensionManager
+    let policyStore: PolicyStore
+    let allowlistStore: AllowlistStore
+    let quietListStore: QuietListStore
+    let jailStore: JailStore
+    let bundleUpdaterStore: BundleUpdaterStore
+    let auditLogPrivacyStore: AuditLogPrivacyStore
     let protectionStore: AppProtectionStore
     let mcpSessionStore: MCPSessionStore
     let mcpQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mcp", qos: .utility)
@@ -25,11 +31,27 @@ final class AppComposition {
         navigation = NavigationState()
         xpcClient = XPCClient.shared
         systemExtensionManager = SystemExtensionManager(xpcClient: xpcClient)
-        protectionStore = AppProtectionStore(policyStore: PolicyStore.shared, xpcClient: xpcClient)
+        let authenticate: Authenticate = { try await BiometricAuth.authenticate(reason: $0) }
+        policyStore = PolicyStore(service: xpcClient, authenticate: authenticate)
+        allowlistStore = AllowlistStore(service: xpcClient, authenticate: authenticate)
+        quietListStore = QuietListStore(service: xpcClient, authenticate: authenticate)
+        jailStore = JailStore(service: xpcClient, authenticate: authenticate)
+        bundleUpdaterStore = BundleUpdaterStore(service: xpcClient, authenticate: authenticate)
+        auditLogPrivacyStore = AuditLogPrivacyStore(service: xpcClient, authenticate: authenticate)
+        protectionStore = AppProtectionStore(policyStore: policyStore, xpcClient: xpcClient)
+        xpcClient.attachPushReceivers(XPCPushReceivers(
+            policyStore: policyStore,
+            allowlistStore: allowlistStore,
+            quietListStore: quietListStore,
+            jailStore: jailStore,
+            bundleUpdaterStore: bundleUpdaterStore,
+            auditLogPrivacyStore: auditLogPrivacyStore,
+            authorizationRequestWindow: AuthorizationRequestWindow()
+        ))
         mcpSessionStore = MCPSessionStore()
         mcpServer = MCPServer(
             queue: mcpQueue,
-            dispatcher: MCPDispatcher(sessionStore: mcpSessionStore, policyStore: PolicyStore.shared, xpcClient: xpcClient)
+            dispatcher: MCPDispatcher(sessionStore: mcpSessionStore, policyStore: policyStore, xpcClient: xpcClient)
         )
     }
 }
@@ -40,6 +62,12 @@ extension View {
             .environmentObject(composition.navigation)
             .environmentObject(composition.xpcClient)
             .environmentObject(composition.systemExtensionManager)
+            .environmentObject(composition.policyStore)
+            .environmentObject(composition.allowlistStore)
+            .environmentObject(composition.quietListStore)
+            .environmentObject(composition.jailStore)
+            .environmentObject(composition.bundleUpdaterStore)
+            .environmentObject(composition.auditLogPrivacyStore)
             .environmentObject(composition.protectionStore)
             .environmentObject(composition.mcpSessionStore)
     }
