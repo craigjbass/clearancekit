@@ -30,7 +30,7 @@ final class EventBroadcaster: @unchecked Sendable {
     init(
         maxHistoryCount: Int = 1000,
         deliverFolderOpened: @escaping @Sendable (NSXPCConnection, FolderOpenEvent) -> Void = { connection, event in
-            (connection.remoteObjectProxy as? ClientProtocol)?.folderOpened(event)
+            connection.clientProxy(for: "folderOpened")?.folderOpened(event)
         }
     ) {
         self.storage = OSAllocatedUnfairLock(initialState: State())
@@ -148,7 +148,7 @@ final class EventBroadcaster: @unchecked Sendable {
             return Array(state.guiClients.values)
         }
         for conn in clients {
-            (conn.remoteObjectProxy as? ClientProtocol)?.tamperAttemptDenied(event)
+            conn.clientProxy(for: "tamperAttemptDenied")?.tamperAttemptDenied(event)
         }
     }
 
@@ -162,7 +162,7 @@ final class EventBroadcaster: @unchecked Sendable {
     func broadcastToAllClients(_ send: (ClientProtocol) -> Void) {
         let clients = storage.withLock { Array($0.guiClients.values) }
         for conn in clients {
-            guard let proxy = conn.remoteObjectProxy as? ClientProtocol else { continue }
+            guard let proxy = conn.clientProxy(for: "state broadcast") else { continue }
             send(proxy)
         }
     }

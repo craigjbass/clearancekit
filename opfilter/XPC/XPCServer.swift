@@ -225,10 +225,10 @@ final class XPCServer: NSObject, @unchecked Sendable {
         _ = broadcaster.addClient(connection)
         _ = metricsBroadcaster.addClient(connection)
         guard let context else {
-            (connection.remoteObjectProxy as? ClientProtocol)?.serviceReady(false)
+            connection.clientProxy(for: "serviceReady")?.serviceReady(false)
             return
         }
-        guard let proxy = connection.remoteObjectProxy as? ClientProtocol else { return }
+        guard let proxy = connection.clientProxy(for: "policy snapshot") else { return }
         // The pending signature-issue notification is intentionally NOT pushed
         // here. The GUI calls `fetchPendingSignatureIssue` immediately after
         // `registerClient` succeeds; the explicit pull avoids broadcast-timing
@@ -523,7 +523,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             applyPolicyToFilter()
             applyAllowlistToFilter()
             applyJailRulesToFilter()
-            guard let proxy = requestingConnection.remoteObjectProxy as? ClientProtocol else { reply(); return }
+            guard let proxy = requestingConnection.clientProxy(for: "policy snapshot") else { reply(); return }
             pushPolicySnapshot(to: proxy, context: context)
             reply()
         }

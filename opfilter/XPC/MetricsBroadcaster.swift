@@ -90,7 +90,7 @@ final class MetricsBroadcaster: @unchecked Sendable {
             return Array(state.guiClients.values)
         }
         for conn in connections {
-            (conn.remoteObjectProxy as? ClientProtocol)?.metricsUpdated(snapshot)
+            conn.clientProxy(for: "metricsUpdated")?.metricsUpdated(snapshot)
         }
     }
 }
