@@ -40,6 +40,7 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var mcpEnabled = false
     @Published private(set) var bundleProtectionEnabled = true
     @Published private(set) var advancedModeEnabled = false
+    @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
     var shouldResumeAllowEventStream: @MainActor () -> Bool = { false }
     var shouldResumeQuietEventStream: @MainActor () -> Bool = { false }
@@ -47,7 +48,7 @@ final class XPCClient: NSObject, ObservableObject {
 
     private var connection: NSXPCConnection?
     private var reconnectTimer: Timer?
-    private let reconnectInterval: TimeInterval = 5.0
+    private var reconnectBackoff = ReconnectBackoff.standard
     private static let denyNotificationDebounceInterval: TimeInterval = 30.0
     private var denyNotificationThrottle = DenyNotificationThrottle(debounceInterval: XPCClient.denyNotificationDebounceInterval)
     /// Events buffered since the last flush. Not published — only `events` triggers SwiftUI repaints.
@@ -209,6 +210,7 @@ final class XPCClient: NSObject, ObservableObject {
                     self?.isConnected = true
                     self?.hasServiceVersionMismatch = false
                     self?.stopReconnectTimer()
+                    self?.resetReconnectBackoff()
                     self?.fetchVersionInfo()
                     self?.requestResync()
                     self?.fetchPendingSignatureIssueAfterConnect()
@@ -269,17 +271,36 @@ final class XPCClient: NSObject, ObservableObject {
 
     func reconnectAfterExtensionActivation() {
         hasServiceVersionMismatch = false
+        resetReconnectBackoff()
         connect()
     }
 
     private func scheduleReconnect() {
         guard reconnectTimer == nil else { return }
 
-        reconnectTimer = Timer.scheduledTimer(withTimeInterval: reconnectInterval, repeats: true) { [weak self] _ in
+        let delay = reconnectBackoff.nextDelay
+        logger.info("XPCClient: reconnecting in \(delay, privacy: .public) s")
+        reconnectTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                self?.connect()
+                self?.attemptReconnect()
             }
         }
+    }
+
+    private func attemptReconnect() {
+        reconnectTimer = nil
+        reconnectBackoff.recordAttempt()
+        let status = reconnectBackoff.status
+        if status != reconnectStatus, status == .failing {
+            logger.error("XPCClient: reconnect still failing — the system extension may not be running")
+        }
+        reconnectStatus = status
+        connect()
+    }
+
+    private func resetReconnectBackoff() {
+        reconnectBackoff.reset()
+        reconnectStatus = reconnectBackoff.status
     }
 
     private func stopReconnectTimer() {

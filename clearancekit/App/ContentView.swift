@@ -429,7 +429,11 @@ struct SetupView: View {
 
     private var statusText: String {
         if xpcClient.isConnected && !xpcClient.isServiceReady { return "Initializing..." }
-        return xpcClient.isConnected ? "Connected" : "Disconnected"
+        if xpcClient.isConnected { return "Connected" }
+        switch xpcClient.reconnectStatus {
+        case .retrying: return "Disconnected"
+        case .failing: return "Disconnected — cannot reach the system extension. Check that it is activated."
+        }
     }
 
     private func prepareExtensionAction(_ action: ExtensionAction) async {
