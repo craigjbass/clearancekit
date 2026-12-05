@@ -9,7 +9,7 @@ import SwiftUI
 
 struct EventsWindowView: View {
     @StateObject private var xpcClient = XPCClient.shared
-    @ObservedObject private var nav = NavigationState.shared
+    @EnvironmentObject private var nav: NavigationState
     @State private var filter: EventFilter = .deny
     @State private var defaultAllowVisibility: DefaultAllowVisibility = .hidden
 

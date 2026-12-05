@@ -48,8 +48,8 @@ enum SidebarItem: String, CaseIterable, Identifiable {
 
 struct ContentView: View {
     @StateObject private var xpcClient = XPCClient.shared
-    @StateObject private var extensionManager = SystemExtensionManager.shared
-    @ObservedObject private var nav = NavigationState.shared
+    @EnvironmentObject private var extensionManager: SystemExtensionManager
+    @EnvironmentObject private var nav: NavigationState
     @StateObject private var protectionStore = AppProtectionStore.shared
     @ObservedObject private var policyStore = PolicyStore.shared
     @State private var signatureIssue: PendingSignatureIssue? = nil
@@ -274,7 +274,7 @@ private enum ExtensionAction: String, Identifiable {
 
 struct SetupView: View {
     @StateObject private var xpcClient = XPCClient.shared
-    @StateObject private var extensionManager = SystemExtensionManager.shared
+    @EnvironmentObject private var extensionManager: SystemExtensionManager
     @StateObject private var jailStore = JailStore.shared
     @State private var pendingExtensionAction: ExtensionAction?
     @State private var activeJailedProcesses: ProcessListState = .loading

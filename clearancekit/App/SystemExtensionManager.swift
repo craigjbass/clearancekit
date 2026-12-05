@@ -15,8 +15,6 @@ nonisolated(unsafe) private let logger = Logger(subsystem: "uk.craigbass.clearan
 
 @MainActor
 final class SystemExtensionManager: NSObject, ObservableObject {
-    static let shared = SystemExtensionManager()
-
     @Published private(set) var extensionStatus: ExtensionStatus = .unknown
     @Published private(set) var statusMessage: String = "Unknown"
 
@@ -36,10 +34,12 @@ final class SystemExtensionManager: NSObject, ObservableObject {
 
     private static let extensionBundleIdentifier = XPCConstants.serviceName
 
+    private let xpcClient: XPCClient
     private var pendingAction: PendingAction?
     private var isReplacing = false
 
-    private override init() {
+    init(xpcClient: XPCClient) {
+        self.xpcClient = xpcClient
         super.init()
     }
 
@@ -125,7 +125,7 @@ extension SystemExtensionManager: OSSystemExtensionRequestDelegate {
                 case .activating:
                     self.extensionStatus = .activated
                     self.statusMessage = "Extension activated"
-                    XPCClient.shared.reconnectAfterExtensionActivation()
+                    self.xpcClient.reconnectAfterExtensionActivation()
                 case nil:
                     logger.error("SystemExtensionManager: didFinishWithResult called with no pending action")
                     self.extensionStatus = .unknown

@@ -11,7 +11,30 @@ import Darwin
 import UserNotifications
 import Combine
 
+@MainActor
+final class AppComposition {
+    let navigation: NavigationState
+    let xpcClient: XPCClient
+    let systemExtensionManager: SystemExtensionManager
+
+    init() {
+        navigation = NavigationState()
+        xpcClient = XPCClient.shared
+        systemExtensionManager = SystemExtensionManager(xpcClient: xpcClient)
+    }
+}
+
+extension View {
+    func environmentObjects(from composition: AppComposition) -> some View {
+        self
+            .environmentObject(composition.navigation)
+            .environmentObject(composition.xpcClient)
+            .environmentObject(composition.systemExtensionManager)
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    let composition = AppComposition()
     private let mcpQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mcp", qos: .utility)
     private lazy var mcpServer = MCPServer(queue: mcpQueue)
     private var mcpEnabledCancellable: AnyCancellable?
@@ -28,12 +51,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
 
-        XPCClient.shared.shouldResumeAllowEventStream = { NavigationState.shared.isEventsScreenActive }
-        XPCClient.shared.shouldResumeQuietEventStream = { NavigationState.shared.isQuietEventStreamWanted }
-        XPCClient.shared.shouldResumeMetricsStream = { NavigationState.shared.isMetricsScreenActive }
-        XPCClient.shared.connect()
+        let navigation = composition.navigation
+        let xpcClient = composition.xpcClient
+        xpcClient.shouldResumeAllowEventStream = { navigation.isEventsScreenActive }
+        xpcClient.shouldResumeQuietEventStream = { navigation.isQuietEventStreamWanted }
+        xpcClient.shouldResumeMetricsStream = { navigation.isMetricsScreenActive }
+        xpcClient.connect()
 
-        mcpEnabledCancellable = XPCClient.shared.$mcpEnabled
+        mcpEnabledCancellable = xpcClient.$mcpEnabled
             .receive(on: mcpQueue)
             .sink { [weak self] enabled in
                 if enabled {
@@ -55,8 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     ) {
         let userInfo = response.notification.request.content.userInfo
         if let idString = userInfo["eventID"] as? String, let eventID = UUID(uuidString: idString) {
+            let navigation = composition.navigation
             Task { @MainActor in
-                NavigationState.shared.navigate(toEventID: eventID)
+                navigation.navigate(toEventID: eventID)
             }
         }
         completionHandler()
@@ -98,14 +124,29 @@ private struct WindowAccessor: NSViewRepresentable {
 @main
 struct clearancekitApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+
+    var body: some Scene {
+        ClearanceKitScenes(composition: appDelegate.composition)
+    }
+}
+
+private struct ClearanceKitScenes: Scene {
+    let composition: AppComposition
     @Environment(\.openWindow) private var openWindow
-    @ObservedObject private var nav = NavigationState.shared
-    @StateObject private var xpcClient = XPCClient.shared
+    @ObservedObject private var nav: NavigationState
+    @ObservedObject private var xpcClient: XPCClient
     @StateObject private var mcpSettingGate = WriteInProgressGate()
+
+    init(composition: AppComposition) {
+        self.composition = composition
+        nav = composition.navigation
+        xpcClient = composition.xpcClient
+    }
 
     var body: some Scene {
         Window("ClearanceKit", id: "main") {
             ContentView()
+                .environmentObjects(from: composition)
                 .background(WindowAccessor(onClose: {
                     hideWindow()
                 }))
@@ -175,14 +216,14 @@ struct clearancekitApp: App {
         NSApp.setActivationPolicy(.regular)
         openWindow(id: "main")
         NSApp.activate()
-        NavigationState.shared.windowVisible = true
+        nav.windowVisible = true
     }
 
     private func hideWindow() {
-        NavigationState.shared.windowVisible = false
-        XPCClient.shared.endAllowEventStream()
-        XPCClient.shared.endQuietEventStream()
-        XPCClient.shared.endMetricsEventStream()
+        nav.windowVisible = false
+        xpcClient.endAllowEventStream()
+        xpcClient.endQuietEventStream()
+        xpcClient.endMetricsEventStream()
         NSApp.keyWindow?.orderOut(nil)
         DispatchQueue.main.async {
             NSApp.setActivationPolicy(.accessory)
