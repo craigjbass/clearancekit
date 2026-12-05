@@ -20,6 +20,13 @@ struct ESTamperResistanceAdapterTests {
         return (api, adapter)
     }
 
+    @Test("start subscribes to the event types that the handler handles")
+    func startSubscribesToHandledEventTypes() {
+        let (api, _) = makeAdapter()
+
+        #expect(api.subscribedEvents.map(\.rawValue) == ESTamperEventKind.subscribedEventTypes.map(\.rawValue))
+    }
+
     // MARK: - Unknown source targeting own PID
 
     @Test("unknown source targeting own PID is denied")
@@ -150,6 +157,7 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     private(set) var capturedHandler: MessageHandler?
     private(set) var lastAuthResult: es_auth_result_t?
     private(set) var lastCacheable: Bool?
+    private(set) var subscribedEvents: [es_event_type_t] = []
     private(set) var retainCount = 0
     private(set) var releaseCount = 0
 
@@ -159,7 +167,8 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     }
 
     func subscribe(_ client: OpaquePointer, to events: [es_event_type_t]) -> es_return_t {
-        ES_RETURN_SUCCESS
+        subscribedEvents = events
+        return ES_RETURN_SUCCESS
     }
 
     func respondAuthResult(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ result: es_auth_result_t, _ cacheable: Bool) {

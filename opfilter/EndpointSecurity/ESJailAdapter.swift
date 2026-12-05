@@ -108,11 +108,14 @@ final class ESJailAdapter {
         let result = es_new_client(&client) { esClient, message in
             let correlationID = UUID()
 
-            switch message.pointee.event_type {
+            guard let kind = ESJailEventKind(eventType: message.pointee.event_type) else {
+                fatalError("ESJailAdapter: received unsubscribed event type \(message.pointee.event_type.rawValue)")
+            }
+            switch kind {
 
             // --- Lifecycle events: extract synchronously, dispatch with extracted values ---
 
-            case ES_EVENT_TYPE_NOTIFY_FORK:
+            case .forkNotification:
                 let parentKey = ProcessKey(message.pointee.process.pointee.audit_token)
                 let child = message.pointee.event.fork.child.pointee
                 let childKey = ProcessKey(child.audit_token)
@@ -131,7 +134,7 @@ final class ESJailAdapter {
                     jailedProcessesLock.withLock { $0[childKey] = rule.id }
                 }
 
-            case ES_EVENT_TYPE_NOTIFY_EXEC:
+            case .execNotification:
                 let oldKey = ProcessKey(message.pointee.process.pointee.audit_token)
                 let target = message.pointee.event.exec.target.pointee
                 let newKey = ProcessKey(target.audit_token)
@@ -161,7 +164,7 @@ final class ESJailAdapter {
                     }
                 }
 
-            case ES_EVENT_TYPE_NOTIFY_EXIT:
+            case .exitNotification:
                 let key = ProcessKey(message.pointee.process.pointee.audit_token)
                 esJailAdapterQueue.async {
                     _ = jailedProcessesLock.withLock { $0.removeValue(forKey: key) }
@@ -169,76 +172,62 @@ final class ESJailAdapter {
 
             // --- File auth events: retain, dispatch, release in all response paths ---
 
-            case ES_EVENT_TYPE_AUTH_OPEN,
-                 ES_EVENT_TYPE_AUTH_RENAME,
-                 ES_EVENT_TYPE_AUTH_UNLINK,
-                 ES_EVENT_TYPE_AUTH_LINK,
-                 ES_EVENT_TYPE_AUTH_CREATE,
-                 ES_EVENT_TYPE_AUTH_TRUNCATE,
-                 ES_EVENT_TYPE_AUTH_COPYFILE,
-                 ES_EVENT_TYPE_AUTH_READDIR,
-                 ES_EVENT_TYPE_AUTH_EXCHANGEDATA,
-                 ES_EVENT_TYPE_AUTH_CLONE:
+            case .fileAuthorization(let operation):
                 es_retain_message(message)
                 esJailAdapterQueue.async {
                     let key = ProcessKey(message.pointee.process.pointee.audit_token)
                     guard let ruleID = jailedProcessesLock.withLock({ $0[key] }) else {
                         let nonJailedCache = jailCacheProcessor.decide(jailsConfigured: !rulesLock.withLock({ $0 }).isEmpty).shouldCache
-                        switch message.pointee.event_type {
-                        case ES_EVENT_TYPE_AUTH_OPEN:
+                        switch operation {
+                        case .open:
                             es_respond_flags_result(esClient, message, UInt32.max, nonJailedCache)
-                        default:
+                        case .rename, .unlink, .link, .create, .truncate, .copyfile, .readdir, .exchangedata, .clone:
                             es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, nonJailedCache)
                         }
                         es_release_message(message)
                         return
                     }
 
-                    switch message.pointee.event_type {
-                    case ES_EVENT_TYPE_AUTH_OPEN where message.pointee.event.open.file.pointee.path.data == nil:
+                    switch operation {
+                    case .open where message.pointee.event.open.file.pointee.path.data == nil:
                         es_respond_flags_result(esClient, message, UInt32(message.pointee.event.open.fflag), false)
                         es_release_message(message)
-                    case ES_EVENT_TYPE_AUTH_OPEN:
+                    case .open:
                         interactor.handleJailEventSync(ESInboundAdapter.openFileEvent(from: message, esClient: esClient, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_RENAME:
+                    case .rename:
                         let path = ESInboundAdapter.string(from: message.pointee.event.rename.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.renameDestinationPath(from: message.pointee.event.rename)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .rename, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_UNLINK:
+                    case .unlink:
                         let path = ESInboundAdapter.string(from: message.pointee.event.unlink.target.pointee.path)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .unlink, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_LINK:
+                    case .link:
                         let path = ESInboundAdapter.string(from: message.pointee.event.link.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.linkDestinationPath(from: message.pointee.event.link)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .link, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_CREATE:
+                    case .create:
                         let path = ESInboundAdapter.createEventPath(from: message.pointee.event.create)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .create, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_TRUNCATE:
+                    case .truncate:
                         let path = ESInboundAdapter.string(from: message.pointee.event.truncate.target.pointee.path)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .truncate, accessKind: .write, path: path, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_COPYFILE:
+                    case .copyfile:
                         let path = ESInboundAdapter.string(from: message.pointee.event.copyfile.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.copyfileDestinationPath(from: message.pointee.event.copyfile)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .copyfile, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_READDIR:
+                    case .readdir:
                         let path = ESInboundAdapter.string(from: message.pointee.event.readdir.target.pointee.path)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .readdir, accessKind: .read, path: path, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_EXCHANGEDATA:
+                    case .exchangedata:
                         let path = ESInboundAdapter.string(from: message.pointee.event.exchangedata.file1.pointee.path)
                         let secondaryPath = ESInboundAdapter.string(from: message.pointee.event.exchangedata.file2.pointee.path)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .exchangedata, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
-                    case ES_EVENT_TYPE_AUTH_CLONE:
+                    case .clone:
                         let path = ESInboundAdapter.string(from: message.pointee.event.clone.source.pointee.path)
                         let secondaryPath = ESInboundAdapter.cloneDestinationPath(from: message.pointee.event.clone)
                         interactor.handleJailEventSync(ESInboundAdapter.fileAuthEvent(from: message, esClient: esClient, operation: .clone, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID), jailRuleID: ruleID)
-                    default:
-                        fatalError("ESJailAdapter: received unsubscribed event type \(message.pointee.event_type.rawValue)")
                     }
                 }
-
-            default:
-                fatalError("ESJailAdapter: received unsubscribed event type \(message.pointee.event_type.rawValue)")
             }
         }
 
@@ -247,21 +236,7 @@ final class ESJailAdapter {
             exit(EXIT_FAILURE)
         }
 
-        let eventTypes: [es_event_type_t] = [
-            ES_EVENT_TYPE_NOTIFY_FORK,
-            ES_EVENT_TYPE_NOTIFY_EXEC,
-            ES_EVENT_TYPE_NOTIFY_EXIT,
-            ES_EVENT_TYPE_AUTH_OPEN,
-            ES_EVENT_TYPE_AUTH_RENAME,
-            ES_EVENT_TYPE_AUTH_UNLINK,
-            ES_EVENT_TYPE_AUTH_LINK,
-            ES_EVENT_TYPE_AUTH_CREATE,
-            ES_EVENT_TYPE_AUTH_TRUNCATE,
-            ES_EVENT_TYPE_AUTH_COPYFILE,
-            ES_EVENT_TYPE_AUTH_READDIR,
-            ES_EVENT_TYPE_AUTH_EXCHANGEDATA,
-            ES_EVENT_TYPE_AUTH_CLONE,
-        ]
+        let eventTypes = ESJailEventKind.subscribedEventTypes
         guard es_subscribe(client!, eventTypes, UInt32(eventTypes.count)) == ES_RETURN_SUCCESS else {
             logger.fault("ESJailAdapter: failed to subscribe to ES events")
             exit(EXIT_FAILURE)

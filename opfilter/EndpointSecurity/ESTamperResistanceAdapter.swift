@@ -30,14 +30,6 @@ private func esString(_ token: es_string_token_t) -> String {
     return String(bytes: Data(bytes: data, count: token.length), encoding: .utf8) ?? ""
 }
 
-private func esEventTypeName(_ type: es_event_type_t) -> String {
-    switch type {
-    case ES_EVENT_TYPE_AUTH_SIGNAL: return "signal"
-    case ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME: return "proc_suspend_resume"
-    default: return "unknown"
-    }
-}
-
 final class ESTamperResistanceAdapter {
     var onTamperDenied: ((TamperAttemptEvent) -> Void)?
 
@@ -65,19 +57,20 @@ final class ESTamperResistanceAdapter {
         let (newClient, result) = esAPI.newClient { esClient, message in
             esAPI.retainMessage(message)
 
+            guard let kind = ESTamperEventKind(eventType: message.pointee.event_type) else {
+                fatalError("ESTamperResistanceAdapter: received unsubscribed event type \(message.pointee.event_type.rawValue)")
+            }
             let targetPID: pid_t
-            switch message.pointee.event_type {
-            case ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME:
+            switch kind {
+            case .suspendResume:
                 guard let target = message.pointee.event.proc_suspend_resume.target else {
                     esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_ALLOW, false)
                     esAPI.releaseMessage(message)
                     return
                 }
                 targetPID = pid_t(target.pointee.audit_token.val.5)
-            case ES_EVENT_TYPE_AUTH_SIGNAL:
+            case .signal:
                 targetPID = pid_t(message.pointee.event.signal.target.pointee.audit_token.val.5)
-            default:
-                fatalError("ESTamperResistanceAdapter: received unsubscribed event type \(message.pointee.event_type.rawValue)")
             }
 
             guard targetPID == ownPID else {
@@ -90,7 +83,7 @@ final class ESTamperResistanceAdapter {
             let sourceToken = sourceProcess.pointee.audit_token
             let sourcePID = pid_t(sourceToken.val.5)
 
-            let eventTypeName = esEventTypeName(message.pointee.event_type)
+            let eventTypeName = kind.logName
 
             if sourcePID == ownPID || sourcePID == ownParentPID {
                 if isTrustedBySignature(sourceProcess) {
@@ -133,10 +126,7 @@ final class ESTamperResistanceAdapter {
 
         client = newClient
 
-        guard esAPI.subscribe(newClient, to: [
-            ES_EVENT_TYPE_AUTH_PROC_SUSPEND_RESUME,
-            ES_EVENT_TYPE_AUTH_SIGNAL,
-        ]) == ES_RETURN_SUCCESS else {
+        guard esAPI.subscribe(newClient, to: ESTamperEventKind.subscribedEventTypes) == ES_RETURN_SUCCESS else {
             logger.fault("ESTamperResistanceAdapter: failed to subscribe to ES events")
             exit(EXIT_FAILURE)
         }
