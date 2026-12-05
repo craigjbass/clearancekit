@@ -4,6 +4,10 @@
 //
 
 import Foundation
+import LocalAuthentication
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "mcp-tools")
 
 // MARK: - MCPDispatcher
 
@@ -141,17 +145,24 @@ enum MCPDispatcher {
                 pendingCommit: commit,
                 runPendingCommit: false
             )
+        } catch MCPSessionError.connectionClosedDuringAuthentication {
+            return initializeRefused(request, message: "Authentication failed: the connection closed before authentication completed.")
+        } catch let error as LAError {
+            logger.info("MCPDispatcher: initialize authentication refused, LAError code \(error.code.rawValue, privacy: .public)")
+            return initializeRefused(request, message: "Authentication failed: the user did not allow the connection.")
         } catch {
-            return MCPDispatchOutcome(
-                response: MCPResponse(
-                    error: MCPRPCError(code: -32600, message: "Authentication failed: \(error.localizedDescription)"),
-                    id: request.id
-                ),
-                newSessionID: nil,
-                pendingCommit: nil,
-                runPendingCommit: false
-            )
+            logger.error("MCPDispatcher: initialize failed with an unexpected error: \(String(describing: error), privacy: .private)")
+            return initializeRefused(request, message: "Authentication failed.")
         }
+    }
+
+    private static func initializeRefused(_ request: MCPRequest, message: String) -> MCPDispatchOutcome {
+        MCPDispatchOutcome(
+            response: MCPResponse(error: MCPRPCError(code: -32600, message: message), id: request.id),
+            newSessionID: nil,
+            pendingCommit: nil,
+            runPendingCommit: false
+        )
     }
 
     // MARK: - Tool dispatch
@@ -164,22 +175,33 @@ enum MCPDispatcher {
         requestID: JSONValue?
     ) async -> MCPResponse {
         MCPSessionStore.shared.recordToolCall(sessionID: sessionID, tool: name)
+        guard let tool = MCPToolName(rawValue: name) else {
+            return MCPResponse(error: MCPRPCError(code: -32601, message: "Unknown tool: \(name)"), id: requestID)
+        }
         do {
-            let result: JSONValue
-            guard let tool = MCPToolName(rawValue: name) else {
-                return MCPResponse(error: MCPRPCError(code: -32601, message: "Unknown tool: \(name)"), id: requestID)
-            }
-            switch tool {
-            case .listEvents:  result = try listEvents(args: args)
-            case .listRules:   result = listRules()
-            case .addRule:     result = try await addRule(args: args)
-            case .updateRule:  result = try await updateRule(args: args)
-            case .removeRule:  result = try await removeRule(args: args)
-            case .listPresets: result = listPresets()
-            }
-            return MCPResponse(result: result, id: requestID)
+            return MCPResponse(result: try await run(tool, args: args), id: requestID)
+        } catch let failure as MCPToolFailure {
+            return MCPResponse(result: MCPToolResult.failure(failure), id: requestID)
+        } catch let failure as PolicyServiceError {
+            return MCPResponse(result: MCPToolResult.failure(.writeNotSaved(failure)), id: requestID)
+        } catch let error as LAError {
+            logger.info("MCPDispatcher: \(name, privacy: .public) authentication refused, LAError code \(error.code.rawValue, privacy: .public)")
+            return MCPResponse(result: MCPToolResult.failure(.authenticationFailed), id: requestID)
         } catch {
-            return MCPResponse(error: MCPRPCError(code: -32603, message: error.localizedDescription), id: requestID)
+            logger.error("MCPDispatcher: \(name, privacy: .public) failed with an unexpected error: \(String(describing: error), privacy: .private)")
+            return MCPResponse(error: MCPRPCError(code: -32603, message: "Internal error"), id: requestID)
+        }
+    }
+
+    @MainActor
+    private static func run(_ tool: MCPToolName, args: [String: JSONValue]) async throws -> JSONValue {
+        switch tool {
+        case .listEvents:  return try listEvents(args: args)
+        case .listRules:   return listRules()
+        case .addRule:     return try await addRule(args: args)
+        case .updateRule:  return try await updateRule(args: args)
+        case .removeRule:  return try await removeRule(args: args)
+        case .listPresets: return listPresets()
         }
     }
 
@@ -193,7 +215,7 @@ enum MCPDispatcher {
         case .valid(let resolved):
             limit = resolved
         case .outOfRange(let requested):
-            throw MCPToolError.invalidParameter("limit must be between \(MCPListLimit.allowedRange.lowerBound) and \(MCPListLimit.allowedRange.upperBound), got \(requested).")
+            throw MCPToolFailure.limitOutOfRange(requested: requested)
         }
 
         let allEvents = XPCClient.shared.events
@@ -206,7 +228,7 @@ enum MCPDispatcher {
 
         if events.isEmpty {
             let note = pathPrefix.map { " matching \"\($0)\"" } ?? ""
-            return text("No events found\(note). Total events in buffer: \(allEvents.count)")
+            return MCPToolResult.text("No events found\(note). Total events in buffer: \(allEvents.count)")
         }
 
         struct DenyExample {
@@ -282,7 +304,7 @@ enum MCPDispatcher {
                 }
             }
         }
-        return text(lines.joined(separator: "\n"))
+        return MCPToolResult.text(lines.joined(separator: "\n"))
     }
 
     // MARK: - list_rules
@@ -303,7 +325,7 @@ enum MCPDispatcher {
             lines.append("\n=== User Rules (\(store.userRules.count)) ===")
             store.userRules.forEach { lines.append(formatRule($0)) }
         }
-        return text(lines.isEmpty ? "No rules found." : lines.joined(separator: "\n"))
+        return MCPToolResult.text(lines.isEmpty ? "No rules found." : lines.joined(separator: "\n"))
     }
 
     // MARK: - add_rule
@@ -311,13 +333,13 @@ enum MCPDispatcher {
     @MainActor
     private static func addRule(args: [String: JSONValue]) async throws -> JSONValue {
         guard let pathPrefix = args["protected_path_prefix"]?.stringValue, !pathPrefix.isEmpty else {
-            throw MCPToolError.missingParameter("protected_path_prefix")
+            throw MCPToolFailure.missingParameter(.protectedPathPrefix)
         }
-        let signatures = try parseSignatures(from: args["allowed_signatures"])
+        let signatures = try parseSignatures(.allowedSignatures, from: args["allowed_signatures"])
         let id = args["id"]?.stringValue.flatMap { UUID(uuidString: $0) } ?? UUID()
         let enforceOnWriteOnly = args["enforce_on_write_only"]?.boolValue ?? false
         let doubleStarParentMatching = try parseDoubleStarParentMatching(from: args["double_star_parent_matching"]) ?? .allNestedDirectories
-        let responsibleProcessChecks = try parseOptionalSignatures(from: args["responsible_process_checks"])
+        let responsibleProcessChecks = try parseOptionalSignatures(.responsibleProcessChecks, from: args["responsible_process_checks"])
         try requireNoWildcardResponsibleProcessChecks(responsibleProcessChecks)
         let rule = ruleForMCPAdd(
             id: id,
@@ -334,7 +356,7 @@ enum MCPDispatcher {
         if enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
         lines.append(contentsOf: doubleStarParentMatchingLines(for: rule))
         lines.append(contentsOf: responsibleProcessChecksLines(for: rule))
-        return text(lines.joined(separator: "\n"))
+        return MCPToolResult.text(lines.joined(separator: "\n"))
     }
 
     // MARK: - update_rule
@@ -342,16 +364,16 @@ enum MCPDispatcher {
     @MainActor
     private static func updateRule(args: [String: JSONValue]) async throws -> JSONValue {
         guard let idString = args["id"]?.stringValue, let id = UUID(uuidString: idString) else {
-            throw MCPToolError.missingParameter("id (UUID string)")
+            throw MCPToolFailure.missingParameter(.id)
         }
         let store = PolicyStore.shared
         guard let existing = store.userRules.first(where: { $0.id == id }) else {
-            throw MCPToolError.notFound("No user rule with id \(idString)")
+            throw MCPToolFailure.userRuleNotFound(id)
         }
-        let signatures = try parseSignatures(from: args["allowed_signatures"])
+        let signatures = try parseSignatures(.allowedSignatures, from: args["allowed_signatures"])
         let enforceOnWriteOnly = args["enforce_on_write_only"]?.boolValue ?? existing.enforceOnWriteOnly
         let doubleStarParentMatching = try parseDoubleStarParentMatching(from: args["double_star_parent_matching"]) ?? existing.doubleStarParentMatching
-        let responsibleProcessChecks = try parseOptionalSignatures(from: args["responsible_process_checks"])
+        let responsibleProcessChecks = try parseOptionalSignatures(.responsibleProcessChecks, from: args["responsible_process_checks"])
         try requireNoWildcardResponsibleProcessChecks(responsibleProcessChecks)
         let updated = ruleForMCPUpdate(
             existing: existing,
@@ -371,7 +393,7 @@ enum MCPDispatcher {
         if enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
         lines.append(contentsOf: doubleStarParentMatchingLines(for: updated))
         lines.append(contentsOf: responsibleProcessChecksLines(for: updated))
-        return text(lines.joined(separator: "\n"))
+        return MCPToolResult.text(lines.joined(separator: "\n"))
     }
 
     // MARK: - remove_rule
@@ -379,14 +401,14 @@ enum MCPDispatcher {
     @MainActor
     private static func removeRule(args: [String: JSONValue]) async throws -> JSONValue {
         guard let idString = args["id"]?.stringValue, let id = UUID(uuidString: idString) else {
-            throw MCPToolError.missingParameter("id (UUID string)")
+            throw MCPToolFailure.missingParameter(.id)
         }
         let store = PolicyStore.shared
         guard let rule = store.userRules.first(where: { $0.id == id }) else {
-            throw MCPToolError.notFound("No user rule with id \(idString)")
+            throw MCPToolFailure.userRuleNotFound(id)
         }
         try await store.remove(rule)
-        return text("Rule removed: \(idString) (\(rule.protectedPathPrefix))")
+        return MCPToolResult.text("Rule removed: \(idString) (\(rule.protectedPathPrefix))")
     }
 
     // MARK: - list_presets
@@ -414,15 +436,18 @@ enum MCPDispatcher {
                 }
             }
         }
-        return text(lines.joined(separator: "\n"))
+        return MCPToolResult.text(lines.joined(separator: "\n"))
     }
 
     // MARK: - Helpers
 
     private static func parseDoubleStarParentMatching(from value: JSONValue?) throws -> DoubleStarParentMatching? {
         guard let value else { return nil }
-        guard let name = value.stringValue, let matching = DoubleStarParentMatching(rawValue: name) else {
-            throw MCPToolError.invalidParameter("double_star_parent_matching must be \"all_nested_directories\" or \"stop_at_double_star\".")
+        guard let name = value.stringValue else {
+            throw MCPToolFailure.wrongParameterType(.doubleStarParentMatching, expected: .string, received: value.typeName)
+        }
+        guard let matching = DoubleStarParentMatching(rawValue: name) else {
+            throw MCPToolFailure.unknownDoubleStarParentMatching(received: name)
         }
         return matching
     }
@@ -442,9 +467,9 @@ enum MCPDispatcher {
         return ["  Responsible process checks: \(rule.responsibleProcessChecks.map(\.description).joined(separator: ", "))"]
     }
 
-    private static func parseOptionalSignatures(from value: JSONValue?) throws -> [ProcessSignature]? {
+    private static func parseOptionalSignatures(_ parameter: MCPParameter, from value: JSONValue?) throws -> [ProcessSignature]? {
         guard let value else { return nil }
-        return try parseSignatures(from: value)
+        return try parseSignatures(parameter, from: value)
     }
 
     private static func doubleStarCompatibilityTag(for rule: FAARule) -> String {
@@ -461,20 +486,23 @@ enum MCPDispatcher {
 
     private static let allowRiskParameterDescription = "Set to true only when the user accepts the risk of this rule. The risk is a Spotlight indexer (com.apple.mdworker, com.apple.mdworker_shared, com.apple.mds, com.apple.mdsync, or a wildcard that covers them), which lets any account read the protected files with mdimport, or a WebKit service (com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU and the com.apple.WebKit.WebContent variants) allowed without a responsible process check, which lets any app that shows web content read the protected files, or a responsible_process_checks entry outside the default list, which lets any process that the responsible app starts use this rule's access. Without this flag such a rule is refused and not saved."
 
-    private static func parseSignatures(from value: JSONValue?) throws -> [ProcessSignature] {
+    private static func parseSignatures(_ parameter: MCPParameter, from value: JSONValue?) throws -> [ProcessSignature] {
         guard let value else { return [] }
-        let array = try resolveArray(from: value)
+        let array = try resolveArray(parameter, from: value)
         return try array.map { item in
-            guard let s = item.stringValue, let sig = parseSignature(s) else {
-                throw MCPToolError.invalidParameter("Invalid signature \"\(item.stringValue ?? "?")\". Expected \"teamID:signingID\".")
+            guard let entry = item.stringValue else {
+                throw MCPToolFailure.wrongArrayElementType(parameter, received: item.typeName)
             }
-            return sig
+            guard let signature = parseSignature(entry) else {
+                throw MCPToolFailure.malformedSignature(parameter, entry: entry)
+            }
+            return signature
         }
     }
 
     /// Resolves a JSONValue to an array, handling the case where the MCP client
     /// serializes array parameters as a JSON-encoded string instead of a native array.
-    private static func resolveArray(from value: JSONValue) throws -> [JSONValue] {
+    private static func resolveArray(_ parameter: MCPParameter, from value: JSONValue) throws -> [JSONValue] {
         if let array = value.arrayValue { return array }
         if let encoded = value.stringValue,
            let data = encoded.data(using: .utf8),
@@ -482,7 +510,7 @@ enum MCPDispatcher {
            let array = decoded.arrayValue {
             return array
         }
-        throw MCPToolError.invalidParameter("Expected a JSON array, got: \(value.typeName)")
+        throw MCPToolFailure.wrongParameterType(parameter, expected: .array, received: value.typeName)
     }
 
     private static func parseSignature(_ s: String) -> ProcessSignature? {
@@ -511,10 +539,6 @@ enum MCPDispatcher {
         }
         lines.append(contentsOf: responsibleProcessChecksLines(for: rule).map { "  " + $0 })
         return lines.joined(separator: "\n")
-    }
-
-    private static func text(_ s: String) -> JSONValue {
-        .object(["content": .array([.object(["type": .string("text"), "text": .string(s)])])])
     }
 
     private static func unauthorizedResponse(id: JSONValue?) -> MCPResponse {
@@ -612,21 +636,5 @@ enum MCPDispatcher {
         var schema: [String: JSONValue] = ["type": .string("object"), "properties": .object(properties)]
         if !required.isEmpty { schema["required"] = .array(required) }
         return .object(["name": .string(name.rawValue), "description": .string(description), "inputSchema": .object(schema)])
-    }
-}
-
-// MARK: - MCPToolError
-
-private enum MCPToolError: LocalizedError {
-    case missingParameter(String)
-    case invalidParameter(String)
-    case notFound(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .missingParameter(let n): return "Missing required parameter: \(n)"
-        case .invalidParameter(let m): return "Invalid parameter: \(m)"
-        case .notFound(let m):         return m
-        }
     }
 }

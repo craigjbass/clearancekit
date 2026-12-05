@@ -1,0 +1,68 @@
+//
+//  MCPToolFailure.swift
+//  clearancekit
+//
+//  The declared failures of the MCP tools, and the text the agent reads for each one.
+//
+
+import Foundation
+
+enum MCPToolFailure: Error, Equatable {
+    case missingParameter(MCPParameter)
+    case wrongParameterType(MCPParameter, expected: MCPParameterType, received: String)
+    case wrongArrayElementType(MCPParameter, received: String)
+    case arrayStringNotJSON(MCPParameter)
+    case malformedUUID(MCPParameter, received: String)
+    case malformedSignature(MCPParameter, entry: String)
+    case unknownDoubleStarParentMatching(received: String)
+    case limitOutOfRange(requested: Int)
+    case userRuleNotFound(UUID)
+    case wildcardResponsibleProcessCheck(ProcessSignature)
+    case allowRiskNotAcknowledged(AllowRisk)
+    case authenticationFailed
+    case writeNotSaved(PolicyServiceError)
+
+    var message: String {
+        switch self {
+        case .missingParameter(let parameter):
+            return "Missing required parameter: \(parameter.rawValue)."
+        case .wrongParameterType(let parameter, let expected, let received):
+            return "Invalid parameter \(parameter.rawValue): expected \(expected.rawValue), got \(received)."
+        case .wrongArrayElementType(let parameter, let received):
+            return "Invalid parameter \(parameter.rawValue): each entry must be a string, got \(received)."
+        case .arrayStringNotJSON(let parameter):
+            return "Invalid parameter \(parameter.rawValue): the string is not a JSON array."
+        case .malformedUUID(let parameter, let received):
+            return "Invalid parameter \(parameter.rawValue): \"\(received)\" is not a UUID."
+        case .malformedSignature(let parameter, let entry):
+            return "Invalid parameter \(parameter.rawValue): \"\(entry)\" is not a signature. Expected \"teamID:signingID\"."
+        case .unknownDoubleStarParentMatching(let received):
+            return "Invalid parameter \(MCPParameter.doubleStarParentMatching.rawValue): \"\(received)\". Expected \"\(DoubleStarParentMatching.allNestedDirectories.rawValue)\" or \"\(DoubleStarParentMatching.stopAtDoubleStar.rawValue)\"."
+        case .limitOutOfRange(let requested):
+            return "Invalid parameter \(MCPParameter.limit.rawValue): must be between \(MCPListLimit.allowedRange.lowerBound) and \(MCPListLimit.allowedRange.upperBound), got \(requested)."
+        case .userRuleNotFound(let id):
+            return "No user rule with id \(id.uuidString). Only user rules can be changed through MCP."
+        case .wildcardResponsibleProcessCheck(let entry):
+            return "The rule was not saved. The \(MCPParameter.responsibleProcessChecks.rawValue) entry \"\(entry.description)\" contains a wildcard. List each process by team ID and signing ID."
+        case .allowRiskNotAcknowledged(let risk):
+            return "The rule was not saved. It allows \(risk.subject). \(AllowRiskCopy.body(for: risk)) To save the rule anyway, call the tool again with \(MCPParameter.acknowledgeAllowRisk.rawValue): true."
+        case .authenticationFailed:
+            return "The change was not saved. The user did not confirm it with Touch ID or the password."
+        case .writeNotSaved(let failure):
+            return Self.writeNotSavedMessage(failure)
+        }
+    }
+
+    private static func writeNotSavedMessage(_ failure: PolicyServiceError) -> String {
+        switch failure {
+        case .notConnected:
+            return "The change was not saved. ClearanceKit is not connected to its system extension."
+        case .encodingFailed:
+            return "The change was not saved. ClearanceKit could not encode the change for its system extension."
+        case .rejectedByService:
+            return "The change was not saved. The system extension did not accept the change. The rule may already exist, or the system extension may still be starting."
+        case .transportFailure:
+            return "The connection to the system extension failed before it confirmed the change. The change may or may not be saved. Call list_rules to check."
+        }
+    }
+}

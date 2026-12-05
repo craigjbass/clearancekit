@@ -38,21 +38,21 @@ struct MCPAllowRiskGateTests {
             responsibleProcessChecks: [ProcessSignature(teamID: "TEAM1", signingID: "com.example.helper")]
         )
 
-        #expect(throws: AllowRiskNotAcknowledgedError.self) {
+        #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.broadResponsibleProcessCheck)) {
             try requireAllowRiskAcknowledgement(for: rule, acknowledgement: .notAcknowledged)
         }
     }
 
     @Test("risky rule without the flag is refused")
     func riskyRuleWithoutFlagIsRefused() {
-        #expect(throws: AllowRiskNotAcknowledgedError.self) {
+        #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer)) {
             try requireAllowRiskAcknowledgement(for: riskyRule, acknowledgement: .notAcknowledged)
         }
     }
 
     @Test("refusal names the risk, the parameter and that nothing was saved")
     func refusalTextIsComplete() {
-        let message = AllowRiskNotAcknowledgedError(risk: .spotlightIndexer).errorDescription ?? ""
+        let message = MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer).message
 
         #expect(message.contains("Spotlight indexer"))
         #expect(message.contains("acknowledge_allow_risk"))
@@ -75,7 +75,7 @@ struct MCPAllowRiskGateTests {
 
     @Test("rule allowing Networking with no checks is refused without the flag")
     func webKitRuleWithoutChecksIsRefused() {
-        #expect(throws: AllowRiskNotAcknowledgedError.self) {
+        #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.webKitService)) {
             try requireAllowRiskAcknowledgement(for: webKitRuleWithoutChecks, acknowledgement: .notAcknowledged)
         }
     }
@@ -96,7 +96,7 @@ struct MCPAllowRiskGateTests {
 
     @Test("WebKit refusal names the risk and the parameter")
     func webKitRefusalText() {
-        let message = AllowRiskNotAcknowledgedError(risk: .webKitService).errorDescription ?? ""
+        let message = MCPToolFailure.allowRiskNotAcknowledged(.webKitService).message
 
         #expect(message.contains("WebKit service"))
         #expect(message.contains("acknowledge_allow_risk"))

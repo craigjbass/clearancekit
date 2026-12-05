@@ -18,7 +18,7 @@ struct MCPRuleChangeTests {
         ProcessSignature(teamID: "*", signingID: "com.example.helper"),
     ])
     func wildcardChecksAreRefused(check: ProcessSignature) {
-        #expect(throws: WildcardResponsibleProcessCheckError.self) {
+        #expect(throws: MCPToolFailure.wildcardResponsibleProcessCheck(check)) {
             try requireNoWildcardResponsibleProcessChecks(customChecks + [check])
         }
     }
@@ -33,7 +33,7 @@ struct MCPRuleChangeTests {
 
     @Test("the wildcard refusal names the entry and the parameter")
     func wildcardRefusalText() {
-        let message = WildcardResponsibleProcessCheckError(entry: ProcessSignature(teamID: appleTeamID, signingID: "*")).errorDescription ?? ""
+        let message = MCPToolFailure.wildcardResponsibleProcessCheck(ProcessSignature(teamID: appleTeamID, signingID: "*")).message
 
         #expect(message.contains("apple:*"))
         #expect(message.contains("responsible_process_checks"))
