@@ -20,25 +20,62 @@ enum DatabaseLoadResult<T> {
 
 // MARK: - PolicyDatabaseProtocol
 
-protocol PolicyDatabaseProtocol: AnyObject {
+protocol UserRuleStore: AnyObject {
     func loadUserRulesResult() -> DatabaseLoadResult<FAARule>
-    func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry>
-    func loadUserAncestorAllowlistResult() -> DatabaseLoadResult<AncestorAllowlistEntry>
-    func loadUserJailRulesResult() -> DatabaseLoadResult<JailRule>
-    func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag>
-    func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature>
-    func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry>
     func saveUserRules(_ rules: [FAARule])
+}
+
+protocol UserAllowlistStore: AnyObject {
+    func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry>
     func saveUserAllowlist(_ entries: [AllowlistEntry])
+}
+
+/// Resolving a signature issue replaces both tables in one transaction.
+protocol SignatureIssueResolutionStore: AnyObject {
     func saveUserRulesAndAllowlist(_ rules: [FAARule], _ entries: [AllowlistEntry])
+}
+
+protocol UserAncestorAllowlistStore: AnyObject {
+    func loadUserAncestorAllowlistResult() -> DatabaseLoadResult<AncestorAllowlistEntry>
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry])
-    func saveUserJailRules(_ rules: [JailRule])
-    func saveFeatureFlags(_ flags: [FeatureFlag])
-    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature])
+}
+
+protocol UserQuietListStore: AnyObject {
+    func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry>
     func saveUserQuietList(_ entries: [QuietListEntry])
+}
+
+protocol UserJailRuleStore: AnyObject {
+    func loadUserJailRulesResult() -> DatabaseLoadResult<JailRule>
+    func saveUserJailRules(_ rules: [JailRule])
+}
+
+protocol FeatureFlagStore: AnyObject {
+    func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag>
+    func saveFeatureFlags(_ flags: [FeatureFlag])
+}
+
+protocol BundleUpdaterSignatureStore: AnyObject {
+    func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature>
+    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature])
+}
+
+protocol UserDisabledBaselineAllowlistStore: AnyObject {
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String>
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String])
 }
+
+/// Each signed table is its own store. PolicyRepository owns every table,
+/// so it takes one object that provides all of them.
+typealias PolicyDatabaseProtocol = UserRuleStore
+    & UserAllowlistStore
+    & SignatureIssueResolutionStore
+    & UserAncestorAllowlistStore
+    & UserQuietListStore
+    & UserJailRuleStore
+    & FeatureFlagStore
+    & BundleUpdaterSignatureStore
+    & UserDisabledBaselineAllowlistStore
 
 // MARK: - PolicyRepository
 
