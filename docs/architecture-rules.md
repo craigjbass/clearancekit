@@ -80,6 +80,7 @@ Check: read each new or changed method in `XPCServer` and `MCPTools`.
 A failure the operation was written to produce is a case of an enum owned by that operation. It is not a `Bool`, not a thrown error and not a message string. Each distinct failure has its own case, named for the condition. No `unknown` case.
 MCP tool results are text for an agent by protocol. The operation still returns an enum; the MCP adapter in the app maps it to text with an exhaustive `switch` that has no `default:`.
 Check: new mutating XPC methods reply with an operation-specific enum, not `(Bool)`. No XPC reply carries a user-facing `String`.
+Exception: the `ServiceProtocol` mutating methods that existed on 2026-12-05 keep their `(Bool)` reply. AR-16 does not allow a reply type to change in place, and the owner decided not to add a second set of methods. A `false` reply means "not applied"; the opfilter side logs the reason. This exception does not extend to new methods.
 
 **AR-11 — Unexpected failures propagate to the boundary.** (DWA 01 §7, 17 §6)
 Inside an operation, do not catch an unexpected error to return a default. The XPC or MCP boundary logs it and replies with no internal detail. Raw SQLite or Security error text does not cross XPC or reach an MCP result.
@@ -88,6 +89,7 @@ Check: no `catch { reply(false) }` and no `try? ... else { reply(false) }` witho
 **AR-12 — The app owns all user text.** (DWA 03 §3.1.1, 09 §2.4)
 opfilter emits enum cases and structured fields. The app maps each case to text with an exhaustive `switch` that has no `default:`. Never show a raw case name or `"\(error)"`.
 Check: grep `Text("\\(error` and `default:` in switches over error enums.
+Exception: the policy decision reason (`PolicyDecision` criteria text, sent as `FolderOpenEvent.decisionReason`) is English diagnostic text that opfilter writes and the app shows as is. It is also written to the audit log. The owner decided on 2026-12-05 to keep it as text. New user-facing text from opfilter is not covered by this exception.
 
 **AR-13 — Caller identity comes only from verified data.** (DWA 03 §3.3, 07 §2, 18 §1)
 Identity comes from the audit token through `ConnectionValidator`. No `ServiceProtocol` method takes a team ID, signing ID, PID or user as proof of who calls.
