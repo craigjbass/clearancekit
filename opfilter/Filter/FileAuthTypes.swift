@@ -7,7 +7,7 @@ import Foundation
 
 // MARK: - FileOperation
 
-enum FileOperation: String {
+enum FileOperation: String, CaseIterable {
     case open     = "open"
     case rename   = "rename"
     case unlink   = "unlink"

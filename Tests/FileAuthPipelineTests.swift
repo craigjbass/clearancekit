@@ -1455,19 +1455,29 @@ struct MovedEntryKindTests {
 
 @Suite("FileAuthEvent.reach")
 struct FileAuthEventReachTests {
-    @Test("a directory move or copy reaches the subtree", arguments: [FileOperation.rename, .clone, .copyfile])
+    private static let movingOperations: [FileOperation] = [.rename, .clone, .copyfile]
+    private static let nonMovingOperations: [FileOperation] = [.open, .unlink, .link, .create, .truncate, .readdir, .exchangedata]
+
+    @Test("the reach partitions cover every operation once")
+    func reachPartitionsCoverEveryOperation() {
+        let partitioned = Self.movingOperations + Self.nonMovingOperations
+        #expect(partitioned.count == FileOperation.allCases.count)
+        #expect(Set(partitioned) == Set(FileOperation.allCases))
+    }
+
+    @Test("a directory move or copy reaches the subtree", arguments: movingOperations)
     func directoryMoveReachesSubtree(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/a", secondaryPath: "/b", movedEntryKind: .directory) { _, _ in }
         #expect(event.reach == .subtree)
     }
 
-    @Test("a move or copy of a non-directory reaches only its paths", arguments: [FileOperation.rename, .clone, .copyfile])
+    @Test("a move or copy of a non-directory reaches only its paths", arguments: movingOperations)
     func nonDirectoryMoveReachesSinglePath(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/a", secondaryPath: "/b", movedEntryKind: .noDirectory) { _, _ in }
         #expect(event.reach == .singlePath)
     }
 
-    @Test("an operation that moves nothing reaches only its paths", arguments: [FileOperation.open, .unlink, .link, .create, .truncate, .readdir, .exchangedata])
+    @Test("an operation that moves nothing reaches only its paths", arguments: nonMovingOperations)
     func nonMovingOperationReachesSinglePath(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/a", secondaryPath: "/b", movedEntryKind: .directory) { _, _ in }
         #expect(event.reach == .singlePath)
@@ -1478,28 +1488,40 @@ struct FileAuthEventReachTests {
 
 @Suite("FileAuthEvent.bundleWritePaths")
 struct FileAuthEventBundleWritePathsTests {
-    @Test("a copy writes its destination", arguments: [FileOperation.clone, .copyfile])
+    private static let copyOperations: [FileOperation] = [.clone, .copyfile]
+    private static let twoPathWriteOperations: [FileOperation] = [.rename, .link, .exchangedata]
+    private static let singlePathWriteOperations: [FileOperation] = [.open, .unlink, .create, .truncate, .readdir]
+
+    @Test("the write partitions cover every operation once")
+    func writePartitionsCoverEveryOperation() {
+        let partitioned = Self.copyOperations + Self.twoPathWriteOperations + Self.singlePathWriteOperations
+        #expect(partitioned.count == FileOperation.allCases.count)
+        #expect(Set(partitioned) == Set(FileOperation.allCases))
+    }
+
+    @Test("a read writes no path for any operation", arguments: FileOperation.allCases)
+    func readWritesNoPathForAnyOperation(operation: FileOperation) {
+        let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: "/destination", movedEntryKind: .noDirectory, accessKind: .read) { _, _ in }
+        #expect(event.bundleWritePaths.isEmpty)
+    }
+
+    @Test("a copy writes its destination", arguments: copyOperations)
     func copyWritesDestination(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: "/destination", movedEntryKind: .noDirectory) { _, _ in }
         #expect(event.bundleWritePaths == ["/destination"])
     }
 
-    @Test("a move, link or exchange writes its source and its destination", arguments: [FileOperation.rename, .link, .exchangedata])
+    @Test("a move, link or exchange writes its source and its destination", arguments: twoPathWriteOperations)
     func twoPathWriteWritesBothPaths(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: "/destination", movedEntryKind: .noDirectory) { _, _ in }
         #expect(event.bundleWritePaths == ["/source", "/destination"])
     }
 
-    @Test("a single-path write writes its primary path", arguments: [FileOperation.open, .unlink, .create, .truncate])
+    @Test("a single-path write writes its primary path", arguments: singlePathWriteOperations)
     func singlePathWriteWritesPrimaryPath(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: nil, movedEntryKind: .noDirectory) { _, _ in }
         #expect(event.bundleWritePaths == ["/source"])
     }
 
-    @Test("a read writes no path", arguments: [FileOperation.open, .readdir])
-    func readWritesNoPath(operation: FileOperation) {
-        let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: nil, movedEntryKind: .noDirectory, accessKind: .read) { _, _ in }
-        #expect(event.bundleWritePaths.isEmpty)
-    }
 }
 
