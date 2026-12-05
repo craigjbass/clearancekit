@@ -20,6 +20,7 @@ private let jailEnabledFile = URL(fileURLWithPath: "/Library/Application Support
 enum ServerMutationOutcome: Equatable {
     case applied
     case notConfigured
+    case duplicateID
 }
 
 final class XPCServer: NSObject, @unchecked Sendable {
@@ -274,7 +275,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyAddRule(_ rule: FAARule) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyAddRule") }
-        context.policyRepository.addRule(rule)
+        guard context.policyRepository.addRule(rule) == .added else { return .duplicateID }
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
         return .applied
@@ -300,7 +301,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyAddAllowlistEntry(_ entry: AllowlistEntry) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyAddAllowlistEntry") }
-        context.policyRepository.addAllowlistEntry(entry)
+        guard context.policyRepository.addAllowlistEntry(entry) == .added else { return .duplicateID }
         applyAllowlistToFilter()
         broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(context.policyRepository.encodedUserAllowlist()) }
         return .applied
@@ -318,7 +319,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyAddAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyAddAncestorAllowlistEntry") }
-        context.policyRepository.addAncestorAllowlistEntry(entry)
+        guard context.policyRepository.addAncestorAllowlistEntry(entry) == .added else { return .duplicateID }
         applyAllowlistToFilter()
         broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(context.policyRepository.encodedUserAncestorAllowlist()) }
         return .applied
@@ -336,7 +337,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyAddQuietListEntry(_ entry: QuietListEntry) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyAddQuietListEntry") }
-        context.policyRepository.addQuietListEntry(entry)
+        guard context.policyRepository.addQuietListEntry(entry) == .added else { return .duplicateID }
         broadcaster.broadcastToAllClients { $0.quietListUpdated(context.policyRepository.encodedUserQuietList()) }
         return .applied
     }
@@ -352,7 +353,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyAddJailRule(_ rule: JailRule) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyAddJailRule") }
-        context.policyRepository.addJailRule(rule)
+        guard context.policyRepository.addJailRule(rule) == .added else { return .duplicateID }
         applyJailRulesToFilter()
         context.adapter.clearCache()
         broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(context.policyRepository.encodedUserJailRules()) }

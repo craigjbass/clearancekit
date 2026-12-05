@@ -32,13 +32,20 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { featureFlagsResult }
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { .ok([]) }
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { userQuietListResult }
-    func saveUserRules(_ rules: [FAARule]) { savedRules = rules }
-    func saveUserAllowlist(_ entries: [AllowlistEntry]) { savedAllowlist = entries }
-    func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { savedAncestorAllowlist = entries }
-    func saveUserJailRules(_ rules: [JailRule]) { savedJailRules = rules }
+    func saveUserRules(_ rules: [FAARule]) { requireUniqueIDs(rules.map(\.id), table: "user_rules"); savedRules = rules }
+    func saveUserAllowlist(_ entries: [AllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_allowlist"); savedAllowlist = entries }
+    func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
+    func saveUserJailRules(_ rules: [JailRule]) { requireUniqueIDs(rules.map(\.id), table: "user_jail_rules"); savedJailRules = rules }
     func saveFeatureFlags(_ flags: [FeatureFlag]) { savedFeatureFlags = flags }
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {}
-    func saveUserQuietList(_ entries: [QuietListEntry]) { savedQuietList = entries }
+    func saveUserQuietList(_ entries: [QuietListEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_quiet_list"); savedQuietList = entries }
+
+    // The real tables use `id TEXT PRIMARY KEY`, and Database.execute stops
+    // opfilter with fatalError on the constraint failure.
+    private func requireUniqueIDs(_ ids: [UUID], table: String) {
+        guard Set(ids).count != ids.count else { return }
+        Issue.record("FakeDatabase: duplicate id saved to \(table)")
+    }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
 }
@@ -184,7 +191,7 @@ struct PolicyRepositoryTests {
         let managed = makeRule(source: .mdm)
         let user = makeRule(source: .user)
         let repo = PolicyRepository(database: FakeDatabase(), managedRules: [managed])
-        repo.addRule(user)
+        _ = repo.addRule(user)
 
         let merged = repo.mergedRules()
 
@@ -303,7 +310,7 @@ struct PolicyRepositoryTests {
             managedAllowlist: [managed],
             xprotectEntries: [xprotect]
         )
-        repo.addAllowlistEntry(user)
+        _ = repo.addAllowlistEntry(user)
 
         let merged = repo.mergedAllowlist()
         let signingIDs = merged.map(\.signingID)
@@ -315,6 +322,73 @@ struct PolicyRepositoryTests {
         #expect(signingIDs[baselineCount + 2] == "user.entry")
     }
 
+    // MARK: - Duplicate IDs
+
+    @Test("addRule with an existing ID is rejected and keeps the existing rule")
+    func addRuleWithExistingIDIsRejected() {
+        let existing = makeRule(prefix: "/first")
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([existing])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.addRule(makeRule(id: existing.id, prefix: "/second"))
+
+        #expect(outcome == .duplicateID)
+        #expect(repo.mergedRules().filter { $0.id == existing.id } == [existing])
+    }
+
+    @Test("addAllowlistEntry with an existing ID is rejected")
+    func addAllowlistEntryWithExistingIDIsRejected() {
+        let existing = makeEntry(signingID: "com.example.first")
+        let db = FakeDatabase()
+        db.userAllowlistResult = .ok([existing])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.addAllowlistEntry(makeEntry(id: existing.id, signingID: "com.example.second"))
+
+        #expect(outcome == .duplicateID)
+        #expect(repo.mergedAllowlist().filter { $0.id == existing.id }.map(\.signingID) == ["com.example.first"])
+    }
+
+    @Test("addAncestorAllowlistEntry with an existing ID is rejected")
+    func addAncestorAllowlistEntryWithExistingIDIsRejected() {
+        let existing = makeAncestorEntry(signingID: "com.example.first")
+        let db = FakeDatabase()
+        db.userAncestorAllowlistResult = .ok([existing])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.addAncestorAllowlistEntry(makeAncestorEntry(id: existing.id, signingID: "com.example.second"))
+
+        #expect(outcome == .duplicateID)
+        #expect(repo.mergedAncestorAllowlist().filter { $0.id == existing.id }.map(\.signingID) == ["com.example.first"])
+    }
+
+    @Test("addQuietListEntry with an existing ID is rejected")
+    func addQuietListEntryWithExistingIDIsRejected() {
+        let existing = makeQuietEntry(signingID: "com.example.first")
+        let db = FakeDatabase()
+        db.userQuietListResult = .ok([existing])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.addQuietListEntry(makeQuietEntry(id: existing.id, signingID: "com.example.second"))
+
+        #expect(outcome == .duplicateID)
+        #expect(repo.mergedQuietList().filter { $0.id == existing.id } == [existing])
+    }
+
+    @Test("addJailRule with an existing ID is rejected")
+    func addJailRuleWithExistingIDIsRejected() {
+        let existing = JailRule(name: "First", jailedSignature: ProcessSignature(teamID: "TEAM000001", signingID: "com.example.first"))
+        let db = FakeDatabase()
+        db.userJailRulesResult = .ok([existing])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.addJailRule(JailRule(id: existing.id, name: "Second", jailedSignature: ProcessSignature(teamID: "TEAM000001", signingID: "com.example.second")))
+
+        #expect(outcome == .duplicateID)
+        #expect(repo.mergedJailRules() == [existing])
+    }
+
     // MARK: - Rule mutations
 
     @Test("addRule appends to merged rules and persists")
@@ -323,7 +397,7 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: db)
         let rule = makeRule()
 
-        repo.addRule(rule)
+        _ = repo.addRule(rule)
 
         #expect(repo.mergedRules().contains { $0.id == rule.id })
         #expect(db.savedRules.contains { $0.id == rule.id })
@@ -379,7 +453,7 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: db)
         let entry = makeEntry()
 
-        repo.addAllowlistEntry(entry)
+        _ = repo.addAllowlistEntry(entry)
 
         #expect(repo.mergedAllowlist().contains { $0.id == entry.id })
         #expect(db.savedAllowlist.contains { $0.id == entry.id })
@@ -406,7 +480,7 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: db)
         let entry = makeAncestorEntry()
 
-        repo.addAncestorAllowlistEntry(entry)
+        _ = repo.addAncestorAllowlistEntry(entry)
 
         #expect(repo.mergedAncestorAllowlist().contains { $0.id == entry.id })
         #expect(db.savedAncestorAllowlist.contains { $0.id == entry.id })
@@ -455,7 +529,7 @@ struct PolicyRepositoryTests {
         let managed = makeQuietEntry(signingID: "managed.noisy")
         let user = makeQuietEntry(signingID: "user.noisy")
         let repo = PolicyRepository(database: FakeDatabase(), managedQuietList: [managed])
-        repo.addQuietListEntry(user)
+        _ = repo.addQuietListEntry(user)
 
         let merged = repo.mergedQuietList()
 
@@ -476,7 +550,7 @@ struct PolicyRepositoryTests {
         let db = FakeDatabase()
         let repo = PolicyRepository(database: db)
 
-        repo.addQuietListEntry(entry)
+        _ = repo.addQuietListEntry(entry)
 
         #expect(repo.mergedQuietList().contains { $0.id == entry.id })
         #expect(db.savedQuietList == [entry])
@@ -487,7 +561,7 @@ struct PolicyRepositoryTests {
         let entry = makeQuietEntry()
         let db = FakeDatabase()
         let repo = PolicyRepository(database: db)
-        repo.addQuietListEntry(entry)
+        _ = repo.addQuietListEntry(entry)
 
         repo.removeQuietListEntry(entryID: entry.id)
 
@@ -499,7 +573,7 @@ struct PolicyRepositoryTests {
     func encodedUserQuietListRoundTrips() throws {
         let entry = makeQuietEntry()
         let repo = PolicyRepository(database: FakeDatabase())
-        repo.addQuietListEntry(entry)
+        _ = repo.addQuietListEntry(entry)
 
         let decoded = try JSONDecoder().decode([QuietListEntry].self, from: repo.encodedUserQuietList() as Data)
 
@@ -629,7 +703,7 @@ struct PolicyRepositoryTests {
         let rule = makeRule()
         let db = FakeDatabase()
         let repo = PolicyRepository(database: db)
-        repo.addRule(rule)
+        _ = repo.addRule(rule)
 
         let data = repo.encodedUserRules() as Data
         let decoded = try JSONDecoder().decode([FAARule].self, from: data)

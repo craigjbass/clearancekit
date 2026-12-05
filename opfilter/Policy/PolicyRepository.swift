@@ -50,6 +50,11 @@ private extension PolicyRepository.State {
     }
 }
 
+enum UserEntryAddOutcome: Equatable {
+    case added
+    case duplicateID
+}
+
 final class PolicyRepository: @unchecked Sendable {
     fileprivate struct State {
         var managedRules: [FAARule] = []
@@ -254,12 +259,18 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Rule mutations
 
-    func addRule(_ rule: FAARule) {
-        let rules = storage.withLock { state -> [FAARule] in
+    func addRule(_ rule: FAARule) -> UserEntryAddOutcome {
+        let rules: [FAARule]? = storage.withLock { state in
+            guard !state.userRules.contains(where: { $0.id == rule.id }) else { return nil }
             state.userRules.append(rule)
             return state.userRules
         }
+        guard let rules else {
+            logger.error("PolicyRepository: addRule — id \(rule.id.uuidString, privacy: .public) already exists")
+            return .duplicateID
+        }
         database.saveUserRules(rules)
+        return .added
     }
 
     func updateRule(_ rule: FAARule) {
@@ -285,12 +296,18 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Allowlist mutations
 
-    func addAllowlistEntry(_ entry: AllowlistEntry) {
-        let entries = storage.withLock { state -> [AllowlistEntry] in
+    func addAllowlistEntry(_ entry: AllowlistEntry) -> UserEntryAddOutcome {
+        let entries: [AllowlistEntry]? = storage.withLock { state in
+            guard !state.userAllowlist.contains(where: { $0.id == entry.id }) else { return nil }
             state.userAllowlist.append(entry)
             return state.userAllowlist
         }
+        guard let entries else {
+            logger.error("PolicyRepository: addAllowlistEntry — id \(entry.id.uuidString, privacy: .public) already exists")
+            return .duplicateID
+        }
         database.saveUserAllowlist(entries)
+        return .added
     }
 
     func removeAllowlistEntry(entryID: UUID) {
@@ -303,12 +320,18 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Ancestor allowlist mutations
 
-    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) {
-        let entries = storage.withLock { state -> [AncestorAllowlistEntry] in
+    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) -> UserEntryAddOutcome {
+        let entries: [AncestorAllowlistEntry]? = storage.withLock { state in
+            guard !state.userAncestorAllowlist.contains(where: { $0.id == entry.id }) else { return nil }
             state.userAncestorAllowlist.append(entry)
             return state.userAncestorAllowlist
         }
+        guard let entries else {
+            logger.error("PolicyRepository: addAncestorAllowlistEntry — id \(entry.id.uuidString, privacy: .public) already exists")
+            return .duplicateID
+        }
         database.saveUserAncestorAllowlist(entries)
+        return .added
     }
 
     func removeAncestorAllowlistEntry(entryID: UUID) {
@@ -321,12 +344,18 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Quiet list mutations
 
-    func addQuietListEntry(_ entry: QuietListEntry) {
-        let entries = storage.withLock { state -> [QuietListEntry] in
+    func addQuietListEntry(_ entry: QuietListEntry) -> UserEntryAddOutcome {
+        let entries: [QuietListEntry]? = storage.withLock { state in
+            guard !state.userQuietList.contains(where: { $0.id == entry.id }) else { return nil }
             state.userQuietList.append(entry)
             return state.userQuietList
         }
+        guard let entries else {
+            logger.error("PolicyRepository: addQuietListEntry — id \(entry.id.uuidString, privacy: .public) already exists")
+            return .duplicateID
+        }
         database.saveUserQuietList(entries)
+        return .added
     }
 
     func removeQuietListEntry(entryID: UUID) {
@@ -339,12 +368,18 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Jail rule mutations
 
-    func addJailRule(_ rule: JailRule) {
-        let rules = storage.withLock { state -> [JailRule] in
+    func addJailRule(_ rule: JailRule) -> UserEntryAddOutcome {
+        let rules: [JailRule]? = storage.withLock { state in
+            guard !state.userJailRules.contains(where: { $0.id == rule.id }) else { return nil }
             state.userJailRules.append(rule)
             return state.userJailRules
         }
+        guard let rules else {
+            logger.error("PolicyRepository: addJailRule — id \(rule.id.uuidString, privacy: .public) already exists")
+            return .duplicateID
+        }
         database.saveUserJailRules(rules)
+        return .added
     }
 
     func updateJailRule(_ rule: JailRule) {
