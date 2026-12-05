@@ -65,4 +65,26 @@ struct PolicyGenerationTests {
 
         #expect(cached.withLock { $0 } == false)
     }
+
+    @Test("an allow sent through a respond closure and decided before a policy change is not cached")
+    func closureAllowDecidedBeforeChangeIsNotCached() {
+        let generation = PolicyGeneration()
+        var cachedFlags: [Bool] = []
+        let snapshot = generation.snapshot()
+        generation.advance()
+
+        generation.respondAllow(cacheable: true, decidedAt: snapshot) { cacheable in cachedFlags.append(cacheable) }
+
+        #expect(cachedFlags == [false])
+    }
+
+    @Test("an allow sent through a respond closure with the current policy keeps its cache flag")
+    func closureAllowWithCurrentPolicyKeepsCacheFlag() {
+        let generation = PolicyGeneration()
+        var cachedFlags: [Bool] = []
+
+        generation.respondAllow(cacheable: true, decidedAt: generation.snapshot()) { cacheable in cachedFlags.append(cacheable) }
+
+        #expect(cachedFlags == [true])
+    }
 }

@@ -75,6 +75,9 @@ final class ESJailAdapter {
     /// parent's exit, so orphaned processes remain correctly jailed.
     private let jailedProcessesLock = OSAllocatedUnfairLock(initialState: [ProcessKey: UUID]())
     private let jailCacheProcessor = JailFileAccessEventCacheDecisionProcessor()
+    // Guards cacheable allows for processes that are not jailed against a
+    // jail rule update, the same as the FAA client (GHSA-rcr3-g82g-pj64).
+    private let jailPolicyGeneration = PolicyGeneration()
 
     init(
         interactor: JailFilterInteractor,
@@ -95,15 +98,17 @@ final class ESJailAdapter {
     func start(initialRules: [JailRule]) {
         guard client == nil else {
             logger.warning("ESJailAdapter: already started — updating rules only")
-            rulesLock.withLock { $0 = initialRules }
+            updateJailRules(initialRules)
             return
         }
+        rulesLock.withLock { $0 = initialRules }
 
         let interactor = self.interactor
         let esJailAdapterQueue = self.esJailAdapterQueue
         let jailedProcessesLock = self.jailedProcessesLock
         let rulesLock = self.rulesLock
         let jailCacheProcessor = self.jailCacheProcessor
+        let jailPolicyGeneration = self.jailPolicyGeneration
 
         let result = es_new_client(&client) { esClient, message in
             let correlationID = UUID()
@@ -176,13 +181,16 @@ final class ESJailAdapter {
                 es_retain_message(message)
                 esJailAdapterQueue.async {
                     let key = ProcessKey(message.pointee.process.pointee.audit_token)
+                    let policySnapshot = jailPolicyGeneration.snapshot()
                     guard let ruleID = jailedProcessesLock.withLock({ $0[key] }) else {
                         let nonJailedCache = jailCacheProcessor.decide(jailsConfigured: !rulesLock.withLock({ $0 }).isEmpty).shouldCache
-                        switch operation {
-                        case .open:
-                            es_respond_flags_result(esClient, message, UInt32.max, nonJailedCache)
-                        case .rename, .unlink, .link, .create, .truncate, .copyfile, .readdir, .exchangedata, .clone:
-                            es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, nonJailedCache)
+                        jailPolicyGeneration.respondAllow(cacheable: nonJailedCache, decidedAt: policySnapshot) { cacheable in
+                            switch operation {
+                            case .open:
+                                es_respond_flags_result(esClient, message, UInt32.max, cacheable)
+                            case .rename, .unlink, .link, .create, .truncate, .copyfile, .readdir, .exchangedata, .clone:
+                                es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, cacheable)
+                            }
                         }
                         es_release_message(message)
                         return
@@ -241,8 +249,6 @@ final class ESJailAdapter {
             logger.fault("ESJailAdapter: failed to subscribe to ES events")
             exit(EXIT_FAILURE)
         }
-
-        rulesLock.withLock { $0 = initialRules }
     }
 
     // MARK: - Lifecycle
@@ -258,8 +264,12 @@ final class ESJailAdapter {
 
     // MARK: - Rule updates
 
+    /// Sets the rules, then advances the generation, then clears the ES cache.
+    /// An allow decided with the old rules is then sent before the clear, or
+    /// sent without the cache flag.
     func updateJailRules(_ rules: [JailRule]) {
         rulesLock.withLock { $0 = rules }
+        jailPolicyGeneration.advance()
         if let client {
             es_clear_cache(client)
         }

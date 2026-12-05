@@ -26,8 +26,13 @@ final class PolicyGeneration: @unchecked Sendable {
     // sent before that clear or sees the new generation and is not cached
     // (GHSA-rcr3-g82g-pj64).
     func respondAllow(to event: FileAuthEvent, cacheable: Bool, decidedAt snapshot: PolicySnapshot) {
+        respondAllow(cacheable: cacheable, decidedAt: snapshot) { event.respond(true, $0) }
+    }
+
+    /// Calls `respond` with the cache flag to send, while the lock is held.
+    func respondAllow(cacheable: Bool, decidedAt snapshot: PolicySnapshot, respond: (_ cacheable: Bool) -> Void) {
         counter.withLock { currentGeneration in
-            event.respond(true, cacheable && currentGeneration == snapshot.generation)
+            respond(cacheable && currentGeneration == snapshot.generation)
         }
     }
 }
