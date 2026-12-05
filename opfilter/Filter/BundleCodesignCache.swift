@@ -19,11 +19,34 @@ struct BundleSignatures {
 // MARK: - BundleCodesignCache
 
 final class BundleCodesignCache: @unchecked Sendable {
+    // An unsigned result is kept for a short time only, so a bundle that is
+    // signed after its first read gets bundle protection soon after.
+    static let unsignedResultTTL: TimeInterval = 5
+
+    private enum CodesignState {
+        case signed(BundleSignatures)
+        case unsigned(expiry: Date)
+
+        var expiry: Date {
+            switch self {
+            case .signed(let signatures): signatures.expiry
+            case .unsigned(let expiry): expiry
+            }
+        }
+
+        var signatures: BundleSignatures? {
+            switch self {
+            case .signed(let signatures): signatures
+            case .unsigned: nil
+            }
+        }
+    }
+
     private let ttl: TimeInterval
     private let currentTime: () -> Date
     private let executableEnumerator: (String) -> [String]
     private let signatureReader: (String) -> String?
-    private let storage: OSAllocatedUnfairLock<[String: BundleSignatures]>
+    private let storage: OSAllocatedUnfairLock<[String: CodesignState]>
 
     init(
         ttl: TimeInterval = 60,
@@ -42,13 +65,11 @@ final class BundleCodesignCache: @unchecked Sendable {
     func signatures(forBundlePath bundlePath: String) -> BundleSignatures? {
         let now = currentTime()
         if let cached = storage.withLock({ $0[bundlePath] }), cached.expiry > now {
-            return cached
+            return cached.signatures
         }
-        let fresh = loadSignatures(for: bundlePath, now: now)
-        if let fresh {
-            storage.withLock { $0[bundlePath] = fresh }
-        }
-        return fresh
+        let fresh = loadState(for: bundlePath, now: now)
+        storage.withLock { $0[bundlePath] = fresh }
+        return fresh.signatures
     }
 
     /// Evicts cached entry so the next call re-reads from disk.
@@ -58,13 +79,13 @@ final class BundleCodesignCache: @unchecked Sendable {
 
     // MARK: - Private
 
-    private func loadSignatures(for bundlePath: String, now: Date) -> BundleSignatures? {
+    private func loadState(for bundlePath: String, now: Date) -> CodesignState {
         for path in executableEnumerator(bundlePath) {
             if let teamID = signatureReader(path) {
-                return BundleSignatures(teamID: teamID, expiry: now.addingTimeInterval(ttl))
+                return .signed(BundleSignatures(teamID: teamID, expiry: now.addingTimeInterval(ttl)))
             }
         }
-        return nil
+        return .unsigned(expiry: now.addingTimeInterval(Self.unsignedResultTTL))
     }
 
     // MARK: - Real implementations (defaults)

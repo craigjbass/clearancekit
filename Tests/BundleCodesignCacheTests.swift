@@ -144,6 +144,44 @@ struct BundleCodesignCacheTests {
         #expect(cache.signatures(forBundlePath: Self.appBundle) == nil)
     }
 
+    @Test("a second call for an unsigned bundle inside the unsigned TTL uses the cache")
+    func unsignedBundleIsCached() {
+        let fileSystem = makeFileSystem(teamIDByExecutable: [:])
+        let cache = makeCache(fileSystem: fileSystem)
+        _ = cache.signatures(forBundlePath: Self.appBundle)
+        clock.now = clock.now.addingTimeInterval(BundleCodesignCache.unsignedResultTTL - 1)
+        let second = cache.signatures(forBundlePath: Self.appBundle)
+        #expect(second == nil)
+        #expect(fileSystem.readPaths == [Self.appExecutable])
+    }
+
+    @Test("an unsigned bundle result expires after the unsigned TTL, not the signed TTL")
+    func unsignedBundleExpiresAfterUnsignedTTL() {
+        let fileSystem = makeFileSystem(teamIDByExecutable: [:])
+        let cache = makeCache(ttl: 60, fileSystem: fileSystem)
+        _ = cache.signatures(forBundlePath: Self.appBundle)
+        clock.now = clock.now.addingTimeInterval(BundleCodesignCache.unsignedResultTTL)
+        _ = cache.signatures(forBundlePath: Self.appBundle)
+        #expect(fileSystem.readPaths == [Self.appExecutable, Self.appExecutable])
+    }
+
+    @Test("a write under _CodeSignature evicts a cached unsigned result")
+    func codeSignatureWriteEvictsUnsignedResult() {
+        let bundle = "/Applications/Example.app"
+        let executable = "/Applications/Example.app/Contents/MacOS/Example"
+        let fileSystem = makeFileSystem(executablesByBundle: [bundle: [executable]], teamIDByExecutable: [:])
+        let cache = makeCache(fileSystem: fileSystem)
+        _ = cache.signatures(forBundlePath: bundle)
+        cache.invalidateIfInCodeSignatureFolder("/Applications/Example.app/Contents/_CodeSignature/CodeResources")
+        _ = cache.signatures(forBundlePath: bundle)
+        #expect(fileSystem.readPaths == [executable, executable])
+    }
+
+    @Test("the unsigned result TTL is 5 seconds")
+    func unsignedResultTTLIsFiveSeconds() {
+        #expect(BundleCodesignCache.unsignedResultTTL == 5)
+    }
+
     @Test("multiple executables: team ID taken from first signed executable")
     func multipleExecutablesUsesFirst() {
         let helper = "/fake/App.app/Contents/XPCServices/Helper.xpc/Contents/MacOS/Helper"
