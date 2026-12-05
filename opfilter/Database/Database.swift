@@ -35,7 +35,7 @@ enum TransactionOutcome: Equatable {
 final class Database {
     let directory: URL
     private var db: OpaquePointer?
-    private var isInTransaction = false
+    private var savepointDepth = 0
     private var pendingEpochWrites: [(table: String, epoch: UInt64)] = []
 
     init(directory: URL) {
@@ -100,24 +100,28 @@ final class Database {
         }
     }
 
-    /// Epochs are written to the keychain only after COMMIT. A keychain epoch
-    /// ahead of the disk epoch reads as a replay, so a rolled-back write must
-    /// leave the keychain unchanged.
+    /// Uses savepoints so that a signed write can run inside a migration.
+    /// Epochs are written to the keychain only after the outermost savepoint
+    /// is released. A keychain epoch ahead of the disk epoch reads as a
+    /// replay, so a rolled-back write must leave the keychain unchanged.
     @discardableResult
     func inTransaction(_ body: () throws(SignedWriteFailure) -> Void) -> TransactionOutcome {
-        execute("BEGIN TRANSACTION")
-        pendingEpochWrites = []
-        isInTransaction = true
-        defer { isInTransaction = false }
+        let savepoint = "write_\(savepointDepth)"
+        let pendingEpochCountAtStart = pendingEpochWrites.count
+        execute("SAVEPOINT \(savepoint)")
+        savepointDepth += 1
+        defer { savepointDepth -= 1 }
         do {
             try body()
         } catch {
-            execute("ROLLBACK")
-            pendingEpochWrites = []
+            execute("ROLLBACK TO \(savepoint)")
+            execute("RELEASE \(savepoint)")
+            pendingEpochWrites.removeSubrange(pendingEpochCountAtStart...)
             NSLog("Database: Rolled back a signed write — %@", String(describing: error))
             return .rolledBack
         }
-        execute("COMMIT")
+        execute("RELEASE \(savepoint)")
+        guard savepointDepth == 1 else { return .committed }
         for (table, epoch) in pendingEpochWrites {
             EpochRatchet.setEpoch(epoch, forTable: table)
         }
@@ -169,11 +173,13 @@ final class Database {
         for migration in allMigrations {
             guard !applied.contains(migration.version) else { continue }
             NSLog("Database: Running migration %d: %@", migration.version, migration.name)
-            migration.up(self)
-            execute(
-                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-                bindings: [.int(migration.version), .text(ISO8601DateFormatter().string(from: Date()))]
-            )
+            inTransaction {
+                migration.up(self)
+                execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+                    bindings: [.int(migration.version), .text(ISO8601DateFormatter().string(from: Date()))]
+                )
+            }
             NSLog("Database: Completed migration %d", migration.version)
         }
     }
@@ -873,7 +879,7 @@ final class Database {
             "INSERT OR REPLACE INTO data_signatures (table_name, signature, epoch) VALUES (?, ?, ?)",
             bindings: [.text(table), .blob(signature), .int(Int(bitPattern: UInt(newEpoch)))]
         )
-        guard isInTransaction else {
+        guard savepointDepth > 0 else {
             EpochRatchet.setEpoch(newEpoch, forTable: table)
             return
         }
