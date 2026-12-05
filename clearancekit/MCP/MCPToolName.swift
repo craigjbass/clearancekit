@@ -12,8 +12,9 @@
 //
 
 enum MCPToolName: String, CaseIterable {
-    case listEvents  = "list_events"
-    case listRules   = "list_rules"
+    case listEvents   = "list_events"
+    case listEventLog = "list_event_log"
+    case listRules    = "list_rules"
     case addRule     = "add_rule"
     case updateRule  = "update_rule"
     case removeRule  = "remove_rule"
