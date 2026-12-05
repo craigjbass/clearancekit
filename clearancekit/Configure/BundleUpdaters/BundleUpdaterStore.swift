@@ -16,10 +16,10 @@ final class BundleUpdaterStore: ObservableObject {
     @Published private(set) var signatures: [BundleUpdaterSignature] = []
     @Published private(set) var signaturesPushState: PushedListState = .awaitingFirstPush
 
-    private let service: PolicyServiceProtocol
+    private let service: BundleUpdaterServiceProtocol
     private let authenticate: Authenticate
 
-    init(service: PolicyServiceProtocol, authenticate: @escaping Authenticate) {
+    init(service: BundleUpdaterServiceProtocol, authenticate: @escaping Authenticate) {
         self.service = service
         self.authenticate = authenticate
     }

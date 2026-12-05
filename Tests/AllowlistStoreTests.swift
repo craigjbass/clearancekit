@@ -9,7 +9,7 @@ import Foundation
 // MARK: - FakePolicyService
 
 @MainActor
-private final class FakePolicyService: PolicyServiceProtocol {
+private final class FakePolicyService: AllowlistServiceProtocol {
     private(set) var addedEntries: [AllowlistEntry] = []
     private(set) var removedEntryIDs: [UUID] = []
     private(set) var addedAncestorEntries: [AncestorAllowlistEntry] = []
@@ -25,22 +25,11 @@ private final class FakePolicyService: PolicyServiceProtocol {
         throw failure
     }
 
-    func addRule(_ rule: FAARule) async throws { Issue.record("FakePolicyService: unexpected addRule") }
-    func updateRule(_ rule: FAARule) async throws { Issue.record("FakePolicyService: unexpected updateRule") }
-    func removeRule(ruleID: UUID) async throws { Issue.record("FakePolicyService: unexpected removeRule") }
     func addAllowlistEntry(_ entry: AllowlistEntry) async throws { try requireAccepted(); addedEntries.append(entry) }
     func removeAllowlistEntry(entryID: UUID) async throws { try requireAccepted(); removedEntryIDs.append(entryID) }
     func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) async throws { try requireAccepted(); addedAncestorEntries.append(entry) }
     func removeAncestorAllowlistEntry(entryID: UUID) async throws { try requireAccepted(); removedAncestorEntryIDs.append(entryID) }
-    func addQuietListEntry(_ entry: QuietListEntry) async throws { Issue.record("FakePolicyService: unexpected addQuietListEntry") }
-    func removeQuietListEntry(entryID: UUID) async throws { Issue.record("FakePolicyService: unexpected removeQuietListEntry") }
-    func addJailRule(_ rule: JailRule) async throws { Issue.record("FakePolicyService: unexpected addJailRule") }
-    func updateJailRule(_ rule: JailRule) async throws { Issue.record("FakePolicyService: unexpected updateJailRule") }
-    func removeJailRule(ruleID: UUID) async throws { Issue.record("FakePolicyService: unexpected removeJailRule") }
-    func setJailEnabled(_ enabled: Bool) async throws { Issue.record("FakePolicyService: unexpected setJailEnabled") }
-    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws { Issue.record("FakePolicyService: unexpected saveBundleUpdaterSignatures") }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) async throws { try requireAccepted(); savedUserDisabledBaselineSigningIDs.append(signingIDs) }
-    func setAuditLogSensitiveFields(_ sensitiveFields: AuditLogSensitiveFields) async throws { Issue.record("FakePolicyService: unexpected setAuditLogSensitiveFields") }
 }
 
 // MARK: - Auth helpers

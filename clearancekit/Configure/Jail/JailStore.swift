@@ -18,10 +18,10 @@ final class JailStore: ObservableObject {
     @Published private(set) var userRulesPushState: PushedListState = .awaitingFirstPush
     @Published private(set) var isEnabled: Bool = false
 
-    private let service: PolicyServiceProtocol
+    private let service: JailServiceProtocol
     private let authenticate: Authenticate
 
-    init(service: PolicyServiceProtocol, authenticate: @escaping Authenticate) {
+    init(service: JailServiceProtocol, authenticate: @escaping Authenticate) {
         self.service = service
         self.authenticate = authenticate
     }

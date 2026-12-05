@@ -42,10 +42,10 @@ final class PolicyStore: ObservableObject {
         countDoubleStarCompatibilityRules(in: baselineRules + managedRules + userRules, builtInPresetRules: builtInPresetRules)
     }
 
-    private let service: PolicyServiceProtocol
+    private let service: RuleServiceProtocol
     private let authenticate: Authenticate
 
-    init(service: PolicyServiceProtocol, authenticate: @escaping Authenticate) {
+    init(service: RuleServiceProtocol, authenticate: @escaping Authenticate) {
         self.service = service
         self.authenticate = authenticate
     }

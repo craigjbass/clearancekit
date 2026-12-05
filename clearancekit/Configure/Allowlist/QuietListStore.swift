@@ -17,10 +17,10 @@ final class QuietListStore: ObservableObject {
     @Published private(set) var managedEntries: [QuietListEntry] = []
     @Published private(set) var userEntries: [QuietListEntry] = []
 
-    private let service: PolicyServiceProtocol
+    private let service: QuietListServiceProtocol
     private let authenticate: Authenticate
 
-    init(service: PolicyServiceProtocol, authenticate: @escaping Authenticate) {
+    init(service: QuietListServiceProtocol, authenticate: @escaping Authenticate) {
         self.service = service
         self.authenticate = authenticate
     }

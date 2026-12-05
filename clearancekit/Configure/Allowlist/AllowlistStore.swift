@@ -36,10 +36,10 @@ final class AllowlistStore: ObservableObject {
     /// Baseline entries that the managed profile or the user removes from the allowlist.
     @Published private(set) var disabledBaseline: DisabledBaselineAllowlist = .none
 
-    private let service: PolicyServiceProtocol
+    private let service: AllowlistServiceProtocol
     private let authenticate: Authenticate
 
-    init(service: PolicyServiceProtocol, authenticate: @escaping Authenticate) {
+    init(service: AllowlistServiceProtocol, authenticate: @escaping Authenticate) {
         self.service = service
         self.authenticate = authenticate
     }

@@ -19,10 +19,10 @@ final class AuditLogPrivacyStore: ObservableObject {
     /// `nil` until opfilter pushes the setting after a connect.
     @Published private(set) var setting: AuditLogPrivacySetting?
 
-    private let service: PolicyServiceProtocol
+    private let service: AuditLogPrivacyServiceProtocol
     private let authenticate: Authenticate
 
-    init(service: PolicyServiceProtocol, authenticate: @escaping Authenticate) {
+    init(service: AuditLogPrivacyServiceProtocol, authenticate: @escaping Authenticate) {
         self.service = service
         self.authenticate = authenticate
     }
