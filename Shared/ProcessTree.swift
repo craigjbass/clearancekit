@@ -50,6 +50,10 @@ final class ProcessTree: @unchecked Sendable {
     private let storage = OSAllocatedUnfairLock(initialState: State())
 
     private static let postExitRetention: TimeInterval = 60
+    // Each insert copies the parent's chain while the lock is held. A limit keeps
+    // a long fork-and-exit chain from growing that copy without end
+    // (GHSA-6wqw-m4hx-95jc). Rules that need an ancestor beyond the limit deny.
+    static let maximumAncestorDepth = 64
     private let evictionQueue: DispatchQueue
 
     init(evictionQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.process-tree-eviction")) {
@@ -148,7 +152,7 @@ final class ProcessTree: @unchecked Sendable {
         guard let parentAncestors = state.ancestorCache[parentKey] else {
             return [parentInfo]
         }
-        return [parentInfo] + parentAncestors
+        return [parentInfo] + parentAncestors.prefix(maximumAncestorDepth - 1)
     }
 
     func buildInitialTree() {

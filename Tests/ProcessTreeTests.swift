@@ -66,6 +66,22 @@ struct ProcessTreeAncestorsTests {
         #expect(ancestors.map(\.path) == ["/parent", "/grandparent"])
     }
 
+    @Test("a chain deeper than the maximum ancestor depth keeps only the nearest ancestors")
+    func deepChainKeepsNearestAncestors() {
+        let chainLength = ProcessTree.maximumAncestorDepth + 10
+        let tree = ProcessTree()
+        for pid in 2...pid_t(chainLength + 1) {
+            tree.insert(record(pid: pid, parentPID: pid - 1, path: "/process-\(pid)"))
+        }
+        let deepestPID = pid_t(chainLength + 1)
+
+        let ancestors = tree.ancestors(of: identity(pid: deepestPID))
+
+        #expect(ancestors.count == ProcessTree.maximumAncestorDepth)
+        #expect(ancestors.first?.path == "/process-\(deepestPID - 1)")
+        #expect(ancestors.last?.path == "/process-\(deepestPID - pid_t(ProcessTree.maximumAncestorDepth))")
+    }
+
     @Test("immediate child of launchd (PID 1 absent) returns empty")
     func immediateChildOfLaunchdReturnsEmpty() {
         let tree = makeTree(
