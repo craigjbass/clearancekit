@@ -121,6 +121,7 @@ struct EventsWindowView: View {
                         Task { @MainActor in
                             filter = .deny
                             withAnimation { proxy.scrollTo(eventID, anchor: .center) }
+                            // A cancelled sleep only removes the highlight early.
                             try? await Task.sleep(for: .seconds(5))
                             nav.highlightedEventID = nil
                         }

@@ -6,6 +6,9 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "jail-view")
 
 struct JailView: View {
     @StateObject private var store = JailStore.shared
@@ -327,6 +330,7 @@ private struct JailImportExportPopover: View {
     @StateObject private var store = JailStore.shared
     @State private var selectedIDs: Set<UUID> = []
     @State private var importStatusMessage: String?
+    @State private var exportStatusMessage: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -388,6 +392,11 @@ private struct JailImportExportPopover: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                if let exportStatusMessage {
+                    Text(exportStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding()
@@ -397,13 +406,28 @@ private struct JailImportExportPopover: View {
         let rulesToExport = store.userRules.filter { selectedIDs.contains($0.id) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(rulesToExport) else { return }
+        let data: Data
+        do {
+            data = try encoder.encode(rulesToExport)
+        } catch let error as EncodingError {
+            logger.error("JailView: export encoding failed: \(String(describing: error), privacy: .public)")
+            exportStatusMessage = "Export failed: ClearanceKit could not prepare the rules for export."
+            return
+        } catch {
+            preconditionFailure("JSONEncoder.encode threw a non-EncodingError: \(error)")
+        }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "jail-rules.json"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            try? data.write(to: url)
+            do {
+                try data.write(to: url)
+                exportStatusMessage = "\(rulesToExport.count) rule(s) exported"
+            } catch {
+                logger.error("JailView: export write failed: \(error.localizedDescription, privacy: .public)")
+                exportStatusMessage = "Export failed: \(error.localizedDescription)"
+            }
         }
     }
 

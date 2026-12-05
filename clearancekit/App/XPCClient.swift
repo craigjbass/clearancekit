@@ -58,6 +58,7 @@ final class XPCClient: NSObject, ObservableObject {
         super.init()
         Task { @MainActor in
             while true {
+                // Nothing cancels this loop while the app runs. A cancelled sleep only flushes early.
                 try? await Task.sleep(for: .seconds(3))
                 self.flushPendingEvents()
                 self.flushPendingTamperEvents()
@@ -703,6 +704,67 @@ extension XPCClient: PolicyServiceProtocol {}
 
 // MARK: - ClientProtocol
 
+extension XPCClient {
+    /// Decodes a payload that opfilter pushed, then applies it on the main actor.
+    /// A payload that does not decode means opfilter runs a different version,
+    /// so the connection stops and the app shows the version mismatch banner.
+    nonisolated private func decodePush<Payload: Decodable>(
+        _ type: Payload.Type,
+        from data: NSData,
+        describedAs payloadName: String,
+        apply: @escaping @MainActor (Payload) -> Void
+    ) {
+        let bytes = data as Data
+        Task { @MainActor in
+            self.decodeOnMainActor(from: bytes, describedAs: payloadName, apply: apply)
+        }
+    }
+
+    private func decodeOnMainActor<Payload: Decodable>(
+        from bytes: Data,
+        describedAs payloadName: String,
+        apply: (Payload) -> Void
+    ) {
+        let payload: Payload
+        do {
+            payload = try JSONDecoder().decode(Payload.self, from: bytes)
+        } catch let error as DecodingError {
+            logger.fault("XPCClient: Failed to decode \(payloadName, privacy: .public) — \(String(describing: error), privacy: .public) — version mismatch, invalidating connection")
+            handleServiceVersionMismatch()
+            return
+        } catch {
+            preconditionFailure("JSONDecoder.decode threw a non-DecodingError: \(error)")
+        }
+        apply(payload)
+    }
+}
+
+// MARK: - ClientProtocol
+
+extension XPCClient {
+    /// Decodes a payload that opfilter pushed, then applies it on the main actor.
+    /// A payload that does not decode means opfilter runs a different version,
+    /// so the connection stops and the app shows the version mismatch banner.
+    nonisolated private func decodePush<Payload: Decodable & Sendable>(
+        _ type: Payload.Type,
+        from data: NSData,
+        describedAs payloadName: String,
+        apply: @escaping @MainActor @Sendable (Payload) -> Void
+    ) {
+        let payload: Payload
+        do {
+            payload = try JSONDecoder().decode(type, from: data as Data)
+        } catch let error as DecodingError {
+            logger.fault("XPCClient: Failed to decode \(payloadName, privacy: .public) — \(String(describing: error), privacy: .public) — version mismatch, invalidating connection")
+            Task { @MainActor in self.handleServiceVersionMismatch() }
+            return
+        } catch {
+            preconditionFailure("JSONDecoder.decode threw a non-DecodingError: \(error)")
+        }
+        Task { @MainActor in apply(payload) }
+    }
+}
+
 extension XPCClient: ClientProtocol {
     nonisolated func folderOpened(_ event: FolderOpenEvent) {
         logger.debug("XPCClient: Received folder open event: \(event.path, privacy: .private(mask: .hash))")
@@ -715,34 +777,19 @@ extension XPCClient: ClientProtocol {
     }
 
     nonisolated func managedRulesUpdated(_ rulesData: NSData) {
-        guard let rules = try? JSONDecoder().decode([FAARule].self, from: rulesData as Data) else {
-            logger.fault("XPCClient: Failed to decode managed rules — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([FAARule].self, from: rulesData, describedAs: "managed rules") { rules in
             PolicyStore.shared.receivedManagedRules(rules)
         }
     }
 
     nonisolated func userRulesUpdated(_ rulesData: NSData) {
-        guard let rules = try? JSONDecoder().decode([FAARule].self, from: rulesData as Data) else {
-            logger.fault("XPCClient: Failed to decode user rules — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([FAARule].self, from: rulesData, describedAs: "user rules") { rules in
             PolicyStore.shared.receivedUserRules(rules)
         }
     }
 
     nonisolated func managedAllowlistUpdated(_ allowlistData: NSData) {
-        guard let entries = try? JSONDecoder().decode([AllowlistEntry].self, from: allowlistData as Data) else {
-            logger.fault("XPCClient: Failed to decode managed allowlist — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([AllowlistEntry].self, from: allowlistData, describedAs: "managed allowlist") { entries in
             AllowlistStore.shared.receivedManagedEntries(entries)
         }
     }
@@ -750,27 +797,15 @@ extension XPCClient: ClientProtocol {
     nonisolated func signatureIssueDetected(_ issue: SignatureIssueNotification) {
         let rules: [FAARule]
         let allowlist: [AllowlistEntry]
-
-        if let data = issue.suspectRulesData {
-            guard let decoded = try? JSONDecoder().decode([FAARule].self, from: data as Data) else {
-                logger.fault("XPCClient: Failed to decode suspect rules — version mismatch, invalidating connection")
-                Task { @MainActor in self.handleServiceVersionMismatch() }
-                return
-            }
-            rules = decoded
-        } else {
-            rules = []
-        }
-
-        if let data = issue.suspectAllowlistData {
-            guard let decoded = try? JSONDecoder().decode([AllowlistEntry].self, from: data as Data) else {
-                logger.fault("XPCClient: Failed to decode suspect allowlist — version mismatch, invalidating connection")
-                Task { @MainActor in self.handleServiceVersionMismatch() }
-                return
-            }
-            allowlist = decoded
-        } else {
-            allowlist = []
+        do {
+            rules = try issue.suspectRulesData.map { try JSONDecoder().decode([FAARule].self, from: $0 as Data) } ?? []
+            allowlist = try issue.suspectAllowlistData.map { try JSONDecoder().decode([AllowlistEntry].self, from: $0 as Data) } ?? []
+        } catch let error as DecodingError {
+            logger.fault("XPCClient: Failed to decode suspect signature issue data — \(String(describing: error), privacy: .public) — version mismatch, invalidating connection")
+            Task { @MainActor in self.handleServiceVersionMismatch() }
+            return
+        } catch {
+            preconditionFailure("JSONDecoder.decode threw a non-DecodingError: \(error)")
         }
 
         logger.warning("XPCClient: Signature issue received — \(rules.count) suspect rule(s), \(allowlist.count) suspect allowlist entry/entries")
@@ -783,78 +818,43 @@ extension XPCClient: ClientProtocol {
     }
 
     nonisolated func userAllowlistUpdated(_ allowlistData: NSData) {
-        guard let entries = try? JSONDecoder().decode([AllowlistEntry].self, from: allowlistData as Data) else {
-            logger.fault("XPCClient: Failed to decode user allowlist — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([AllowlistEntry].self, from: allowlistData, describedAs: "user allowlist") { entries in
             AllowlistStore.shared.receivedUserEntries(entries)
         }
     }
 
     nonisolated func managedAncestorAllowlistUpdated(_ allowlistData: NSData) {
-        guard let entries = try? JSONDecoder().decode([AncestorAllowlistEntry].self, from: allowlistData as Data) else {
-            logger.fault("XPCClient: Failed to decode managed ancestor allowlist — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([AncestorAllowlistEntry].self, from: allowlistData, describedAs: "managed ancestor allowlist") { entries in
             AllowlistStore.shared.receivedManagedAncestorEntries(entries)
         }
     }
 
     nonisolated func userAncestorAllowlistUpdated(_ allowlistData: NSData) {
-        guard let entries = try? JSONDecoder().decode([AncestorAllowlistEntry].self, from: allowlistData as Data) else {
-            logger.fault("XPCClient: Failed to decode user ancestor allowlist — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([AncestorAllowlistEntry].self, from: allowlistData, describedAs: "user ancestor allowlist") { entries in
             AllowlistStore.shared.receivedUserAncestorEntries(entries)
         }
     }
 
     nonisolated func managedQuietListUpdated(_ quietListData: NSData) {
-        guard let entries = try? JSONDecoder().decode([QuietListEntry].self, from: quietListData as Data) else {
-            logger.fault("XPCClient: Failed to decode managed quiet list — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([QuietListEntry].self, from: quietListData, describedAs: "managed quiet list") { entries in
             QuietListStore.shared.receivedManagedEntries(entries)
         }
     }
 
     nonisolated func quietListUpdated(_ quietListData: NSData) {
-        guard let entries = try? JSONDecoder().decode([QuietListEntry].self, from: quietListData as Data) else {
-            logger.fault("XPCClient: Failed to decode user quiet list — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([QuietListEntry].self, from: quietListData, describedAs: "user quiet list") { entries in
             QuietListStore.shared.receivedUserEntries(entries)
         }
     }
 
     nonisolated func managedJailRulesUpdated(_ rulesData: NSData) {
-        guard let rules = try? JSONDecoder().decode([JailRule].self, from: rulesData as Data) else {
-            logger.fault("XPCClient: Failed to decode managed jail rules — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([JailRule].self, from: rulesData, describedAs: "managed jail rules") { rules in
             JailStore.shared.receivedManagedRules(rules)
         }
     }
 
     nonisolated func userJailRulesUpdated(_ rulesData: NSData) {
-        guard let rules = try? JSONDecoder().decode([JailRule].self, from: rulesData as Data) else {
-            logger.fault("XPCClient: Failed to decode user jail rules — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([JailRule].self, from: rulesData, describedAs: "user jail rules") { rules in
             JailStore.shared.receivedUserRules(rules)
         }
     }
@@ -893,7 +893,7 @@ extension XPCClient: ClientProtocol {
     }
 
     nonisolated func tamperAttemptDenied(_ event: TamperAttemptEvent) {
-        logger.warning("XPCClient: Tamper attempt denied — PID \(event.sourcePID, privacy: .public) signingID: \(event.signingID, privacy: .public)")
+        logger.warning("XPCClient: Tamper attempt denied — PID \(event.sourcePID, privacy: .public) signingID: \(event.signingID, privacy: .private)")
         Task { @MainActor in
             self.pendingTamperEvents.append(event)
         }
@@ -906,23 +906,13 @@ extension XPCClient: ClientProtocol {
     }
 
     nonisolated func bundleUpdaterSignaturesUpdated(_ signaturesData: NSData) {
-        guard let signatures = try? JSONDecoder().decode([BundleUpdaterSignature].self, from: signaturesData as Data) else {
-            logger.fault("XPCClient: Failed to decode bundle updater signatures — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush([BundleUpdaterSignature].self, from: signaturesData, describedAs: "bundle updater signatures") { signatures in
             BundleUpdaterStore.shared.receivedSignatures(signatures)
         }
     }
 
     nonisolated func disabledBaselineAllowlistUpdated(_ disabledData: NSData) {
-        guard let disabled = try? JSONDecoder().decode(DisabledBaselineAllowlist.self, from: disabledData as Data) else {
-            logger.fault("XPCClient: Failed to decode disabled baseline allowlist — version mismatch, invalidating connection")
-            Task { @MainActor in self.handleServiceVersionMismatch() }
-            return
-        }
-        Task { @MainActor in
+        decodePush(DisabledBaselineAllowlist.self, from: disabledData, describedAs: "disabled baseline allowlist") { disabled in
             AllowlistStore.shared.receivedDisabledBaselineAllowlist(disabled)
         }
     }

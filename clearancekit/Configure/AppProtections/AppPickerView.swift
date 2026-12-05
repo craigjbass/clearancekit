@@ -70,6 +70,7 @@ struct AppPickerView: View {
         ]
         var entries: [AppEntry] = []
         for dir in dirs {
+            // ~/Applications often does not exist. A folder that cannot be read has no apps to list.
             guard let contents = try? fm.contentsOfDirectory(
                 at: dir,
                 includingPropertiesForKeys: nil,

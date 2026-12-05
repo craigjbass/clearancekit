@@ -21,6 +21,9 @@
 
 import AppKit
 import Foundation
+import os
+
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "managed-app-protection-loader")
 
 enum ManagedAppProtectionLoader {
     private static let preferencesDomain: CFString = XPCConstants.managedPreferencesDomain as CFString
@@ -32,7 +35,7 @@ enum ManagedAppProtectionLoader {
             return []
         }
         let protections = raw.compactMap(parse)
-        NSLog("ManagedAppProtectionLoader: Loaded %d managed app protection(s)", protections.count)
+        logger.info("ManagedAppProtectionLoader: Loaded \(protections.count, privacy: .public) managed app protection(s)")
         return protections
     }
 
@@ -40,18 +43,18 @@ enum ManagedAppProtectionLoader {
 
     private static func parse(_ dict: [String: Any]) -> AppProtection? {
         guard let appName = dict["AppName"] as? String, !appName.isEmpty else {
-            NSLog("ManagedAppProtectionLoader: Skipping entry with missing or empty AppName")
+            logger.error("ManagedAppProtectionLoader: Skipping entry with missing or empty AppName")
             return nil
         }
 
         guard let ruleIDStrings = dict["RuleIDs"] as? [String] else {
-            NSLog("ManagedAppProtectionLoader: Skipping '%@' — missing RuleIDs", appName)
+            logger.error("ManagedAppProtectionLoader: Skipping '\(appName, privacy: .private)' — missing RuleIDs")
             return nil
         }
 
         let ruleIDs = ruleIDStrings.compactMap { UUID(uuidString: $0) }
         guard !ruleIDs.isEmpty else {
-            NSLog("ManagedAppProtectionLoader: Skipping '%@' — no valid UUIDs in RuleIDs", appName)
+            logger.error("ManagedAppProtectionLoader: Skipping '\(appName, privacy: .private)' — no valid UUIDs in RuleIDs")
             return nil
         }
 
