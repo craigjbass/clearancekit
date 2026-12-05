@@ -75,7 +75,13 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
             return
         }
 
-        guard let access = Self.makeDaemonOnlyAccess() else { return }
+        let access: SecAccess
+        do {
+            access = try DaemonOnlyKeychainAccess.make(description: Self.service)
+        } catch {
+            NSLog("EpochRatchet: Could not build the opfilter-only keychain access for %@ (%@)", table, String(describing: error))
+            return
+        }
 
         var addQuery: [CFString: Any] = [
             kSecClass:          kSecClassGenericPassword,
@@ -90,21 +96,5 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
         if addStatus != errSecSuccess {
             NSLog("EpochRatchet: SecItemAdd failed for %@ (%d)", table, addStatus)
         }
-    }
-
-    private static func makeDaemonOnlyAccess() -> SecAccess? {
-        var trustedApp: SecTrustedApplication?
-        let appStatus = SecTrustedApplicationCreateFromPath(nil, &trustedApp)
-        guard appStatus == errSecSuccess, let app = trustedApp else {
-            NSLog("EpochRatchet: SecTrustedApplicationCreateFromPath failed (%d)", appStatus)
-            return nil
-        }
-        var access: SecAccess?
-        let accessStatus = SecAccessCreate(service as CFString, [app] as CFArray, &access)
-        guard accessStatus == errSecSuccess, let result = access else {
-            NSLog("EpochRatchet: SecAccessCreate failed (%d)", accessStatus)
-            return nil
-        }
-        return result
     }
 }

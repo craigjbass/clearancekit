@@ -202,38 +202,13 @@ struct PolicySigner: PolicySigningKey, SigningKeyMigration {
         return key
     }
 
-    /// Builds a SecAccess that lists only opfilter as a trusted application,
-    /// resolved via the running executable's absolute path. Passing `nil` to
-    /// `SecTrustedApplicationCreateFromPath` was observed to produce an
-    /// empty trusted-apps list when called from a system extension; the
-    /// explicit path forces the API to bind to the running binary's CDHash.
     private static func makeDaemonOnlyAccess() throws -> SecAccess {
-        let executablePath = currentExecutablePath()
-        var trustedApp: SecTrustedApplication?
-        let appStatus = SecTrustedApplicationCreateFromPath(executablePath, &trustedApp)
-        guard appStatus == errSecSuccess, let app = trustedApp else {
-            NSLog("PolicySigner: SecTrustedApplicationCreateFromPath failed for %@ (%d)", executablePath, appStatus)
+        do {
+            return try DaemonOnlyKeychainAccess.make(description: keyLabel)
+        } catch {
+            NSLog("PolicySigner: Could not build the opfilter-only keychain access (%@)", String(describing: error))
             throw PolicySignerError.aclCreationFailed
         }
-
-        var access: SecAccess?
-        let accessStatus = SecAccessCreate(keyLabel as CFString, [app] as CFArray, &access)
-        guard accessStatus == errSecSuccess, let result = access else {
-            NSLog("PolicySigner: SecAccessCreate failed (%d)", accessStatus)
-            throw PolicySignerError.aclCreationFailed
-        }
-        return result
-    }
-
-    private static func currentExecutablePath() -> String {
-        var size: UInt32 = 0
-        _ = _NSGetExecutablePath(nil, &size)
-        var buffer = [CChar](repeating: 0, count: Int(size))
-        let status = _NSGetExecutablePath(&buffer, &size)
-        guard status == 0 else {
-            fatalError("PolicySigner: _NSGetExecutablePath failed (\(status)) — cannot bind keychain ACL to opfilter")
-        }
-        return String(cString: buffer)
     }
 
     // MARK: - ACL migration version counter
