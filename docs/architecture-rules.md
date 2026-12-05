@@ -114,7 +114,7 @@ Managed-policy plists, imported policy documents and MCP JSON decode into typed 
 Check: each loader has a malformed-fixture test that asserts a reported error, not a silent empty policy.
 
 **AR-19 — A stale or failed security load fails closed.** (DWA 18 §9)
-A signature mismatch, epoch rollback, keychain read failure or failed policy load reports the failure to the GUI and the log. It never produces an empty or more permissive rule set. For a table that both protects and allows (an `FAARule` protects paths and allows processes), fail closed means: enforce the protected paths with empty allow criteria until the user resolves the issue. A suspect jail table stays applied. A suspect disabled-baseline list counts as all baseline entries disabled. A keychain error other than `errSecItemNotFound` is a failure, never "no value".
+A signature mismatch, epoch rollback, keychain read failure or failed policy load reports the failure to the GUI and the log. It never produces an empty or more permissive rule set. For a table that both protects and allows (an `FAARule` protects paths and allows processes), fail closed means: enforce the protected paths with empty allow criteria until the user resolves the issue. A suspect jail rule stays applied with no allowed path prefixes. A suspect disabled-baseline list counts as all baseline entries disabled. A keychain error other than `errSecItemNotFound` is a failure, never "no value".
 Check: a test corrupts a stored signature and asserts the reported failure and the restrictive rule set.
 
 ## 3. MCP server

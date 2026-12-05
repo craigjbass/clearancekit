@@ -131,7 +131,8 @@ final class PolicyRepository: @unchecked Sendable {
         case .ok(let rules):
             initialState.userJailRules = rules
         case .suspect(let rules):
-            logger.warning("PolicyRepository: Signature issue for user_jail_rules — discarding \(rules.count) suspect rule(s)")
+            initialState.userJailRules = rules.map(\.lockedDown)
+            logger.fault("PolicyRepository: Signature issue for user_jail_rules — keeping \(rules.count) suspect rule(s) applied with no allowed paths")
         }
 
         switch database.loadFeatureFlagsResult() {
@@ -160,7 +161,8 @@ final class PolicyRepository: @unchecked Sendable {
         case .ok(let signingIDs):
             initialState.userDisabledBaselineSigningIDs = Set(signingIDs)
         case .suspect(let signingIDs):
-            logger.warning("PolicyRepository: Signature issue for user_disabled_baseline_allowlist — discarding \(signingIDs.count) suspect signing ID(s)")
+            initialState.userDisabledBaselineSigningIDs = Set(baselineAllowlist.map(\.signingID))
+            logger.fault("PolicyRepository: Signature issue for user_disabled_baseline_allowlist — ignoring \(signingIDs.count) suspect signing ID(s) and disabling every baseline entry")
         }
 
         switch database.loadBundleUpdaterSignaturesResult() {
@@ -208,7 +210,10 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Merged views
 
     func mergedRules() -> [FAARule] {
-        storage.withLock { faaPolicy + $0.managedRules + $0.userRules }
+        storage.withLock { state in
+            let lockedDownSuspectRules = (state.pendingSuspectUserRules ?? []).map(\.lockedDown)
+            return faaPolicy + state.managedRules + state.userRules + lockedDownSuspectRules
+        }
     }
 
     func mergedAllowlist() -> [AllowlistEntry] {

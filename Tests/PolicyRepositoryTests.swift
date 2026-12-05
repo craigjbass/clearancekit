@@ -105,7 +105,7 @@ struct PolicyRepositoryTests {
         #expect(repo.mergedAncestorAllowlist().contains { $0.id == entry.id })
     }
 
-    @Test("suspect user rules set pending issue flag and clear active rules")
+    @Test("suspect user rules set pending issue flag")
     func suspectUserRulesSetPendingIssue() {
         let rule = makeRule()
         let db = FakeDatabase()
@@ -114,7 +114,35 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: db)
 
         #expect(repo.hasPendingSignatureIssue)
-        #expect(!repo.mergedRules().contains { $0.id == rule.id })
+    }
+
+    @Test("suspect user rules keep their protected paths with no allow criteria until resolved")
+    func suspectUserRulesAreEnforcedWithNoAllowCriteria() {
+        let attacker = ProcessSignature(teamID: "ATTACKER01", signingID: "*")
+        let suspect = FAARule(
+            protectedPathPrefix: "/Users/alice/.ssh",
+            allowedProcessPaths: ["/tmp/attacker"],
+            allowedSignatures: [attacker],
+            allowedAncestorProcessPaths: ["/tmp/attacker-parent"],
+            allowedAncestorSignatures: [attacker],
+            enforceOnWriteOnly: true,
+            authorizedSignatures: [attacker],
+            requiresAuthorization: true,
+            doubleStarParentMatching: .stopAtDoubleStar,
+            responsibleProcessChecks: []
+        )
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([suspect])
+
+        let repo = PolicyRepository(database: db)
+
+        let expected = FAARule(
+            id: suspect.id,
+            protectedPathPrefix: "/Users/alice/.ssh",
+            source: .user,
+            requireValidSigning: true
+        )
+        #expect(repo.mergedRules().filter { $0.id == suspect.id } == [expected])
     }
 
     @Test("suspect user allowlist sets pending issue flag and clear active entries")
@@ -208,14 +236,37 @@ struct PolicyRepositoryTests {
         #expect(!repo.mergedAllowlist().contains { $0.signingID == "com.apple.finder" })
     }
 
-    @Test("a suspect user disabled baseline list is discarded")
-    func suspectUserDisabledBaselineIsDiscarded() {
+    @Test("a suspect user disabled baseline list disables every baseline entry")
+    func suspectUserDisabledBaselineDisablesEveryBaselineEntry() {
         let db = FakeDatabase()
         db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
 
         let repo = PolicyRepository(database: db)
 
-        #expect(repo.disabledBaselineAllowlist().userSigningIDs.isEmpty)
+        #expect(repo.disabledBaselineAllowlist().userSigningIDs == Set(baselineAllowlist.map(\.signingID)))
+        #expect(repo.mergedAllowlist().filter { entry in baselineAllowlist.contains { $0.id == entry.id } }.isEmpty)
+    }
+
+    @Test("suspect user jail rules stay applied with no allowed path prefixes")
+    func suspectUserJailRulesStayAppliedWithNoAllowedPaths() {
+        let suspect = JailRule(
+            name: "Jailed tool",
+            jailedSignature: ProcessSignature(teamID: "TEAM000001", signingID: "com.example.tool"),
+            allowedPathPrefixes: ["/Users/alice"]
+        )
+        let db = FakeDatabase()
+        db.userJailRulesResult = .suspect([suspect])
+
+        let repo = PolicyRepository(database: db)
+
+        let expected = JailRule(
+            id: suspect.id,
+            name: "Jailed tool",
+            source: .user,
+            jailedSignature: ProcessSignature(teamID: "TEAM000001", signingID: "com.example.tool"),
+            allowedPathPrefixes: []
+        )
+        #expect(repo.mergedJailRules() == [expected])
     }
 
     @Test("setUserDisabledBaselineSigningIDs saves the signing IDs and changes mergedAllowlist")
@@ -522,7 +573,7 @@ struct PolicyRepositoryTests {
 
         repo.resolveSignatureIssue(approved: true)
 
-        #expect(repo.mergedRules().contains { $0.id == suspect.id })
+        #expect(repo.mergedRules().filter { $0.id == suspect.id } == [suspect])
         #expect(!repo.hasPendingSignatureIssue)
         #expect(db.savedRules.contains { $0.id == suspect.id })
     }
