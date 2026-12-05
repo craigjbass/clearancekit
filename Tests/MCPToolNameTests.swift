@@ -12,6 +12,7 @@ struct MCPToolNameTests {
     func exposedToolSetIsPinned() {
         #expect(Set(MCPToolName.allCases.map(\.rawValue)) == [
             "list_events",
+            "list_event_log",
             "list_rules",
             "add_rule",
             "update_rule",
