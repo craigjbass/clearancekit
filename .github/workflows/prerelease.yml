@@ -13,7 +13,7 @@ jobs:
     runs-on: xcode-27
     permissions:
       id-token: write
-      contents: write
+      contents: read
       attestations: write
     outputs:
       hashes: ${{ steps.hash.outputs.hashes }}

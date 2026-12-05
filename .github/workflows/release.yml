@@ -13,7 +13,7 @@ jobs:
     runs-on: xcode-27
     permissions:
       id-token: write      # required for GitHub attestation
-      contents: write      # required to upload release assets
+      contents: read
       attestations: write  # required for attest-build-provenance
     env:
       TAG_NAME: ${{ github.ref_name }}
