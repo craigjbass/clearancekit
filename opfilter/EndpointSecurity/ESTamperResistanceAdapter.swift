@@ -93,7 +93,7 @@ final class ESTamperResistanceAdapter {
                 } else {
                     let sourcePIDVersion = sourceToken.val.6
                     let signingID = esString(sourceProcess.pointee.signing_id)
-                    let teamID = sourceProcess.pointee.is_platform_binary ? "apple" : esString(sourceProcess.pointee.team_id)
+                    let teamID = resolvedTeamID(rawTeamID: esString(sourceProcess.pointee.team_id), platformStatus: PlatformBinaryStatus(isPlatformBinary: sourceProcess.pointee.is_platform_binary))
                     logger.fault("Blocking spoofed expected source (event: \(message.pointee.event_type.rawValue, privacy: .public), PID \(sourcePID, privacy: .public) version \(sourcePIDVersion, privacy: .public), signingID: \(signingID, privacy: .public), teamID: \(teamID, privacy: .public))")
                     esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false)
                     onTamperDenied?(TamperAttemptEvent(
@@ -107,7 +107,7 @@ final class ESTamperResistanceAdapter {
             } else {
                 let sourcePIDVersion = sourceToken.val.6
                 let signingID = esString(sourceProcess.pointee.signing_id)
-                let teamID = sourceProcess.pointee.is_platform_binary ? "apple" : esString(sourceProcess.pointee.team_id)
+                let teamID = resolvedTeamID(rawTeamID: esString(sourceProcess.pointee.team_id), platformStatus: PlatformBinaryStatus(isPlatformBinary: sourceProcess.pointee.is_platform_binary))
                 logger.fault("Preventing tamper attempt against opfilter (event: \(message.pointee.event_type.rawValue, privacy: .public), from PID \(sourcePID, privacy: .public) version \(sourcePIDVersion, privacy: .public), signingID: \(signingID, privacy: .public), teamID: \(teamID, privacy: .public))")
                 esAPI.respondAuthResult(esClient, message, ES_AUTH_RESULT_DENY, false)
                 onTamperDenied?(TamperAttemptEvent(

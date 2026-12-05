@@ -312,7 +312,7 @@ final class ESInboundAdapter {
         )
         let signingID = string(from: process.signing_id)
         let rawTeamID = string(from: process.team_id)
-        let teamID = process.is_platform_binary ? "apple" : rawTeamID
+        let teamID = resolvedTeamID(rawTeamID: rawTeamID, platformStatus: PlatformBinaryStatus(isPlatformBinary: process.is_platform_binary))
         return FileAuthEvent(
             correlationID: correlationID,
             operation: operation,

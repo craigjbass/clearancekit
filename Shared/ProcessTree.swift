@@ -264,7 +264,7 @@ func codeSigningInfo(for code: SecCode) -> (teamID: String, signingID: String) {
           let info = dict as? [CFString: Any] else { return ("", "") }
     let signingID = info[kSecCodeInfoIdentifier] as? String ?? ""
     let rawTeamID = info[kSecCodeInfoTeamIdentifier] as? String ?? ""
-    let teamID = isApplePlatformBinary(staticCode) ? "apple" : rawTeamID
+    let teamID = resolvedTeamID(rawTeamID: rawTeamID, platformStatus: PlatformBinaryStatus(isPlatformBinary: isApplePlatformBinary(staticCode)))
     return (teamID, signingID)
 }
 
