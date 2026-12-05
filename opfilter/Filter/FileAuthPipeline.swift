@@ -39,7 +39,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let eventSignal: DispatchSemaphore
     private let slowSignal: DispatchSemaphore
     private let metricsStorage: OSAllocatedUnfairLock<PipelineMetrics>
-    private let bundleProtectionEvaluator: BundleProtectionEvaluator?
+    private let bundleProtectionEvaluator: BundleProtectionEvaluator
     private let policyGeneration: PolicyGeneration
 
     init(
@@ -49,7 +49,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         ancestorAllowlistProvider: @escaping @Sendable () -> [AncestorAllowlistEntry],
         postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void,
         authorizationGate: AuthorizationGate = AuthorizationGate(now: Date.init),
-        authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in },
+        authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void,
         eventBufferCapacity: Int = 1024,
         slowQueueCapacity: Int = 256,
         hotPathQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.hot", qos: .userInteractive),
@@ -57,7 +57,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         slowWorkerSemaphore: DispatchSemaphore = DispatchSemaphore(value: 2),
         eventSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
         slowSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
-        bundleProtectionEvaluator: BundleProtectionEvaluator? = nil,
+        bundleProtectionEvaluator: BundleProtectionEvaluator,
         policyGeneration: PolicyGeneration = PolicyGeneration()
     ) {
         self.eventBuffer = BoundedQueue(capacity: eventBufferCapacity)
@@ -131,9 +131,8 @@ final class FileAuthPipeline: @unchecked Sendable {
     }
 
     private func writtenBundlePath(of event: FileAuthEvent) -> String? {
-        guard let evaluator = bundleProtectionEvaluator else { return nil }
-        return event.bundleWritePaths
-            .first(where: evaluator.isBundleWrite)
+        event.bundleWritePaths
+            .first(where: bundleProtectionEvaluator.isBundleWrite)
             .flatMap(BundlePath.extract)
     }
 
@@ -181,8 +180,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             return
         }
 
-        if let evaluator = bundleProtectionEvaluator,
-           event.bundleWritePaths.contains(where: evaluator.isBundleWrite) {
+        if event.bundleWritePaths.contains(where: bundleProtectionEvaluator.isBundleWrite) {
             enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
                 rules: rules,
@@ -350,10 +348,9 @@ final class FileAuthPipeline: @unchecked Sendable {
     }
 
     private func bundleProtectionDecision(for event: FileAuthEvent, ancestors: [AncestorInfo]) -> PolicyDecision? {
-        guard let evaluator = bundleProtectionEvaluator else { return nil }
-        return event.bundleWritePaths
+        event.bundleWritePaths
             .compactMap { writtenPath in
-                evaluator.evaluate(
+                bundleProtectionEvaluator.evaluate(
                     accessPath: writtenPath,
                     processTeamID: event.teamID,
                     processSigningID: event.signingID,

@@ -58,6 +58,8 @@ private func makeFAAInteractor(
         allowlistProvider: { allowlistState.currentAllowlist() },
         ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
         postRespond: { _, _, _, _ in },
+        authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+        bundleProtectionEvaluator: disabledBundleProtection(),
         policyGeneration: policyGeneration
     )
     let interactor = FAAFilterInteractor(
@@ -496,4 +498,20 @@ struct FAAFilterInteractorPolicyGenerationTests {
 
         #expect(policyGeneration.snapshot() != before)
     }
+}
+
+// Bundle protection turned off, so these tests cover the FAA rules only.
+private func disabledBundleProtection() -> BundleProtectionEvaluator {
+    BundleProtectionEvaluator(
+        cache: BundleCodesignCache(
+            currentTime: { Date(timeIntervalSince1970: 0) },
+            executableEnumerator: { _ in
+                Issue.record("bundle protection is off and reads no bundle")
+                return []
+            },
+            signatureReader: { _ in nil }
+        ),
+        updaterSignaturesProvider: { [] },
+        enabledProvider: { false }
+    )
 }

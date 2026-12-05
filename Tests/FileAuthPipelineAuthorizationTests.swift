@@ -100,7 +100,8 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, sessions, _ in
                 requested.withLock { $0 = sessions }
                 handlerCalled.signal()
-            }
+            },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -127,7 +128,8 @@ struct FileAuthPipelineAuthorizationTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
-            authorizationHandler: { _, _, _ in handlerCalled.withLock { $0 = true } }
+            authorizationHandler: { _, _, _ in handlerCalled.withLock { $0 = true } },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -161,7 +163,8 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationGate: gate,
             authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
-            }
+            },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -197,7 +200,8 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, sessions, _ in
                 capturedDuration.withLock { $0 = sessions.first?.sessionDuration ?? 0 }
                 handlerCalled.signal()
-            }
+            },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -228,7 +232,8 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, _, subject in
                 capturedSubject.withLock { $0 = subject }
                 handlerCalled.signal()
-            }
+            },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -266,7 +271,8 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationGate: gate,
             authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
-            }
+            },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -298,7 +304,8 @@ struct FileAuthPipelineAuthorizationTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
-            authorizationHandler: { _, _, _ in handlerCalled.signal() }
+            authorizationHandler: { _, _, _ in handlerCalled.signal() },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -329,5 +336,21 @@ private func networkingEvent(respond: @escaping @Sendable (Bool, Bool) -> Void) 
         signingID: "com.apple.WebKit.Networking",
         responsibleIdentity: safariIdentity,
         respond: respond
+    )
+}
+
+// Bundle protection turned off, so these tests cover the FAA rules only.
+private func disabledBundleProtection() -> BundleProtectionEvaluator {
+    BundleProtectionEvaluator(
+        cache: BundleCodesignCache(
+            currentTime: { Date(timeIntervalSince1970: 0) },
+            executableEnumerator: { _ in
+                Issue.record("bundle protection is off and reads no bundle")
+                return []
+            },
+            signatureReader: { _ in nil }
+        ),
+        updaterSignaturesProvider: { [] },
+        enabledProvider: { false }
     )
 }

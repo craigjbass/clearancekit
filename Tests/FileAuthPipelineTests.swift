@@ -144,7 +144,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [] },
             allowlistProvider: { allowlist },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -183,7 +185,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -218,7 +222,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -267,7 +273,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [writeOnlyRule] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -306,7 +314,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [rule] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -340,7 +350,9 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
-            eventBufferCapacity: 1
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            eventBufferCapacity: 1,
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
 
         let blockingEvent = fileAuthEvent(path: "/first") { _, _ in }
@@ -376,8 +388,10 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             slowQueueCapacity: 1,
-            slowWorkerSemaphore: DispatchSemaphore(value: 0)
+            slowWorkerSemaphore: DispatchSemaphore(value: 0),
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -458,8 +472,10 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             slowQueueCapacity: 1,
-            slowWorkerSemaphore: DispatchSemaphore(value: 0)
+            slowWorkerSemaphore: DispatchSemaphore(value: 0),
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -477,7 +493,7 @@ struct FileAuthPipelineTests {
     private func droppedEventOutcome(
         rules: [FAARule],
         allowlist: [AllowlistEntry] = [],
-        bundleProtectionEvaluator: BundleProtectionEvaluator? = nil,
+        bundleProtectionEvaluator: BundleProtectionEvaluator = disabledBundleProtection(),
         droppedEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
     ) -> (allowed: Bool, decision: PolicyDecision?) {
         let responded = DispatchSemaphore(value: 0)
@@ -494,6 +510,7 @@ struct FileAuthPipelineTests {
                 postedDecision.withLock { $0 = decision }
                 postRespondCalled.signal()
             },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             eventBufferCapacity: 1,
             bundleProtectionEvaluator: bundleProtectionEvaluator
         )
@@ -524,6 +541,8 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection(),
             policyGeneration: policyGeneration
         )
         pipeline.start()
@@ -548,6 +567,8 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection(),
             policyGeneration: PolicyGeneration()
         )
         pipeline.start()
@@ -579,7 +600,9 @@ struct FileAuthPipelineTests {
                     return c >= 3
                 }
                 if done { allDone.signal() }
-            }
+            },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -611,7 +634,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -687,6 +712,7 @@ struct FileAuthPipelineTests {
                 postRespondDecision = decision
                 postRespondCalled.signal()
             },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -729,6 +755,7 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -769,6 +796,7 @@ struct FileAuthPipelineTests {
                 postRespondDecision = decision
                 postRespondCalled.signal()
             },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -804,6 +832,7 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -885,6 +914,7 @@ struct FileAuthPipelineTests {
                 postRespondDecision.withLock { $0 = decision }
                 postRespondCalled.signal()
             },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -926,6 +956,7 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -979,6 +1010,7 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             bundleProtectionEvaluator: makeBundleEvaluator(allowExternalUpdater: false)
         )
         pipeline.start()
@@ -1012,7 +1044,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1040,7 +1074,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorProcessPaths: ["/usr/bin/parent"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1067,7 +1103,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1098,7 +1136,9 @@ struct FileAuthPipelineTests {
             postRespond: { _, decision, _, _ in
                 postRespondDecision = decision
                 postRespondCalled.signal()
-            }
+            },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1128,7 +1168,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1154,7 +1196,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1181,7 +1225,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [AllowlistEntry(processPath: "/tmp/poc")] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1208,7 +1254,9 @@ struct FileAuthPipelineTests {
             rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
 
@@ -1275,7 +1323,9 @@ private func runPipeline(
         postRespond: { _, decision, _, _ in
             capturedDecision.withLock { $0 = decision }
             postRespondCalled.signal()
-        }
+        },
+        authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+        bundleProtectionEvaluator: disabledBundleProtection()
     )
     pipeline.start()
 
@@ -1526,3 +1576,19 @@ struct FileAuthEventBundleWritePathsTests {
 
 }
 
+
+// Bundle protection turned off, so these tests cover the FAA rules only.
+private func disabledBundleProtection() -> BundleProtectionEvaluator {
+    BundleProtectionEvaluator(
+        cache: BundleCodesignCache(
+            currentTime: { Date(timeIntervalSince1970: 0) },
+            executableEnumerator: { _ in
+                Issue.record("bundle protection is off and reads no bundle")
+                return []
+            },
+            signatureReader: { _ in nil }
+        ),
+        updaterSignaturesProvider: { [] },
+        enabledProvider: { false }
+    )
+}
