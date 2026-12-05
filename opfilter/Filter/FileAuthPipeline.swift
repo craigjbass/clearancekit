@@ -48,7 +48,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         allowlistProvider: @escaping @Sendable () -> [AllowlistEntry],
         ancestorAllowlistProvider: @escaping @Sendable () -> [AncestorAllowlistEntry],
         postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void,
-        authorizationGate: AuthorizationGate = AuthorizationGate(),
+        authorizationGate: AuthorizationGate = AuthorizationGate(now: Date.init),
         authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in },
         eventBufferCapacity: Int = 1024,
         slowQueueCapacity: Int = 256,

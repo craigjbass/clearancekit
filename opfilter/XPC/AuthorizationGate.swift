@@ -64,16 +64,18 @@ struct AuthSession {
     var lastAccess: Date
     let duration: TimeInterval
 
-    var isActive: Bool {
-        Date().timeIntervalSince(lastAccess) < duration
+    func isActive(at now: Date) -> Bool {
+        now.timeIntervalSince(lastAccess) < duration
     }
 }
 
 final class AuthorizationGate: @unchecked Sendable {
     private let sessions: OSAllocatedUnfairLock<[AuthSessionKey: AuthSession]>
+    private let now: @Sendable () -> Date
 
-    init() {
+    init(now: @escaping @Sendable () -> Date) {
         self.sessions = OSAllocatedUnfairLock(initialState: [:])
+        self.now = now
     }
 
     func hasActiveSession(
@@ -90,9 +92,10 @@ final class AuthorizationGate: @unchecked Sendable {
             ancestorChainHash: ancestorChainHash(ancestors: ancestors),
             pathPrefix: prefix
         )
+        let currentTime = now()
         return sessions.withLock { store in
             guard let session = store[key] else { return false }
-            if session.isActive { return true }
+            if session.isActive(at: currentTime) { return true }
             store.removeValue(forKey: key)
             return false
         }
@@ -112,9 +115,10 @@ final class AuthorizationGate: @unchecked Sendable {
             ancestorChainHash: ancestorChainHash(ancestors: ancestors),
             pathPrefix: prefix
         )
+        let currentTime = now()
         sessions.withLock { store in
             guard var session = store[key] else { return }
-            session.lastAccess = Date()
+            session.lastAccess = currentTime
             store[key] = session
         }
     }
@@ -134,8 +138,9 @@ final class AuthorizationGate: @unchecked Sendable {
             ancestorChainHash: ancestorChainHash(ancestors: ancestors),
             pathPrefix: prefix
         )
+        let currentTime = now()
         sessions.withLock { store in
-            store[key] = AuthSession(lastAccess: Date(), duration: duration)
+            store[key] = AuthSession(lastAccess: currentTime, duration: duration)
         }
     }
 }

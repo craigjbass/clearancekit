@@ -87,7 +87,7 @@ struct FileAuthPipelineAuthorizationTests {
 
     @Test("a directory move asks for authorization only for the rules without an active session")
     func directoryMoveAsksOnlyForMissingSessions() {
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         gate.createSession(teamID: "ABCDE12345", signingID: "com.example.app", parentPID: 1, parentPIDVersion: 0, ancestors: [], prefix: "/Secrets/First", duration: 300)
         let handlerCalled = DispatchSemaphore(value: 0)
         let requested = OSAllocatedUnfairLock<[AuthorizationSessionRequirement]>(initialState: [])
@@ -114,7 +114,7 @@ struct FileAuthPipelineAuthorizationTests {
 
     @Test("a directory move is allowed without a prompt when every rule has an active session")
     func directoryMoveAllowedWhenEverySessionIsActive() {
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         for prefix in ["/Secrets/First", "/Secrets/Second"] {
             gate.createSession(teamID: "ABCDE12345", signingID: "com.example.app", parentPID: 1, parentPIDVersion: 0, ancestors: [], prefix: prefix, duration: 300)
         }
@@ -146,7 +146,7 @@ struct FileAuthPipelineAuthorizationTests {
     @Test("event with active session is allowed without calling authorizationHandler")
     func activeSessionAllowsWithoutHandler() {
         let processTree = FakeAuthPipelineProcessTree()
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         gate.createSession(teamID: "ABCDE12345", signingID: "com.example.app", parentPID: 1, parentPIDVersion: 0, ancestors: [], prefix: "/Secrets", duration: 300)
 
         let responded = DispatchSemaphore(value: 0)
@@ -184,7 +184,7 @@ struct FileAuthPipelineAuthorizationTests {
     @Test("event with no session calls authorizationHandler with event and session duration")
     func noSessionCallsAuthorizationHandler() {
         let processTree = FakeAuthPipelineProcessTree()
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
 
         let handlerCalled = DispatchSemaphore(value: 0)
         let capturedDuration = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)
@@ -226,7 +226,7 @@ struct FileAuthPipelineAuthorizationTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
-            authorizationGate: AuthorizationGate(),
+            authorizationGate: AuthorizationGate(now: Date.init),
             authorizationHandler: { _, _, subject in
                 capturedSubject.withLock { $0 = subject }
                 handlerCalled.signal()
@@ -251,7 +251,7 @@ struct FileAuthPipelineAuthorizationTests {
     func networkingAllowedByResponsibleProcessSession() {
         let processTree = FakeAuthPipelineProcessTree()
         processTree.recordsByIdentity = [safariIdentity: safariRecord()]
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         gate.createSession(teamID: appleTeamID, signingID: "com.apple.Safari", parentPID: safariIdentity.pid, parentPIDVersion: safariIdentity.pidVersion, ancestors: [], prefix: "/Secrets", duration: 300)
 
         let responded = DispatchSemaphore(value: 0)
@@ -288,7 +288,7 @@ struct FileAuthPipelineAuthorizationTests {
     func networkingNotAllowedByOwnSession() {
         let processTree = FakeAuthPipelineProcessTree()
         processTree.recordsByIdentity = [safariIdentity: safariRecord()]
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         gate.createSession(teamID: appleTeamID, signingID: "com.apple.WebKit.Networking", parentPID: 1, parentPIDVersion: 0, ancestors: [], prefix: "/Secrets", duration: 300)
 
         let handlerCalled = DispatchSemaphore(value: 0)

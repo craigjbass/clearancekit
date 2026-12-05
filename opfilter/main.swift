@@ -94,7 +94,7 @@ let postRespondHandler = PostRespondHandler(
     postRespondQueue: postRespondQueue
 )
 let allowlistState = AllowlistState()
-let authorizationGate = AuthorizationGate()
+let authorizationGate = AuthorizationGate(now: Date.init)
 
 let bundleCodesignCache = BundleCodesignCache()
 let bundleProtectionEvaluator = BundleProtectionEvaluator(

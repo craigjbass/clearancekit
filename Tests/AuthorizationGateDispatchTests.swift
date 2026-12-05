@@ -11,7 +11,7 @@ import Testing
 struct AuthorizationGateDispatchTests {
     @Test("allow response opens a session and responds true")
     func allowOpensSession() async {
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         let broadcaster = FakeBroadcaster(answer: true)
         let postRespondCalled = DispatchSemaphore(value: 0)
         let respondedAllowed = OSAllocatedUnfairLock(initialState: false)
@@ -46,7 +46,7 @@ struct AuthorizationGateDispatchTests {
 
     @Test("deny response does not open a session")
     func denyLeavesStoreEmpty() async {
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         let broadcaster = FakeBroadcaster(answer: false)
         let postRespondCalled = DispatchSemaphore(value: 0)
         let respondedAllowed = OSAllocatedUnfairLock(initialState: true)
@@ -81,7 +81,7 @@ struct AuthorizationGateDispatchTests {
 
     @Test("no GUI client — denies without opening a session")
     func withoutClientDenies() async {
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         let broadcaster = FakeBroadcaster(answer: nil)
         let postRespondCalled = DispatchSemaphore(value: 0)
         let respondedAllowed = OSAllocatedUnfairLock(initialState: true)
@@ -108,7 +108,7 @@ struct AuthorizationGateDispatchTests {
 
     @Test("responsible process subject is shown in the prompt and opens its own session")
     func responsibleSubjectPromptsAndOpensSession() {
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         let broadcaster = FakeBroadcaster(answer: true)
         let postRespondCalled = DispatchSemaphore(value: 0)
         let capturedDecision = OSAllocatedUnfairLock<CheckedProcess?>(initialState: nil)
@@ -165,7 +165,7 @@ struct AuthorizationGateDispatchTests {
 
     @Test("one approval for several rules opens a session for each rule and names each rule in the prompt")
     func approvalForSeveralRulesOpensEachSession() async {
-        let gate = AuthorizationGate()
+        let gate = AuthorizationGate(now: Date.init)
         let broadcaster = FakeBroadcaster(answer: true)
         let responded = DispatchSemaphore(value: 0)
         let event = makeEvent(deadlineMsFromNow: 5000, respond: { _, _ in responded.signal() })
