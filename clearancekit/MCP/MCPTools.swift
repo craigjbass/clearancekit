@@ -134,19 +134,29 @@ enum MCPDispatcher {
         isStillConnected: @escaping @Sendable () -> Bool,
         closeFn: @escaping @Sendable () -> Void
     ) async -> MCPDispatchOutcome {
-        let clientName    = request.params?["clientInfo"]?["name"]?.stringValue    ?? "Unknown"
-        let clientVersion = request.params?["clientInfo"]?["version"]?.stringValue ?? ""
+        let client: MCPClientInfo
+        switch MCPClientInfo.resolve(params: request.params) {
+        case .client(let resolved):
+            client = resolved
+        case .missing(let field):
+            return MCPDispatchOutcome(
+                response: MCPResponse(error: MCPRPCError(code: -32602, message: "Invalid params: clientInfo.\(field.rawValue) is required"), id: request.id),
+                newSessionID: nil,
+                pendingCommit: nil,
+                runPendingCommit: false
+            )
+        }
 
         do {
             let sessionID = try await MCPSessionStore.shared.issueSession(
-                clientName: clientName,
+                clientName: client.name,
                 isStillConnected: isStillConnected
             )
             let commit: MCPSessionCommit = {
                 MCPSessionStore.shared.commitSession(
                     id: sessionID,
-                    clientName: clientName,
-                    clientVersion: clientVersion,
+                    clientName: client.name,
+                    clientVersion: client.version,
                     closeFn: closeFn
                 )
             }
