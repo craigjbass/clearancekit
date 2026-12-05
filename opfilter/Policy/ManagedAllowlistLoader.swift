@@ -24,21 +24,28 @@ enum ManagedAllowlistLoader {
     private static let preferencesDomain: CFString = XPCConstants.managedPreferencesDomain as CFString
     private static let allowlistKey: CFString = "GlobalAllowlist" as CFString
 
-    static func load() -> [AllowlistEntry] {
-        guard let raw = CFPreferencesCopyAppValue(allowlistKey, preferencesDomain) as? [[String: Any]] else {
-            logger.info("ManagedAllowlistLoader: No managed GlobalAllowlist found — running without managed allowlist tier")
-            return []
-        }
-        let entries = raw.compactMap(parseManagedAllowlistEntry)
-        logger.info("ManagedAllowlistLoader: Loaded \(entries.count, privacy: .public) managed allowlist entry/entries")
-        for entry in managedAllowlistEntriesWithRisk(entries) {
-            logger.warning("ManagedAllowlistLoader: Managed allowlist entry \(entry.id.uuidString, privacy: .public) allows \(allowRisk(for: entry).subject, privacy: .public) — it can read protected files through this entry")
-        }
-        return entries
+    static func load() -> ManagedListPreference<AllowlistEntry> {
+        let preference = parseManagedAllowlist(CFPreferencesCopyAppValue(allowlistKey, preferencesDomain))
+        logLoadedPreference(preference)
+        return preference
     }
 
-    static func loadWithSync() -> [AllowlistEntry] {
+    static func loadWithSync() -> ManagedListPreference<AllowlistEntry> {
         CFPreferencesAppSynchronize(preferencesDomain)
         return load()
+    }
+
+    private static func logLoadedPreference(_ preference: ManagedListPreference<AllowlistEntry>) {
+        switch preference {
+        case .absent:
+            logger.info("ManagedAllowlistLoader: No managed GlobalAllowlist found — running without managed allowlist tier")
+        case .entries(let entries):
+            logger.info("ManagedAllowlistLoader: Loaded \(entries.count, privacy: .public) managed allowlist entry/entries")
+            for entry in managedAllowlistEntriesWithRisk(entries) {
+                logger.warning("ManagedAllowlistLoader: Managed allowlist entry \(entry.id.uuidString, privacy: .public) allows \(allowRisk(for: entry).subject, privacy: .public) — it can read protected files through this entry")
+            }
+        case .malformed:
+            logger.error("ManagedAllowlistLoader: GlobalAllowlist is not an array — keeping the previous managed allowlist")
+        }
     }
 }

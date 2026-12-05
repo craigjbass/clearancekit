@@ -582,3 +582,120 @@ struct ManagedAuditLogSensitiveFieldsPreferenceTests {
         #expect(ManagedAuditLogSensitiveFieldsPreference.sensitiveFields(.visible).profileSensitiveFields == .visible)
     }
 }
+
+@Suite("parseManagedPolicy")
+struct ManagedPolicyListParserTests {
+    @Test("a missing preference is absent")
+    func missingPreferenceIsAbsent() {
+        guard case .absent = parseManagedPolicy(nil) else {
+            Issue.record("Expected .absent")
+            return
+        }
+    }
+
+    @Test("an array of rule dictionaries gives those rules")
+    func arrayGivesRules() {
+        guard case .entries(let rules) = parseManagedPolicy([["ProtectedPathPrefix": "/secret"]]) else {
+            Issue.record("Expected .entries")
+            return
+        }
+        #expect(rules.map(\.protectedPathPrefix) == ["/secret"])
+    }
+
+    @Test("an item that is not a dictionary is skipped and the other rules are kept")
+    func nonDictionaryItemIsSkipped() {
+        let preference: [Any] = ["/not-a-rule", ["ProtectedPathPrefix": "/secret"]]
+        guard case .entries(let rules) = parseManagedPolicy(preference) else {
+            Issue.record("Expected .entries")
+            return
+        }
+        #expect(rules.map(\.protectedPathPrefix) == ["/secret"])
+    }
+
+    @Test("a value that is not an array is malformed")
+    func nonArrayIsMalformed() {
+        guard case .malformed = parseManagedPolicy(["ProtectedPathPrefix": "/secret"]) else {
+            Issue.record("Expected .malformed")
+            return
+        }
+    }
+}
+
+@Suite("parseManagedAllowlist")
+struct ManagedAllowlistListParserTests {
+    @Test("a missing preference is absent")
+    func missingPreferenceIsAbsent() {
+        guard case .absent = parseManagedAllowlist(nil) else {
+            Issue.record("Expected .absent")
+            return
+        }
+    }
+
+    @Test("an item that is not a dictionary is skipped and the other entries are kept")
+    func nonDictionaryItemIsSkipped() {
+        let preference: [Any] = ["com.example.app", ["SigningID": "com.example.other"]]
+        guard case .entries(let entries) = parseManagedAllowlist(preference) else {
+            Issue.record("Expected .entries")
+            return
+        }
+        #expect(entries.map(\.signingID) == ["com.example.other"])
+    }
+
+    @Test("a value that is not an array is malformed")
+    func nonArrayIsMalformed() {
+        guard case .malformed = parseManagedAllowlist("com.example.app") else {
+            Issue.record("Expected .malformed")
+            return
+        }
+    }
+}
+
+@Suite("parseManagedJailRules")
+struct ManagedJailRuleListParserTests {
+    @Test("a missing preference is absent")
+    func missingPreferenceIsAbsent() {
+        guard case .absent = parseManagedJailRules(nil) else {
+            Issue.record("Expected .absent")
+            return
+        }
+    }
+
+    @Test("an item that is not a dictionary is skipped and the other rules are kept")
+    func nonDictionaryItemIsSkipped() {
+        let preference: [Any] = [42, ["Name": "Jail", "JailedSignature": "TEAM123:com.example.app"]]
+        guard case .entries(let rules) = parseManagedJailRules(preference) else {
+            Issue.record("Expected .entries")
+            return
+        }
+        #expect(rules.map(\.name) == ["Jail"])
+    }
+
+    @Test("a value that is not an array is malformed")
+    func nonArrayIsMalformed() {
+        guard case .malformed = parseManagedJailRules(["Name": "Jail"]) else {
+            Issue.record("Expected .malformed")
+            return
+        }
+    }
+}
+
+@Suite("ManagedListPreference.resolved")
+struct ManagedListPreferenceTests {
+    private let previous = [FAARule(protectedPathPrefix: "/previous")]
+
+    @Test("absent resolves to an empty list")
+    func absentResolvesToEmpty() {
+        #expect(ManagedListPreference<FAARule>.absent.resolved(keeping: previous).isEmpty)
+    }
+
+    @Test("entries resolve to the new entries")
+    func entriesResolveToNewEntries() {
+        let replacement = [FAARule(protectedPathPrefix: "/replacement")]
+        #expect(ManagedListPreference.entries(replacement).resolved(keeping: previous) == replacement)
+    }
+
+    @Test("malformed keeps the previous list")
+    func malformedKeepsPrevious() {
+        #expect(ManagedListPreference<FAARule>.malformed.resolved(keeping: previous) == previous)
+    }
+}

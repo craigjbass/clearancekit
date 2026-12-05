@@ -501,10 +501,13 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 return
             }
             let reloadedRules = ManagedPolicyLoader.loadWithSync()
+                .resolved(keeping: context.policyRepository.managedRules())
             let reloadedAllowlist = ManagedAllowlistLoader.loadWithSync()
+                .resolved(keeping: context.policyRepository.managedAllowlist())
             let reloadedQuietList = ManagedQuietListLoader.loadWithSync()
                 .resolved(keeping: context.policyRepository.managedQuietList())
             let reloadedJailRules = ManagedJailRuleLoader.loadWithSync()
+                .resolved(keeping: context.policyRepository.managedJailRules())
             let reloadedXProtect = enumerateXProtectEntries()
             let reloadedDisabledBaseline = ManagedDisabledBaselineAllowlistLoader.loadWithSync()
                 .resolved(keeping: context.policyRepository.managedDisabledBaselineSigningIDs())

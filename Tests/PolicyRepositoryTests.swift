@@ -545,6 +545,18 @@ struct PolicyRepositoryTests {
         #expect(repo.managedQuietList() == [managed])
     }
 
+    @Test("managedRules, managedAllowlist and managedJailRules return only the managed tier")
+    func managedAccessorsReturnManagedTier() {
+        let managedRule = makeRule(prefix: "/managed", source: .mdm)
+        let managedEntry = makeEntry(signingID: "managed.app")
+        let managedJailRule = JailRule(name: "Managed jail", source: .mdm, jailedSignature: ProcessSignature(teamID: "TEAM123", signingID: "com.example.jailed"), allowedPathPrefixes: ["/tmp"])
+        let repo = PolicyRepository(database: FakeDatabase(), managedRules: [managedRule], managedAllowlist: [managedEntry], managedJailRules: [managedJailRule])
+
+        #expect(repo.managedRules() == [managedRule])
+        #expect(repo.managedAllowlist().map(\.id) == [managedEntry.id])
+        #expect(repo.managedJailRules() == [managedJailRule])
+    }
+
     @Test("addQuietListEntry appends and persists")
     func addQuietListEntryAppendsAndPersists() {
         let entry = makeQuietEntry()

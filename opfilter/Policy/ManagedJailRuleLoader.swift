@@ -20,18 +20,25 @@ enum ManagedJailRuleLoader {
     private static let preferencesDomain: CFString = XPCConstants.managedPreferencesDomain as CFString
     private static let jailRulesKey: CFString = "JailRules" as CFString
 
-    static func load() -> [JailRule] {
-        guard let raw = CFPreferencesCopyAppValue(jailRulesKey, preferencesDomain) as? [[String: Any]] else {
-            NSLog("ManagedJailRuleLoader: No managed JailRules found — running without managed jail tier")
-            return []
-        }
-        let rules = raw.compactMap(parseManagedJailRule)
-        NSLog("ManagedJailRuleLoader: Loaded %d managed jail rule(s)", rules.count)
-        return rules
+    static func load() -> ManagedListPreference<JailRule> {
+        let preference = parseManagedJailRules(CFPreferencesCopyAppValue(jailRulesKey, preferencesDomain))
+        logLoadedPreference(preference)
+        return preference
     }
 
-    static func loadWithSync() -> [JailRule] {
+    static func loadWithSync() -> ManagedListPreference<JailRule> {
         CFPreferencesAppSynchronize(preferencesDomain)
         return load()
+    }
+
+    private static func logLoadedPreference(_ preference: ManagedListPreference<JailRule>) {
+        switch preference {
+        case .absent:
+            NSLog("ManagedJailRuleLoader: No managed JailRules found — running without managed jail tier")
+        case .entries(let rules):
+            NSLog("ManagedJailRuleLoader: Loaded %d managed jail rule(s)", rules.count)
+        case .malformed:
+            NSLog("ManagedJailRuleLoader: JailRules is not an array — keeping the previous managed jail rules")
+        }
     }
 }

@@ -257,6 +257,18 @@ final class PolicyRepository: @unchecked Sendable {
         storage.withLock { $0.managedQuietList }
     }
 
+    func managedRules() -> [FAARule] {
+        storage.withLock { $0.managedRules }
+    }
+
+    func managedAllowlist() -> [AllowlistEntry] {
+        storage.withLock { $0.managedAllowlist }
+    }
+
+    func managedJailRules() -> [JailRule] {
+        storage.withLock { $0.managedJailRules }
+    }
+
     func mergedAncestorAllowlist() -> [AncestorAllowlistEntry] {
         storage.withLock { $0.managedAncestorAllowlist + $0.userAncestorAllowlist }
     }

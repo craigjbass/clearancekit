@@ -59,24 +59,31 @@ enum ManagedPolicyLoader {
     /// Reads the managed FAAPolicy from CFPreferences.
     /// Call `loadWithSync()` when you want to guarantee the cache is flushed first
     /// (e.g. on a user-triggered resync).
-    static func load() -> [FAARule] {
-        guard let raw = CFPreferencesCopyAppValue(policyKey, preferencesDomain) as? [[String: Any]] else {
-            logger.info("ManagedPolicyLoader: No managed FAAPolicy found — running without managed tier")
-            return []
-        }
-        let rules = raw.compactMap(parseManagedPolicyRule)
-        logger.info("ManagedPolicyLoader: Loaded \(rules.count, privacy: .public) managed rule(s)")
-        for rule in rules where allowRisk(for: rule) != .noKnownRisk {
-            logger.warning("ManagedPolicyLoader: Managed rule \(rule.id.uuidString, privacy: .public) allows \(allowRisk(for: rule).subject, privacy: .public) — it can read the protected files of this rule")
-        }
-        return rules
+    static func load() -> ManagedListPreference<FAARule> {
+        let preference = parseManagedPolicy(CFPreferencesCopyAppValue(policyKey, preferencesDomain))
+        logLoadedPreference(preference)
+        return preference
     }
 
     /// Flushes the CFPreferences cache before reading so that a freshly
     /// delivered MDM payload is picked up without an opfilter restart.
-    static func loadWithSync() -> [FAARule] {
+    static func loadWithSync() -> ManagedListPreference<FAARule> {
         CFPreferencesAppSynchronize(preferencesDomain)
         return load()
+    }
+
+    private static func logLoadedPreference(_ preference: ManagedListPreference<FAARule>) {
+        switch preference {
+        case .absent:
+            logger.info("ManagedPolicyLoader: No managed FAAPolicy found — running without managed tier")
+        case .entries(let rules):
+            logger.info("ManagedPolicyLoader: Loaded \(rules.count, privacy: .public) managed rule(s)")
+            for rule in rules where allowRisk(for: rule) != .noKnownRisk {
+                logger.warning("ManagedPolicyLoader: Managed rule \(rule.id.uuidString, privacy: .public) allows \(allowRisk(for: rule).subject, privacy: .public) — it can read the protected files of this rule")
+            }
+        case .malformed:
+            logger.error("ManagedPolicyLoader: FAAPolicy is not an array — keeping the previous managed rules")
+        }
     }
 
 }
