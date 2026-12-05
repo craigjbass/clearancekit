@@ -136,8 +136,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         }
 
         if let evaluator = bundleProtectionEvaluator,
-           let bundleWritePath = event.bundleWritePath,
-           evaluator.isBundleWrite(path: bundleWritePath) {
+           event.bundleWritePaths.contains(where: evaluator.isBundleWrite) {
             enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
                 rules: rules,
@@ -307,14 +306,21 @@ final class FileAuthPipeline: @unchecked Sendable {
     }
 
     private func bundleProtectionDecision(for event: FileAuthEvent, ancestors: [AncestorInfo]) -> PolicyDecision? {
-        guard let bundleWritePath = event.bundleWritePath else { return nil }
-        return bundleProtectionEvaluator?.evaluate(
-            accessPath: bundleWritePath,
-            processTeamID: event.teamID,
-            processSigningID: event.signingID,
-            processUID: event.uid,
-            ancestors: ancestors
-        )
+        guard let evaluator = bundleProtectionEvaluator else { return nil }
+        return event.bundleWritePaths
+            .compactMap { writtenPath in
+                evaluator.evaluate(
+                    accessPath: writtenPath,
+                    processTeamID: event.teamID,
+                    processSigningID: event.signingID,
+                    processUID: event.uid,
+                    ancestors: ancestors
+                )
+            }
+            .reduce(nil) { combined, pathDecision in
+                guard let combined else { return pathDecision }
+                return moreRestrictiveDecision(combined, pathDecision)
+            }
     }
 
     // The bundle decision is the first argument so that it names the matched

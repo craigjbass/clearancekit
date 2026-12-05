@@ -80,13 +80,18 @@ extension FileAuthEvent {
     }
 
     // A clone or copyfile reads its source and writes only its destination.
-    var bundleWritePath: String? {
-        guard accessKind == .write else { return nil }
+    // A rename removes its source and writes its destination. A link adds a
+    // second name for its source, so a write through the new name changes the
+    // source. An exchangedata writes both files.
+    var bundleWritePaths: [String] {
+        guard accessKind == .write else { return [] }
         switch operation {
         case .clone, .copyfile:
-            return secondaryPath
-        case .open, .rename, .unlink, .link, .create, .truncate, .readdir, .exchangedata:
-            return path
+            return [secondaryPath].compactMap { $0 }
+        case .rename, .link, .exchangedata:
+            return [path, secondaryPath].compactMap { $0 }
+        case .open, .unlink, .create, .truncate, .readdir:
+            return [path]
         }
     }
 

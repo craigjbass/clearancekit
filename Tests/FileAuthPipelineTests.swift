@@ -792,6 +792,59 @@ struct FileAuthPipelineTests {
         #expect(allowedResult.withLock { $0 } == false)
     }
 
+    @Test("move or link into an app bundle by a process that does not sign the bundle is denied", arguments: [FileOperation.rename, .link])
+    func moveOrLinkIntoBundleIsDenied(operation: FileOperation) {
+        #expect(bundleOperationIsAllowed(
+            operation: operation,
+            path: "/private/tmp/payload",
+            secondaryPath: "/Applications/Foo.app/Contents/MacOS/Foo"
+        ) == false)
+    }
+
+    @Test("move or link out of an app bundle by a process that does not sign the bundle is denied", arguments: [FileOperation.rename, .link])
+    func moveOrLinkOutOfBundleIsDenied(operation: FileOperation) {
+        #expect(bundleOperationIsAllowed(
+            operation: operation,
+            path: "/Applications/Foo.app/Contents/MacOS/Foo",
+            secondaryPath: "/private/tmp/payload"
+        ) == false)
+    }
+
+    private func bundleOperationIsAllowed(operation: FileOperation, path: String, secondaryPath: String) -> Bool {
+        let processTree = FakePipelineProcessTree()
+        processTree.containsResult = true
+        let responded = DispatchSemaphore(value: 0)
+        let postRespondCalled = DispatchSemaphore(value: 0)
+        let allowedResult = OSAllocatedUnfairLock(initialState: true)
+
+        let pipeline = FileAuthPipeline(
+            processTree: processTree,
+            rulesProvider: { [] },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in postRespondCalled.signal() },
+            bundleProtectionEvaluator: makeBundleEvaluator(allowExternalUpdater: false)
+        )
+        pipeline.start()
+
+        pipeline.submit(directoryOperationEvent(
+            operation: operation,
+            path: path,
+            secondaryPath: secondaryPath,
+            movedEntryKind: .noDirectory,
+            teamID: "WRONG_TEAM",
+            signingID: "com.wrong.process"
+        ) { allowed, _ in
+            allowedResult.withLock { $0 = allowed }
+            responded.signal()
+        })
+
+        responded.wait()
+        postRespondCalled.wait()
+
+        return allowedResult.withLock { $0 }
+    }
+
     @Test("directory operation on a parent of a protected path is denied", arguments: [FileOperation.rename, .clone, .copyfile])
     func directoryOperationOnParentIsDenied(operation: FileOperation) {
         let responded = DispatchSemaphore(value: 0)
@@ -1267,25 +1320,32 @@ struct FileAuthEventReachTests {
     }
 }
 
-// MARK: - FileAuthEvent.bundleWritePath
+// MARK: - FileAuthEvent.bundleWritePaths
 
-@Suite("FileAuthEvent.bundleWritePath")
-struct FileAuthEventBundleWritePathTests {
+@Suite("FileAuthEvent.bundleWritePaths")
+struct FileAuthEventBundleWritePathsTests {
     @Test("a copy writes its destination", arguments: [FileOperation.clone, .copyfile])
     func copyWritesDestination(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: "/destination", movedEntryKind: .noDirectory) { _, _ in }
-        #expect(event.bundleWritePath == "/destination")
+        #expect(event.bundleWritePaths == ["/destination"])
     }
 
-    @Test("a write that is not a copy writes its primary path", arguments: [FileOperation.open, .rename, .unlink, .link, .create, .truncate, .exchangedata])
-    func nonCopyWriteWritesPrimaryPath(operation: FileOperation) {
+    @Test("a move, link or exchange writes its source and its destination", arguments: [FileOperation.rename, .link, .exchangedata])
+    func twoPathWriteWritesBothPaths(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: "/destination", movedEntryKind: .noDirectory) { _, _ in }
-        #expect(event.bundleWritePath == "/source")
+        #expect(event.bundleWritePaths == ["/source", "/destination"])
+    }
+
+    @Test("a single-path write writes its primary path", arguments: [FileOperation.open, .unlink, .create, .truncate])
+    func singlePathWriteWritesPrimaryPath(operation: FileOperation) {
+        let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: nil, movedEntryKind: .noDirectory) { _, _ in }
+        #expect(event.bundleWritePaths == ["/source"])
     }
 
     @Test("a read writes no path", arguments: [FileOperation.open, .readdir])
     func readWritesNoPath(operation: FileOperation) {
         let event = directoryOperationEvent(operation: operation, path: "/source", secondaryPath: nil, movedEntryKind: .noDirectory, accessKind: .read) { _, _ in }
-        #expect(event.bundleWritePath == nil)
+        #expect(event.bundleWritePaths.isEmpty)
     }
 }
+
