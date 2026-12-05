@@ -30,6 +30,7 @@ let dataDirectory = URL(fileURLWithPath: "/Library/Application Support/clearance
 // immediately and show a loading state while opfilter finishes initialising.
 let broadcaster = EventBroadcaster()
 let metricsLogger = Logger(subsystem: "uk.craigbass.clearancekit.metrics", category: "metrics")
+let compositionLogger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "composition")
 
 // The metrics timer is constructed before the server so we can hand its
 // controller to the metrics broadcaster, but its sample handler captures
@@ -43,7 +44,11 @@ let metricsTimer = DispatchSourceMetricsTimer(queue: metricsQueue) {
     let sampleDate = Date(timeIntervalSince1970: Double(clock_gettime_nsec_np(CLOCK_REALTIME)) / 1_000_000_000)
     let m = pipeline.metrics()
     let jm = jailInteractor.jailMetrics()
-    serverHolder.server?.pushMetrics(m, jail: jm, timestamp: sampleDate)
+    if let server = serverHolder.server {
+        server.pushMetrics(m, jail: jm, timestamp: sampleDate)
+    } else {
+        metricsLogger.error("pipeline_metrics sample not sent — the XPC server is not set in the holder yet")
+    }
     metricsLogger.info("""
     pipeline_metrics \
     ts=\(sampleDate.timeIntervalSince1970, privacy: .public) \
@@ -107,7 +112,13 @@ let faaInteractorRef = WeakBox<FAAFilterInteractor>()
 let policyGeneration = PolicyGeneration()
 let pipeline = FileAuthPipeline(
     processTree: processTree,
-    rulesProvider: { faaInteractorRef.value?.currentRules() ?? [] },
+    rulesProvider: {
+        guard let interactor = faaInteractorRef.value else {
+            compositionLogger.fault("FileAuthPipeline asked for rules before the FAAFilterInteractor was set; the event is evaluated with no rules")
+            return []
+        }
+        return interactor.currentRules()
+    },
     allowlistProvider: { allowlistState.currentAllowlist() },
     ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
     postRespond: { event, decision, ancestors, dwell in
@@ -181,5 +192,19 @@ adapter.start(initialRules: initialRules, onXProtectChanged: { server.handleXPro
 server.applyPolicyToFilter()
 server.applyAllowlistToFilter()
 server.applyJailRulesToFilter()
+
+compositionLogger.notice("""
+opfilter started \
+build=\(BuildInfo.gitHash, privacy: .public) \
+managedRules=\(managedRules.isEmpty ? "absent" : "present", privacy: .public) \
+managedAllowlist=\(managedAllowlist.isEmpty ? "absent" : "present", privacy: .public) \
+managedQuietList=\(managedQuietList.isEmpty ? "absent" : "present", privacy: .public) \
+managedJailRules=\(managedJailRules.isEmpty ? "absent" : "present", privacy: .public) \
+managedDisabledBaselineSigningIDs=\(managedDisabledBaselineSigningIDs.isEmpty ? "absent" : "present", privacy: .public) \
+jail=\(server.isJailEnabled ? "on" : "off", privacy: .public) \
+mcp=\(policyRepository.mcpEnabled ? "on" : "off", privacy: .public) \
+bundleProtection=\(policyRepository.bundleProtectionEnabled ? "on" : "off", privacy: .public) \
+advancedMode=\(policyRepository.advancedModeEnabled ? "on" : "off", privacy: .public)
+""")
 
 dispatchMain()
