@@ -16,8 +16,9 @@ enum NamespaceChangeOutcome {
 
 /// Owns the target-path mute set of one ES client under inverted target muting.
 ///
-/// The mute set is the union of a permanent selection, the expanded policy,
-/// the discovery paths, and the expansions recorded from namespace events.
+/// The mute set is the union of a permanent selection, the expanded permanent
+/// patterns and policy, the discovery paths, and the expansions recorded from
+/// namespace events.
 /// Every change mutes the new event types first and unmutes the old ones last,
 /// so no target is uncovered between the two steps.
 final class PathMuteController: @unchecked Sendable {
@@ -32,8 +33,8 @@ final class PathMuteController: @unchecked Sendable {
 
     private struct State {
         var client: OpaquePointer?
-        var rules: [FAARule] = []
-        var expandableRules: [FAARule] = []
+        var patterns: [String] = []
+        var expandablePatterns: [String] = []
         var policyGeneration = 0
         var policySelection: MuteSelection = [:]
         var discoverySelection: MuteSelection = [:]
@@ -43,12 +44,13 @@ final class PathMuteController: @unchecked Sendable {
     }
 
     private struct RefreshStart {
-        let rules: [FAARule]
+        let patterns: [String]
         let policyGeneration: Int
     }
 
     private let esAPI: any EndpointSecurityAPI
     private let permanentSelection: MuteSelection
+    private let permanentPatterns: [String]
     private let listDirectory: (String) -> DirectoryListing
     private let scheduleRefresh: RefreshScheduler
     private let scheduleDeferredRefresh: RefreshScheduler
@@ -58,6 +60,7 @@ final class PathMuteController: @unchecked Sendable {
     init(
         esAPI: any EndpointSecurityAPI,
         permanentSelection: MuteSelection,
+        permanentPatterns: [String],
         listDirectory: @escaping (String) -> DirectoryListing,
         scheduleRefresh: @escaping RefreshScheduler,
         scheduleDeferredRefresh: @escaping RefreshScheduler,
@@ -65,6 +68,7 @@ final class PathMuteController: @unchecked Sendable {
     ) {
         self.esAPI = esAPI
         self.permanentSelection = permanentSelection
+        self.permanentPatterns = permanentPatterns
         self.listDirectory = listDirectory
         self.scheduleRefresh = scheduleRefresh
         self.scheduleDeferredRefresh = scheduleDeferredRefresh
@@ -76,14 +80,16 @@ final class PathMuteController: @unchecked Sendable {
         updatePolicy(rules)
     }
 
-    /// Mutes each rule up to its first wildcard at once, then schedules the
-    /// expansion. The broad mute covers the rules while the directories are listed.
+    /// Mutes each permanent pattern and rule up to its first wildcard at once,
+    /// then schedules the expansion. The broad mute covers the patterns while
+    /// the directories are listed.
     func updatePolicy(_ rules: [FAARule]) {
+        let patterns = permanentPatterns + rules.map(\.protectedPathPrefix)
         state.withLockUnchecked { state in
-            state.rules = rules
-            state.expandableRules = rules.filter { wildcardWatchDirectory(for: $0.protectedPathPrefix) != nil }
+            state.patterns = patterns
+            state.expandablePatterns = patterns.filter { wildcardWatchDirectory(for: $0) != nil }
             state.policyGeneration += 1
-            state.policySelection = broadMuteSelection(for: rules)
+            state.policySelection = broadMuteSelection(for: patterns)
             apply(&state)
         }
         scheduleRefresh { [self] in refreshExpansions() }
@@ -104,7 +110,7 @@ final class PathMuteController: @unchecked Sendable {
     /// in `currentTime` units, at which the operation can complete.
     func recordNamespaceChange(at path: String, completesBy completionDeadline: UInt64) -> NamespaceChangeOutcome {
         state.withLockUnchecked { state in
-            let additions = newEntryMuteSelection(at: path, rules: state.expandableRules)
+            let additions = newEntryMuteSelection(at: path, patterns: state.expandablePatterns)
             let alreadyApplied = additions.allSatisfy { target, events in
                 state.appliedSelection[target, default: []].isSuperset(of: events)
             }
@@ -159,10 +165,10 @@ final class PathMuteController: @unchecked Sendable {
     /// overtakes is dropped.
     func refreshExpansions() {
         let start = state.withLockUnchecked { state in
-            RefreshStart(rules: state.rules, policyGeneration: state.policyGeneration)
+            RefreshStart(patterns: state.patterns, policyGeneration: state.policyGeneration)
         }
         let listingStart = currentTime()
-        let expandedSelection = expandedMuteSelection(for: start.rules, listDirectory: listDirectory)
+        let expandedSelection = expandedMuteSelection(for: start.patterns, listDirectory: listDirectory)
         let expansionsKept = state.withLockUnchecked { state in
             guard state.policyGeneration == start.policyGeneration else { return false }
             state.policySelection = expandedSelection

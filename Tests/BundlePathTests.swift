@@ -16,13 +16,45 @@ struct BundlePathTests {
         )
     }
 
-    @Test("~/Applications subpath returns expanded home bundle root")
+    @Test("~/Applications subpath returns the home bundle root")
     func homeApplicationsSubpath() {
-        let home = NSHomeDirectory()
         #expect(
-            BundlePath.extract(from: home + "/Applications/Bar.app/Contents/Resources/icon.png")
-            == home + "/Applications/Bar.app"
+            BundlePath.extract(from: "/Users/alice/Applications/Bar.app/Contents/Resources/icon.png")
+            == "/Users/alice/Applications/Bar.app"
         )
+    }
+
+    @Test("~/Applications of a user account that does not exist on this host returns the bundle root")
+    func accountCreatedLaterIsCovered() {
+        #expect(
+            BundlePath.extract(from: "/Users/account-created-after-start-7F3A/Applications/Bar.app/Contents/MacOS/Bar")
+            == "/Users/account-created-after-start-7F3A/Applications/Bar.app"
+        )
+    }
+
+    @Test("Applications folder of a hidden entry in /Users returns nil")
+    func hiddenUsersEntryIsNotCovered() {
+        #expect(BundlePath.extract(from: "/Users/.hidden/Applications/Bar.app/Contents/MacOS/Bar") == nil)
+    }
+
+    @Test("bundle in a home folder outside Applications returns nil")
+    func homeBundleOutsideApplications() {
+        #expect(BundlePath.extract(from: "/Users/alice/Downloads/Bar.app/Contents/MacOS/Bar") == nil)
+    }
+
+    @Test("folder whose name starts with Applications returns nil")
+    func applicationsNamePrefixIsNotCovered() {
+        #expect(BundlePath.extract(from: "/Users/alice/ApplicationsOld/Bar.app/Contents/MacOS/Bar") == nil)
+    }
+
+    @Test("Applications folder two levels below /Users returns nil")
+    func nestedApplicationsFolderIsNotCovered() {
+        #expect(BundlePath.extract(from: "/Users/alice/Projects/Applications/Bar.app/Contents/MacOS/Bar") == nil)
+    }
+
+    @Test("the protected patterns cover /Applications and the Applications folder of each user")
+    func protectedPatterns() {
+        #expect(BundlePath.protectedPatterns == ["/Applications", "/Users/*/Applications"])
     }
 
     @Test("/usr/bin path returns nil")

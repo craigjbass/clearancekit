@@ -11,8 +11,6 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 
 
 final class ESInboundAdapter {
-    static let xprotectPath = "/Library/Apple/System/Library/CoreServices/XProtect.app/Contents/MacOS"
-
     private static let deferredExpansionRefreshDelay: DispatchTimeInterval = .seconds(5)
 
     private let interactor: FAAFilterInteractor
@@ -32,26 +30,13 @@ final class ESInboundAdapter {
         self.esAdapterQueue = esAdapterQueue
         self.pathMuteController = PathMuteController(
             esAPI: LiveEndpointSecurityAPI(),
-            permanentSelection: Self.permanentMuteSelection,
+            permanentSelection: PermanentMuteScope.selection,
+            permanentPatterns: PermanentMuteScope.patterns,
             listDirectory: listDirectoryEntries,
             scheduleRefresh: { expansionRefreshQueue.async(execute: $0) },
             scheduleDeferredRefresh: { expansionRefreshQueue.asyncAfter(deadline: .now() + Self.deferredExpansionRefreshDelay, execute: $0) },
             currentTime: mach_absolute_time
         )
-    }
-
-    // "/" for NOTIFY_EXEC keeps the process tree complete while file events stay
-    // limited to protected paths. Bundle protection prefixes and the XProtect path
-    // always generate events, whatever the policy.
-    private static var permanentMuteSelection: MuteSelection {
-        let bundleSelection = BundlePath.protectedPrefixes.reduce(into: MuteSelection()) { selection, prefix in
-            selection[MuteTarget(path: prefix, kind: .prefix)] = MutedEventTypes.policyFileEvents
-        }
-        return merged([
-            [MuteTarget(path: "/", kind: .prefix): MutedEventTypes.processExecution],
-            [MuteTarget(path: xprotectPath, kind: .prefix): MutedEventTypes.xprotectEvents],
-            bundleSelection,
-        ])
     }
 
     func start(initialRules: [FAARule], onXProtectChanged: @escaping () -> Void) {
@@ -216,7 +201,7 @@ final class ESInboundAdapter {
         default:
             return false
         }
-        return string(from: token).hasPrefix(xprotectPath)
+        return string(from: token).hasPrefix(PermanentMuteScope.xprotectPath)
     }
 
     private static func dispatchFileAuth(_ operation: FileOperation, from message: UnsafePointer<es_message_t>, esClient: OpaquePointer, interactor: FAAFilterInteractor, correlationID: UUID) {

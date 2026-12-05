@@ -72,16 +72,15 @@ func merged(_ selections: [MuteSelection]) -> MuteSelection {
     }
 }
 
-/// Mutes each rule up to its first wildcard. Used while the expansion is computed.
-func broadMuteSelection(for rules: [FAARule]) -> MuteSelection {
-    policyEventSelection(for: rules.map(\.protectedPathPrefix))
+/// Mutes each pattern up to its first wildcard. Used while the expansion is computed.
+func broadMuteSelection(for patterns: [String]) -> MuteSelection {
+    policyEventSelection(for: patterns)
 }
 
-/// Mutes each expansion of each rule, and watches each wildcard directory for namespace changes.
-/// The literal parents of each wildcard directory stay muted even when the rule has no
+/// Mutes each expansion of each pattern, and watches each wildcard directory for namespace changes.
+/// The literal parents of each wildcard directory stay muted even when the pattern has no
 /// expansion, so a rename that creates a missing parent still generates an event.
-func expandedMuteSelection(for rules: [FAARule], listDirectory: (String) -> DirectoryListing) -> MuteSelection {
-    let patterns = rules.map(\.protectedPathPrefix)
+func expandedMuteSelection(for patterns: [String], listDirectory: (String) -> DirectoryListing) -> MuteSelection {
     let expandedPatterns = patterns.flatMap { expandWildcardPattern($0, listDirectory: listDirectory) }
     let watchSelection = patterns
         .compactMap(wildcardWatchDirectory(for:))
@@ -94,9 +93,9 @@ func expandedMuteSelection(for rules: [FAARule], listDirectory: (String) -> Dire
     return merged([policyEventSelection(for: expandedPatterns), watchSelection])
 }
 
-/// Mutes the expansions that a new entry at `path` adds to the rules.
-func newEntryMuteSelection(at path: String, rules: [FAARule]) -> MuteSelection {
-    policyEventSelection(for: rules.compactMap { expandedPatternForNewEntry(at: path, under: $0.protectedPathPrefix) })
+/// Mutes the expansions that a new entry at `path` adds to the patterns.
+func newEntryMuteSelection(at path: String, patterns: [String]) -> MuteSelection {
+    policyEventSelection(for: patterns.compactMap { expandedPatternForNewEntry(at: path, under: $0) })
 }
 
 private func policyEventSelection(for patterns: [String]) -> MuteSelection {

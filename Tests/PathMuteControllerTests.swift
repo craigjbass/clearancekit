@@ -17,13 +17,15 @@ struct PathMuteControllerTests {
 
     private func makeController(
         listings: [String: DirectoryListing],
-        permanentSelection: MuteSelection = [:]
+        permanentSelection: MuteSelection = [:],
+        permanentPatterns: [String] = []
     ) -> (FakeEndpointSecurityAPI, FakeFileSystem, PathMuteController) {
         let api = FakeEndpointSecurityAPI()
         let fileSystem = FakeFileSystem(listings: listings)
         let controller = PathMuteController(
             esAPI: api,
             permanentSelection: permanentSelection,
+            permanentPatterns: permanentPatterns,
             listDirectory: fileSystem.list,
             scheduleRefresh: { refresh in refresh() },
             scheduleDeferredRefresh: deferredScheduler.schedule,
@@ -164,6 +166,56 @@ struct PathMuteControllerTests {
     }
 }
 
+extension PathMuteControllerTests {
+    private func makePermanentScopeController(users: [String]) -> (FakeEndpointSecurityAPI, PathMuteController) {
+        let (api, _, controller) = makeController(
+            listings: ["/Users": .entries(users)],
+            permanentSelection: PermanentMuteScope.selection,
+            permanentPatterns: PermanentMuteScope.patterns
+        )
+        return (api, controller)
+    }
+
+    @Test("the permanent scope mutes /Applications and the Applications folder of each user with no policy")
+    func permanentScopeMutesBundleFolders() {
+        let (api, controller) = makePermanentScopeController(users: ["alice"])
+
+        controller.start(client: api.client, rules: [])
+
+        #expect(api.mutedEvents(prefix: "/Applications") == policyEvents)
+        #expect(api.mutedEvents(prefix: "/Users/alice/Applications") == policyEvents)
+        #expect(api.mutedEvents(prefix: "/") == MutedEventTypes.processExecution)
+        #expect(api.mutedEvents(prefix: PermanentMuteScope.xprotectPath) == MutedEventTypes.xprotectEvents)
+    }
+
+    @Test("a user folder created after start mutes its Applications folder")
+    func userFolderCreatedAfterStartMutesItsApplicationsFolder() {
+        let (api, controller) = makePermanentScopeController(users: ["alice"])
+        controller.start(client: api.client, rules: [])
+
+        let outcome = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
+
+        #expect(outcome == .expansionsAdded)
+        #expect(api.mutedEvents(prefix: "/Users/carol/Applications") == policyEvents)
+    }
+
+    @Test("a refresh after a user folder is created keeps its Applications folder muted")
+    func refreshAfterUserFolderCreatedKeepsApplicationsFolderMuted() {
+        let (api, fileSystem, controller) = makeController(
+            listings: ["/Users": .entries(["alice"])],
+            permanentSelection: PermanentMuteScope.selection,
+            permanentPatterns: PermanentMuteScope.patterns
+        )
+        controller.start(client: api.client, rules: [])
+        fileSystem.listings["/Users"] = .entries(["alice", "carol"])
+
+        controller.updatePolicy([])
+
+        #expect(api.mutedEvents(prefix: "/Users/carol/Applications") == policyEvents)
+        #expect(api.mutedEvents(prefix: "/Users/alice/Applications") == policyEvents)
+    }
+}
+
 
 extension PathMuteControllerTests {
     @Test("refresh keeps an expansion whose operation can still complete after the listing starts")
@@ -264,6 +316,7 @@ struct PathMuteControllerFailedCallTests {
         PathMuteController(
             esAPI: api,
             permanentSelection: [:],
+            permanentPatterns: [],
             listDirectory: { _ in .missing },
             scheduleRefresh: { refresh in refresh() },
             scheduleDeferredRefresh: { _ in },
@@ -313,7 +366,7 @@ struct ExpandedMuteSelectionTests {
         ]
         let policyEvents = MutedEventTypes.policyFileEvents
 
-        let selection = expandedMuteSelection(for: rules) { listings[$0] ?? .missing }
+        let selection = expandedMuteSelection(for: rules.map(\.protectedPathPrefix)) { listings[$0] ?? .missing }
 
         #expect(selection == [
             MuteTarget(path: "/Users/alice/Library/Mail", kind: .prefix): policyEvents,
@@ -330,7 +383,7 @@ struct ExpandedMuteSelectionTests {
     func noExpansionKeepsLiteralParentsOfWildcardDirectory() {
         let policyEvents = MutedEventTypes.policyFileEvents
 
-        let selection = expandedMuteSelection(for: [FAARule(protectedPathPrefix: "/a/b/*/c")]) { _ in .missing }
+        let selection = expandedMuteSelection(for: ["/a/b/*/c"]) { _ in .missing }
 
         #expect(selection == [
             MuteTarget(path: "/a", kind: .literal): policyEvents,
@@ -341,7 +394,7 @@ struct ExpandedMuteSelectionTests {
 
     @Test("double star pattern keeps the prefix mute up to the double star")
     func doubleStarKeepsPrefix() {
-        let selection = expandedMuteSelection(for: [FAARule(protectedPathPrefix: "/a/**/file.txt")]) { _ in .missing }
+        let selection = expandedMuteSelection(for: ["/a/**/file.txt"]) { _ in .missing }
 
         #expect(selection == [
             MuteTarget(path: "/a", kind: .prefix): MutedEventTypes.policyFileEvents,
@@ -373,7 +426,7 @@ private final class FakeDeferredScheduler {
 }
 
 private final class FakeFileSystem {
-    let listings: [String: DirectoryListing]
+    var listings: [String: DirectoryListing]
     var onList: ((String) -> Void)?
 
     init(listings: [String: DirectoryListing]) {
