@@ -335,3 +335,42 @@ struct ProcessTreeReplaceImageTests {
         #expect(tree.ancestors(of: forkedChild.identity).map(\.path) == ["/Applications/Trusted.app/Contents/MacOS/Trusted"])
     }
 }
+
+@Suite("ProcessTree.replaceAllRecords")
+struct ProcessTreeReplaceAllRecordsTests {
+
+    private func record(pid: pid_t, parentPID: pid_t, path: String) -> ProcessRecord {
+        ProcessRecord(
+            identity: ProcessIdentity(pid: pid, pidVersion: 1),
+            parentIdentity: ProcessIdentity(pid: parentPID, pidVersion: 1),
+            path: path,
+            teamID: "",
+            signingID: "",
+            uid: 0,
+            gid: 0
+        )
+    }
+
+    @Test("a snapshot builds the ancestor chain of each record")
+    func snapshotBuildsAncestorChains() {
+        let tree = ProcessTree()
+
+        tree.replaceAllRecords(with: [
+            record(pid: 300, parentPID: 200, path: "/child"),
+            record(pid: 1, parentPID: 0, path: "/sbin/launchd"),
+            record(pid: 200, parentPID: 1, path: "/parent"),
+        ])
+
+        #expect(tree.ancestors(of: ProcessIdentity(pid: 300, pidVersion: 1)).map(\.path) == ["/parent", "/sbin/launchd"])
+    }
+
+    @Test("a snapshot removes the records that were in the tree before")
+    func snapshotRemovesPreviousRecords() {
+        let tree = ProcessTree()
+        tree.insert(record(pid: 400, parentPID: 1, path: "/stale"))
+
+        tree.replaceAllRecords(with: [record(pid: 1, parentPID: 0, path: "/sbin/launchd")])
+
+        #expect(tree.allRecords().map(\.path) == ["/sbin/launchd"])
+    }
+}

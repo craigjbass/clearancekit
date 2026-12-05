@@ -65,7 +65,7 @@ serverHolder.server = server
 server.start()
 
 let processTree = ProcessTree(evictionQueue: evictionQueue)
-processTree.buildInitialTree()
+processTree.replaceAllRecords(with: ProcessTableScanner.scanRunningProcesses())
 
 let database = Database(directory: dataDirectory)
 let managedRules = ManagedPolicyLoader.load()
