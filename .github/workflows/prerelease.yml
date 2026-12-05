@@ -43,6 +43,7 @@ jobs:
           echo "name=v${MARKETING_VERSION}.${NEXT_MINOR}-beta-${SHORT_HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Test
+        timeout-minutes: 15
         run: |
           xcodebuild test \
             -scheme clearancekitTests \

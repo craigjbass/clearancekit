@@ -725,18 +725,22 @@ struct PolicyRepositoryTests {
         let first = makeRule(prefix: "/first")
         let second = makeRule(prefix: "/second")
         let secondChange = DispatchGroup()
+        // The second change runs on its own thread, and every wait has a
+        // timeout. With DispatchQueue.global() and an untimed wait, this test
+        // did not finish on the 3-core CI runner and stopped the test run.
         db.beforeUserRulesSave = {
             secondChange.enter()
-            DispatchQueue.global().async {
+            Thread {
                 _ = repo.addRule(second)
                 secondChange.leave()
-            }
+            }.start()
             _ = secondChange.wait(timeout: .now() + .milliseconds(200))
         }
 
         _ = repo.addRule(first)
-        secondChange.wait()
+        let secondChangeOutcome = secondChange.wait(timeout: .now() + .seconds(10))
 
+        #expect(secondChangeOutcome == .success)
         #expect(db.savedRules.map(\.id) == [first.id, second.id])
     }
 
