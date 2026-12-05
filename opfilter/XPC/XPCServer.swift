@@ -656,7 +656,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func addRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server,
-              let rule = try? JSONDecoder().decode(FAARule.self, from: ruleData as Data) else {
+              let rule = XPCPayloadDecoder.decode(FAARule.self, from: ruleData, operation: "addRule") else {
             reply(false)
             return
         }
@@ -668,7 +668,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func updateRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server,
-              let rule = try? JSONDecoder().decode(FAARule.self, from: ruleData as Data) else {
+              let rule = XPCPayloadDecoder.decode(FAARule.self, from: ruleData, operation: "updateRule") else {
             reply(false)
             return
         }
@@ -688,7 +688,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func addAllowlistEntry(_ entryData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server,
-              let entry = try? JSONDecoder().decode(AllowlistEntry.self, from: entryData as Data) else {
+              let entry = XPCPayloadDecoder.decode(AllowlistEntry.self, from: entryData, operation: "addAllowlistEntry") else {
             reply(false)
             return
         }
@@ -708,7 +708,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func addAncestorAllowlistEntry(_ entryData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server,
-              let entry = try? JSONDecoder().decode(AncestorAllowlistEntry.self, from: entryData as Data) else {
+              let entry = XPCPayloadDecoder.decode(AncestorAllowlistEntry.self, from: entryData, operation: "addAncestorAllowlistEntry") else {
             reply(false)
             return
         }
@@ -728,7 +728,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func addQuietListEntry(_ entryData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server,
-              let entry = try? JSONDecoder().decode(QuietListEntry.self, from: entryData as Data) else {
+              let entry = XPCPayloadDecoder.decode(QuietListEntry.self, from: entryData, operation: "addQuietListEntry") else {
             reply(false)
             return
         }
@@ -748,7 +748,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func addJailRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server,
-              let rule = try? JSONDecoder().decode(JailRule.self, from: ruleData as Data) else {
+              let rule = XPCPayloadDecoder.decode(JailRule.self, from: ruleData, operation: "addJailRule") else {
             reply(false)
             return
         }
@@ -760,7 +760,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func updateJailRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server,
-              let rule = try? JSONDecoder().decode(JailRule.self, from: ruleData as Data) else {
+              let rule = XPCPayloadDecoder.decode(JailRule.self, from: ruleData, operation: "updateJailRule") else {
             reply(false)
             return
         }
@@ -948,7 +948,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func saveBundleUpdaterSignatures(_ signaturesData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
-        guard let signatures = try? JSONDecoder().decode([BundleUpdaterSignature].self, from: signaturesData as Data) else {
+        guard let signatures = XPCPayloadDecoder.decode([BundleUpdaterSignature].self, from: signaturesData, operation: "saveBundleUpdaterSignatures") else {
             reply(false); return
         }
         server.serverQueue.async {
@@ -959,7 +959,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
 
     func saveUserDisabledBaselineSigningIDs(_ signingIDsData: NSData, withReply reply: @escaping (Bool) -> Void) {
         guard let server else { reply(false); return }
-        guard let signingIDs = try? JSONDecoder().decode(Set<String>.self, from: signingIDsData as Data) else {
+        guard let signingIDs = XPCPayloadDecoder.decode(Set<String>.self, from: signingIDsData, operation: "saveUserDisabledBaselineSigningIDs") else {
             reply(false); return
         }
         server.serverQueue.async {
