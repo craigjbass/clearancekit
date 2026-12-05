@@ -119,8 +119,9 @@ struct PolicyStoreTests {
         store.receivedUserRules([rule])
         let updated = FAARule(id: rule.id, protectedPathPrefix: "/updated/path")
 
-        try await store.update(updated)
+        let outcome = try await store.update(updated)
 
+        #expect(outcome == .updated)
         #expect(store.userRules == [rule])
         #expect(service.updatedRules == [updated])
 
@@ -129,13 +130,14 @@ struct PolicyStoreTests {
         #expect(store.userRules == [updated])
     }
 
-    @Test("update ignores rule not in userRules")
-    func updateIgnoresUnknownRule() async throws {
+    @Test("update reports a rule that is not in userRules and sends nothing")
+    func updateReportsUnknownRule() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
 
-        try await store.update(makeRule())
+        let outcome = try await store.update(makeRule())
 
+        #expect(outcome == .ruleNotFound)
         #expect(store.userRules.isEmpty)
         #expect(service.updatedRules.isEmpty)
     }

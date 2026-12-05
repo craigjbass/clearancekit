@@ -11,6 +11,13 @@ import Combine
 /// The opfilter service (running as root) is the authoritative store. This class
 /// holds a local copy pushed down via XPC and forwards all mutations up to opfilter.
 /// There is no local disk I/O — opfilter owns persistence.
+/// The result of `PolicyStore.update(_:)`.
+enum RuleUpdateOutcome: Equatable {
+    case updated
+    /// The rule is no longer in the user rules, so nothing was sent to opfilter.
+    case ruleNotFound
+}
+
 @MainActor
 final class PolicyStore: ObservableObject {
     static let shared = PolicyStore(
@@ -59,10 +66,11 @@ final class PolicyStore: ObservableObject {
         try await service.addRule(rule)
     }
 
-    func update(_ rule: FAARule) async throws {
-        guard userRules.contains(where: { $0.id == rule.id }) else { return }
+    func update(_ rule: FAARule) async throws -> RuleUpdateOutcome {
+        guard userRules.contains(where: { $0.id == rule.id }) else { return .ruleNotFound }
         try await authenticate("Update a policy rule")
         try await service.updateRule(rule)
+        return .updated
     }
 
     func remove(_ rule: FAARule) async throws {

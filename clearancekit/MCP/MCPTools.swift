@@ -295,7 +295,12 @@ enum MCPDispatcher {
     @MainActor
     private static func updateRule(_ arguments: MCPArguments) async throws -> JSONValue {
         let updated = try mcpRuleToUpdate(arguments, userRules: PolicyStore.shared.userRules)
-        try await PolicyStore.shared.update(updated)
+        switch try await PolicyStore.shared.update(updated) {
+        case .updated:
+            break
+        case .ruleNotFound:
+            throw MCPToolFailure.userRuleNotFound(updated.id)
+        }
         var lines = [
             "Rule updated:",
             "  ID: \(updated.id.uuidString)",

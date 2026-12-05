@@ -17,6 +17,7 @@ struct PolicyView: View {
     @State private var importError: String? = nil
     @State private var authError: Error? = nil
     @StateObject private var saveGate = WriteInProgressGate()
+    @State private var isShowingRuleNotFound = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,7 +31,12 @@ struct PolicyView: View {
                 Task {
                     await saveGate.run {
                         do {
-                            try await policyStore.update(updated)
+                            switch try await policyStore.update(updated) {
+                            case .updated:
+                                break
+                            case .ruleNotFound:
+                                isShowingRuleNotFound = true
+                            }
                             editingRule = nil
                         } catch {
                             if !BiometricAuth.isUserCancellation(error) { authError = error }
@@ -77,6 +83,11 @@ struct PolicyView: View {
             Button("OK") { importError = nil }
         } message: {
             Text(importError ?? "")
+        }
+        .alert("Rule Not Found", isPresented: $isShowingRuleNotFound) {
+            Button("OK") { isShowingRuleNotFound = false }
+        } message: {
+            Text("This rule was removed before your change was saved, so nothing was changed.")
         }
         .alert(PolicyServiceError.alertTitle(for: authError), isPresented: Binding(
             get: { authError != nil },
