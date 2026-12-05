@@ -844,7 +844,7 @@ struct FileAuthPipelineTests {
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
-            authorizationHandler: { _, _, _, _ in authorizationRequestCount.withLock { $0 += 1 } },
+            authorizationHandler: { _, _, _ in authorizationRequestCount.withLock { $0 += 1 } },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()

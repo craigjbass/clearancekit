@@ -29,7 +29,10 @@ private final class FakeAuthPipelineProcessTree: @unchecked Sendable, ProcessTre
 private func authorizationEvent(
     pid: pid_t = 4242,
     pidVersion: UInt32 = 3,
+    operation: FileOperation = .open,
     path: String = "/Secrets/file.txt",
+    secondaryPath: String? = nil,
+    movedEntryKind: MovedEntryKind = .noDirectory,
     teamID: String = "ABCDE12345",
     signingID: String = "com.example.app",
     responsibleIdentity: ProcessIdentity? = nil,
@@ -37,11 +40,11 @@ private func authorizationEvent(
 ) -> FileAuthEvent {
     FileAuthEvent(
         correlationID: UUID(),
-        operation: .open,
+        operation: operation,
         accessKind: .write,
         path: path,
-        secondaryPath: nil,
-        movedEntryKind: .noDirectory,
+        secondaryPath: secondaryPath,
+        movedEntryKind: movedEntryKind,
         processIdentity: ProcessIdentity(pid: pid, pidVersion: pidVersion),
         responsibleIdentity: responsibleIdentity ?? ProcessIdentity(pid: pid, pidVersion: pidVersion),
         processID: pid,
@@ -71,6 +74,75 @@ private func authorizationRule() -> FAARule {
 @Suite("FileAuthPipeline authorization routing", .serialized)
 struct FileAuthPipelineAuthorizationTests {
 
+    private func directoryMoveRules() -> [FAARule] {
+        [
+            FAARule(protectedPathPrefix: "/Secrets/First", requiresAuthorization: true, authorizationSessionDuration: 300),
+            FAARule(protectedPathPrefix: "/Secrets/Second", requiresAuthorization: true, authorizationSessionDuration: 600),
+        ]
+    }
+
+    private func directoryMoveEvent(respond: @escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent {
+        authorizationEvent(operation: .rename, path: "/Secrets", secondaryPath: "/private/tmp/Secrets", movedEntryKind: .directory, respond: respond)
+    }
+
+    @Test("a directory move asks for authorization only for the rules without an active session")
+    func directoryMoveAsksOnlyForMissingSessions() {
+        let gate = AuthorizationGate()
+        gate.createSession(teamID: "ABCDE12345", signingID: "com.example.app", parentPID: 1, parentPIDVersion: 0, ancestors: [], prefix: "/Secrets/First", duration: 300)
+        let handlerCalled = DispatchSemaphore(value: 0)
+        let requested = OSAllocatedUnfairLock<[AuthorizationSessionRequirement]>(initialState: [])
+
+        let pipeline = FileAuthPipeline(
+            processTree: FakeAuthPipelineProcessTree(),
+            rulesProvider: { directoryMoveRules() },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            authorizationGate: gate,
+            authorizationHandler: { _, sessions, _ in
+                requested.withLock { $0 = sessions }
+                handlerCalled.signal()
+            }
+        )
+        pipeline.start()
+
+        pipeline.submit(directoryMoveEvent { _, _ in })
+        #expect(handlerCalled.wait(timeout: .now() + .seconds(2)) == .success)
+
+        #expect(requested.withLock { $0 } == [AuthorizationSessionRequirement(rulePrefix: "/Secrets/Second", sessionDuration: 600)])
+    }
+
+    @Test("a directory move is allowed without a prompt when every rule has an active session")
+    func directoryMoveAllowedWhenEverySessionIsActive() {
+        let gate = AuthorizationGate()
+        for prefix in ["/Secrets/First", "/Secrets/Second"] {
+            gate.createSession(teamID: "ABCDE12345", signingID: "com.example.app", parentPID: 1, parentPIDVersion: 0, ancestors: [], prefix: prefix, duration: 300)
+        }
+        let responded = DispatchSemaphore(value: 0)
+        let allowed = OSAllocatedUnfairLock(initialState: false)
+        let handlerCalled = OSAllocatedUnfairLock(initialState: false)
+
+        let pipeline = FileAuthPipeline(
+            processTree: FakeAuthPipelineProcessTree(),
+            rulesProvider: { directoryMoveRules() },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            authorizationGate: gate,
+            authorizationHandler: { _, _, _ in handlerCalled.withLock { $0 = true } }
+        )
+        pipeline.start()
+
+        pipeline.submit(directoryMoveEvent { result, _ in
+            allowed.withLock { $0 = result }
+            responded.signal()
+        })
+        #expect(responded.wait(timeout: .now() + .seconds(2)) == .success)
+
+        #expect(allowed.withLock { $0 } == true)
+        #expect(handlerCalled.withLock { $0 } == false)
+    }
+
     @Test("event with active session is allowed without calling authorizationHandler")
     func activeSessionAllowsWithoutHandler() {
         let processTree = FakeAuthPipelineProcessTree()
@@ -89,7 +161,7 @@ struct FileAuthPipelineAuthorizationTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationGate: gate,
-            authorizationHandler: { _, _, _, _ in
+            authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
             }
         )
@@ -124,8 +196,8 @@ struct FileAuthPipelineAuthorizationTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
-            authorizationHandler: { _, duration, _, _ in
-                capturedDuration.withLock { $0 = duration }
+            authorizationHandler: { _, sessions, _ in
+                capturedDuration.withLock { $0 = sessions.first?.sessionDuration ?? 0 }
                 handlerCalled.signal()
             }
         )
@@ -155,7 +227,7 @@ struct FileAuthPipelineAuthorizationTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationGate: AuthorizationGate(),
-            authorizationHandler: { _, _, _, subject in
+            authorizationHandler: { _, _, subject in
                 capturedSubject.withLock { $0 = subject }
                 handlerCalled.signal()
             }
@@ -194,7 +266,7 @@ struct FileAuthPipelineAuthorizationTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationGate: gate,
-            authorizationHandler: { _, _, _, _ in
+            authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
             }
         )
@@ -228,7 +300,7 @@ struct FileAuthPipelineAuthorizationTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
-            authorizationHandler: { _, _, _, _ in handlerCalled.signal() }
+            authorizationHandler: { _, _, _ in handlerCalled.signal() }
         )
         pipeline.start()
 

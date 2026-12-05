@@ -26,9 +26,8 @@ struct AuthorizationGateDispatchTests {
 
         gate.requestAuthorization(
             event: event,
-            rulePrefix: "/Secrets",
+            sessions: [AuthorizationSessionRequirement(rulePrefix: "/Secrets", sessionDuration: 300)],
             subject: itselfSubject(of: event),
-            sessionDuration: 300,
             broadcaster: broadcaster,
             postRespond: { _, _, _, _ in }
         )
@@ -62,9 +61,8 @@ struct AuthorizationGateDispatchTests {
 
         gate.requestAuthorization(
             event: event,
-            rulePrefix: "/Secrets",
+            sessions: [AuthorizationSessionRequirement(rulePrefix: "/Secrets", sessionDuration: 300)],
             subject: itselfSubject(of: event),
-            sessionDuration: 300,
             broadcaster: broadcaster,
             postRespond: { _, _, _, _ in }
         )
@@ -98,9 +96,8 @@ struct AuthorizationGateDispatchTests {
 
         gate.requestAuthorization(
             event: event,
-            rulePrefix: "/Secrets",
+            sessions: [AuthorizationSessionRequirement(rulePrefix: "/Secrets", sessionDuration: 300)],
             subject: itselfSubject(of: event),
-            sessionDuration: 300,
             broadcaster: broadcaster,
             postRespond: { _, _, _, _ in }
         )
@@ -131,9 +128,8 @@ struct AuthorizationGateDispatchTests {
 
         gate.requestAuthorization(
             event: event,
-            rulePrefix: "/Secrets",
+            sessions: [AuthorizationSessionRequirement(rulePrefix: "/Secrets", sessionDuration: 300)],
             subject: subject,
-            sessionDuration: 300,
             broadcaster: broadcaster,
             postRespond: { _, decision, _, _ in
                 capturedDecision.withLock { $0 = decision.checkedProcess }
@@ -165,6 +161,35 @@ struct AuthorizationGateDispatchTests {
             ancestors: [],
             prefix: "/Secrets"
         ) == false)
+    }
+
+    @Test("one approval for several rules opens a session for each rule and names each rule in the prompt")
+    func approvalForSeveralRulesOpensEachSession() async {
+        let gate = AuthorizationGate()
+        let broadcaster = FakeBroadcaster(answer: true)
+        let responded = DispatchSemaphore(value: 0)
+        let event = makeEvent(deadlineMsFromNow: 5000, respond: { _, _ in responded.signal() })
+
+        gate.requestAuthorization(
+            event: event,
+            sessions: [
+                AuthorizationSessionRequirement(rulePrefix: "/Secrets/First", sessionDuration: 300),
+                AuthorizationSessionRequirement(rulePrefix: "/Secrets/Second", sessionDuration: 600),
+            ],
+            subject: itselfSubject(of: event),
+            broadcaster: broadcaster,
+            postRespond: { _, _, _, _ in }
+        )
+        _ = responded.wait(timeout: .now() + .seconds(2))
+
+        for prefix in ["/Secrets/First", "/Secrets/Second"] {
+            #expect(gate.hasActiveSession(
+                teamID: event.teamID, signingID: event.signingID,
+                parentPID: event.parentPID, parentPIDVersion: event.parentPIDVersion,
+                ancestors: [], prefix: prefix
+            ) == true)
+        }
+        #expect(broadcaster.lastPrompt.withLock { $0?.protectedPaths } == ["/Secrets/First", "/Secrets/Second"])
     }
 
     // MARK: helpers
@@ -209,6 +234,7 @@ private struct AuthorizationPrompt: Sendable {
     let teamID: String
     let pid: Int
     let pidVersion: UInt32
+    let protectedPaths: [String]
 }
 
 private final class FakeBroadcaster: AuthorizationBroadcasting, @unchecked Sendable {
@@ -219,9 +245,10 @@ private final class FakeBroadcaster: AuthorizationBroadcasting, @unchecked Senda
     func requestAuthorizationFromFirstClient(
         processName: String, signingID: String, teamID: String, pid: Int, pidVersion: UInt32,
         path: String, isWrite: Bool, remainingSeconds: Double, ancestors: [AncestorInfo],
+        protectedPaths: [String],
         reply: @escaping (Bool) -> Void
     ) {
-        lastPrompt.withLock { $0 = AuthorizationPrompt(processName: processName, signingID: signingID, teamID: teamID, pid: pid, pidVersion: pidVersion) }
+        lastPrompt.withLock { $0 = AuthorizationPrompt(processName: processName, signingID: signingID, teamID: teamID, pid: pid, pidVersion: pidVersion, protectedPaths: protectedPaths) }
         reply(answer ?? false)
     }
 }

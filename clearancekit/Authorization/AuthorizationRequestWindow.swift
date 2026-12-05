@@ -18,6 +18,7 @@ final class AuthorizationRequestWindow: NSObject {
         let isWrite: Bool
         let remainingSeconds: Double
         let ancestors: [AncestorInfo]
+        let protectedPaths: [String]
         let reply: (Bool) -> Void
     }
 
@@ -41,7 +42,8 @@ final class AuthorizationRequestWindow: NSObject {
         let width: CGFloat = 360
         let baseHeight: CGFloat = 120
         let ancestorHeight: CGFloat = 18
-        let height = baseHeight + ancestorHeight * CGFloat(request.ancestors.count)
+        let protectedPathLines = request.protectedPaths.count > 1 ? request.protectedPaths.count + 1 : 0
+        let height = baseHeight + ancestorHeight * CGFloat(request.ancestors.count + protectedPathLines)
 
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let origin = NSPoint(
@@ -96,6 +98,20 @@ final class AuthorizationRequestWindow: NSObject {
         pathLine.textColor = .secondaryLabelColor
         pathLine.lineBreakMode = .byTruncatingMiddle
         content.addArrangedSubview(pathLine)
+
+        if request.protectedPaths.count > 1 {
+            let protectedHeader = NSTextField(labelWithString: "Approving also covers these protected folders:")
+            protectedHeader.font = NSFont.systemFont(ofSize: 11, weight: .medium)
+            protectedHeader.textColor = .secondaryLabelColor
+            content.addArrangedSubview(protectedHeader)
+            for protectedPath in request.protectedPaths {
+                let line = NSTextField(labelWithString: "• \(protectedPath)")
+                line.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+                line.textColor = .secondaryLabelColor
+                line.lineBreakMode = .byTruncatingMiddle
+                content.addArrangedSubview(line)
+            }
+        }
 
         let shortName = URL(fileURLWithPath: request.processName).lastPathComponent
         let processLine = NSTextField(labelWithString: "\(shortName)  ·  \(request.signingID)  ·  \(request.teamID)")
@@ -161,7 +177,9 @@ final class AuthorizationRequestWindow: NSObject {
 
     private func runBiometrics(for request: AuthRequest) {
         let context = LAContext()
-        let reason = "Authorize \(request.isWrite ? "write" : "read") access to \(request.path)"
+        let protectedFolderCount = request.protectedPaths.count
+        let coverage = protectedFolderCount > 1 ? " (covers \(protectedFolderCount) protected folders)" : ""
+        let reason = "Authorize \(request.isWrite ? "write" : "read") access to \(request.path)\(coverage)"
         context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { [weak self] success, _ in
             Task { @MainActor in
                 self?.finish(allowed: success)

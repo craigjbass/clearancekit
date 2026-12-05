@@ -113,12 +113,11 @@ let pipeline = FileAuthPipeline(
         }
     },
     authorizationGate: authorizationGate,
-    authorizationHandler: { event, duration, rulePrefix, subject in
+    authorizationHandler: { event, sessions, subject in
         authorizationGate.requestAuthorization(
             event: event,
-            rulePrefix: rulePrefix,
+            sessions: sessions,
             subject: subject,
-            sessionDuration: duration,
             broadcaster: broadcaster,
             postRespond: { evt, decision, ancestors, dwell in
                 postRespondHandler.postRespond(fileEvent: evt, decision: decision, ancestors: ancestors, dwellNanoseconds: dwell)

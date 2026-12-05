@@ -19,6 +19,7 @@ protocol AuthorizationBroadcasting: AnyObject, Sendable {
         isWrite: Bool,
         remainingSeconds: Double,
         ancestors: [AncestorInfo],
+        protectedPaths: [String],
         reply: @escaping (Bool) -> Void
     )
 }
@@ -144,9 +145,8 @@ final class AuthorizationGate: @unchecked Sendable {
 extension AuthorizationGate {
     func requestAuthorization(
         event: FileAuthEvent,
-        rulePrefix: String,
+        sessions: [AuthorizationSessionRequirement],
         subject: AuthorizationSubject,
-        sessionDuration: TimeInterval,
         broadcaster: AuthorizationBroadcasting,
         postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void
     ) {
@@ -164,15 +164,17 @@ extension AuthorizationGate {
             }
             guard !skip else { return }
             if allowed {
-                gate.createSession(
-                    teamID: subject.teamID,
-                    signingID: subject.signingID,
-                    parentPID: subject.sessionOwnerIdentity.pid,
-                    parentPIDVersion: subject.sessionOwnerIdentity.pidVersion,
-                    ancestors: subject.ancestors,
-                    prefix: rulePrefix,
-                    duration: sessionDuration
-                )
+                for session in sessions {
+                    gate.createSession(
+                        teamID: subject.teamID,
+                        signingID: subject.signingID,
+                        parentPID: subject.sessionOwnerIdentity.pid,
+                        parentPIDVersion: subject.sessionOwnerIdentity.pidVersion,
+                        ancestors: subject.ancestors,
+                        prefix: session.rulePrefix,
+                        duration: session.sessionDuration
+                    )
+                }
             }
             event.respond(allowed, false)
             let decision: PolicyDecision = allowed
@@ -210,7 +212,8 @@ extension AuthorizationGate {
             path: event.path,
             isWrite: event.accessKind == .write,
             remainingSeconds: remainingSeconds,
-            ancestors: subject.ancestors
+            ancestors: subject.ancestors,
+            protectedPaths: sessions.map(\.rulePrefix)
         ) { allowed in
             timer.cancel()
             respondOnce(allowed)

@@ -173,6 +173,7 @@ extension EventBroadcaster: AuthorizationBroadcasting {
         isWrite: Bool,
         remainingSeconds: Double,
         ancestors: [AncestorInfo],
+        protectedPaths: [String],
         reply: @escaping (Bool) -> Void
     ) {
         let connection: NSXPCConnection? = storage.withLock { $0.guiClients.values.first }
@@ -207,6 +208,7 @@ extension EventBroadcaster: AuthorizationBroadcasting {
             isWrite: isWrite,
             remainingSeconds: remainingSeconds,
             ancestors: ancestors,
+            protectedPaths: protectedPaths,
             withReply: safeReply
         )
     }

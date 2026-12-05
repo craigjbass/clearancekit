@@ -32,7 +32,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let ancestorAllowlistProvider: @Sendable () -> [AncestorAllowlistEntry]
     private let postRespondHandler: @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void
     private let authorizationGate: AuthorizationGate
-    private let authorizationHandler: @Sendable (FileAuthEvent, TimeInterval, String, AuthorizationSubject) -> Void
+    private let authorizationHandler: @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void
     private let hotPathQueue: DispatchQueue
     private let slowWorkerQueue: DispatchQueue
     private let slowWorkerSemaphore: DispatchSemaphore
@@ -49,7 +49,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         ancestorAllowlistProvider: @escaping @Sendable () -> [AncestorAllowlistEntry],
         postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void,
         authorizationGate: AuthorizationGate = AuthorizationGate(),
-        authorizationHandler: @escaping @Sendable (FileAuthEvent, TimeInterval, String, AuthorizationSubject) -> Void = { _, _, _, _ in },
+        authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in },
         eventBufferCapacity: Int = 1024,
         slowQueueCapacity: Int = 256,
         hotPathQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.hot", qos: .userInteractive),
@@ -383,39 +383,50 @@ final class FileAuthPipeline: @unchecked Sendable {
         ancestors: [AncestorInfo],
         dwellNanoseconds: UInt64
     ) -> Bool {
-        guard case .requiresAuthorization(let ruleID, let ruleName, let ruleSource, _, let duration, let identifiedProcess) = decision else {
+        guard case .requiresAuthorization(let ruleID, let ruleName, let ruleSource, _, _, let identifiedProcess, _) = decision else {
             return false
         }
         let subject = authorizationSubject(for: identifiedProcess, event: event, ancestors: ancestors)
-        if authorizationGate.hasActiveSession(
+        let missingSessions = decision.authorizationSessions.filter { !hasActiveSession(for: subject, prefix: $0.rulePrefix) }
+        guard missingSessions.isEmpty else {
+            authorizationHandler(event, missingSessions, subject)
+            return true
+        }
+        for session in decision.authorizationSessions {
+            touchSession(for: subject, prefix: session.rulePrefix)
+        }
+        let sessionDecision = PolicyDecision.allowed(
+            ruleID: ruleID,
+            ruleName: ruleName,
+            ruleSource: ruleSource,
+            matchedCriterion: "authorized session",
+            checkedProcess: identifiedProcess.checkedProcess
+        )
+        event.respond(true, false)
+        postRespondHandler(event, sessionDecision, ancestors, dwellNanoseconds)
+        return true
+    }
+
+    private func hasActiveSession(for subject: AuthorizationSubject, prefix: String) -> Bool {
+        authorizationGate.hasActiveSession(
             teamID: subject.teamID,
             signingID: subject.signingID,
             parentPID: subject.sessionOwnerIdentity.pid,
             parentPIDVersion: subject.sessionOwnerIdentity.pidVersion,
             ancestors: subject.ancestors,
-            prefix: ruleName
-        ) {
-            authorizationGate.touchSession(
-                teamID: subject.teamID,
-                signingID: subject.signingID,
-                parentPID: subject.sessionOwnerIdentity.pid,
-                parentPIDVersion: subject.sessionOwnerIdentity.pidVersion,
-                ancestors: subject.ancestors,
-                prefix: ruleName
-            )
-            let sessionDecision = PolicyDecision.allowed(
-                ruleID: ruleID,
-                ruleName: ruleName,
-                ruleSource: ruleSource,
-                matchedCriterion: "authorized session",
-                checkedProcess: identifiedProcess.checkedProcess
-            )
-            event.respond(true, false)
-            postRespondHandler(event, sessionDecision, ancestors, dwellNanoseconds)
-            return true
-        }
-        authorizationHandler(event, duration, ruleName, subject)
-        return true
+            prefix: prefix
+        )
+    }
+
+    private func touchSession(for subject: AuthorizationSubject, prefix: String) {
+        authorizationGate.touchSession(
+            teamID: subject.teamID,
+            signingID: subject.signingID,
+            parentPID: subject.sessionOwnerIdentity.pid,
+            parentPIDVersion: subject.sessionOwnerIdentity.pidVersion,
+            ancestors: subject.ancestors,
+            prefix: prefix
+        )
     }
 
     private func authorizationSubject(

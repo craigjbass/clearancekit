@@ -509,6 +509,7 @@ public protocol ClientProtocol {
         isWrite: Bool,
         remainingSeconds: Double,
         ancestors: [AncestorInfo],
+        protectedPaths: [String],
         withReply reply: @escaping (Bool) -> Void
     )
 }

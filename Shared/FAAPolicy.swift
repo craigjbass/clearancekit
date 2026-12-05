@@ -99,13 +99,16 @@ public enum PolicyDecision {
     case jailDenied(ruleID: UUID, ruleName: String, allowedPrefixes: [String])
     /// Covered by a rule that allows access only after Touch ID authorization.
     /// The filter must drive the GUI prompt and either open a session or deny.
+    /// `additionalSessions` lists the other rules that need Touch ID when one
+    /// operation reaches several such rules, for example a directory move.
     case requiresAuthorization(
         ruleID: UUID,
         ruleName: String,
         ruleSource: RuleSource,
         criterion: String,
         sessionDuration: TimeInterval,
-        checkedProcess: IdentifiedProcess
+        checkedProcess: IdentifiedProcess,
+        additionalSessions: [AuthorizationSessionRequirement] = []
     )
 
     public var isAllowed: Bool {
@@ -121,7 +124,7 @@ public enum PolicyDecision {
         case .denied(let ruleID, _, _, _, _): return ruleID
         case .jailAllowed(let ruleID, _, _): return ruleID
         case .jailDenied(let ruleID, _, _): return ruleID
-        case .requiresAuthorization(let ruleID, _, _, _, _, _): return ruleID
+        case .requiresAuthorization(let ruleID, _, _, _, _, _, _): return ruleID
         default: return nil
         }
     }
@@ -140,7 +143,7 @@ public enum PolicyDecision {
         case .denied(_, let name, _, _, _): return name
         case .jailAllowed(_, let name, _): return name
         case .jailDenied(_, let name, _): return name
-        case .requiresAuthorization(_, let name, _, _, _, _): return name
+        case .requiresAuthorization(_, let name, _, _, _, _, _): return name
         default: return ""
         }
     }
@@ -149,7 +152,7 @@ public enum PolicyDecision {
         switch self {
         case .allowed(_, _, let source, _, _): return source
         case .denied(_, _, let source, _, _): return source
-        case .requiresAuthorization(_, _, let source, _, _, _): return source
+        case .requiresAuthorization(_, _, let source, _, _, _, _): return source
         default: return nil
         }
     }
@@ -158,7 +161,7 @@ public enum PolicyDecision {
         switch self {
         case .allowed(_, _, _, _, let checkedProcess): return checkedProcess
         case .denied(_, _, _, _, let checkedProcess): return checkedProcess
-        case .requiresAuthorization(_, _, _, _, _, let identifiedProcess): return identifiedProcess.checkedProcess
+        case .requiresAuthorization(_, _, _, _, _, let identifiedProcess, _): return identifiedProcess.checkedProcess
         case .globallyAllowed, .noRuleApplies, .jailAllowed, .jailDenied: return .itself
         }
     }
@@ -177,7 +180,7 @@ public enum PolicyDecision {
             return "Jail \"\(ruleName)\" — allowed: matched prefix \(prefix)"
         case .jailDenied(_, let ruleName, let prefixes):
             return "Denied by jail \"\(ruleName)\" — allowed prefixes: \(prefixes.joined(separator: ", "))"
-        case .requiresAuthorization(_, let ruleName, _, let criterion, _, _):
+        case .requiresAuthorization(_, let ruleName, _, let criterion, _, _, _):
             return "Requires Touch ID for rule \"\(ruleName)\" — matched \(criterion)"
         }
     }
@@ -771,9 +774,30 @@ private func checkRulesBeneath(
 public func moreRestrictiveDecision(_ lhs: PolicyDecision, _ rhs: PolicyDecision) -> PolicyDecision {
     if lhs.isDenial { return lhs }
     if rhs.isDenial { return rhs }
-    if !lhs.isAllowed { return lhs }
+    if !lhs.isAllowed { return lhs.requiringSessions(of: rhs) }
     if !rhs.isAllowed { return rhs }
     return lhs
+}
+
+private extension PolicyDecision {
+    // One Touch ID approval must not cover a rule that it does not name, so a
+    // combined decision keeps the sessions of both decisions.
+    func requiringSessions(of other: PolicyDecision) -> PolicyDecision {
+        guard case .requiresAuthorization(let ruleID, let ruleName, let ruleSource, let criterion, let sessionDuration, let checkedProcess, _) = self else { return self }
+        let known = authorizationSessions
+        let added = other.authorizationSessions.filter { requirement in
+            !known.contains { $0.rulePrefix == requirement.rulePrefix }
+        }
+        return .requiresAuthorization(
+            ruleID: ruleID,
+            ruleName: ruleName,
+            ruleSource: ruleSource,
+            criterion: criterion,
+            sessionDuration: sessionDuration,
+            checkedProcess: checkedProcess,
+            additionalSessions: Array(known.dropFirst()) + added
+        )
+    }
 }
 
 private extension PolicyDecision {
@@ -782,6 +806,25 @@ private extension PolicyDecision {
         case .denied, .jailDenied: return true
         case .globallyAllowed, .noRuleApplies, .allowed, .jailAllowed, .requiresAuthorization: return false
         }
+    }
+}
+
+public struct AuthorizationSessionRequirement: Equatable, Sendable {
+    public let rulePrefix: String
+    public let sessionDuration: TimeInterval
+
+    public init(rulePrefix: String, sessionDuration: TimeInterval) {
+        self.rulePrefix = rulePrefix
+        self.sessionDuration = sessionDuration
+    }
+}
+
+public extension PolicyDecision {
+    /// Every Touch ID session the operation needs. Empty when the decision does
+    /// not need Touch ID.
+    var authorizationSessions: [AuthorizationSessionRequirement] {
+        guard case .requiresAuthorization(_, let ruleName, _, _, let sessionDuration, _, let additionalSessions) = self else { return [] }
+        return [AuthorizationSessionRequirement(rulePrefix: ruleName, sessionDuration: sessionDuration)] + additionalSessions
     }
 }
 

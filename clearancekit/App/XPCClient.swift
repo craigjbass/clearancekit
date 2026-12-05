@@ -155,8 +155,14 @@ final class XPCClient: NSObject, ObservableObject {
         )
         conn.exportedInterface?.setClasses(
             NSSet(array: [AncestorInfo.self, NSArray.self]) as! Set<AnyHashable>,
-            for: #selector(ClientProtocol.requestAuthorization(processName:signingID:teamID:pid:pidVersion:path:isWrite:remainingSeconds:ancestors:withReply:)),
+            for: #selector(ClientProtocol.requestAuthorization(processName:signingID:teamID:pid:pidVersion:path:isWrite:remainingSeconds:ancestors:protectedPaths:withReply:)),
             argumentIndex: 8,
+            ofReply: false
+        )
+        conn.exportedInterface?.setClasses(
+            NSSet(array: [NSString.self, NSArray.self]) as! Set<AnyHashable>,
+            for: #selector(ClientProtocol.requestAuthorization(processName:signingID:teamID:pid:pidVersion:path:isWrite:remainingSeconds:ancestors:protectedPaths:withReply:)),
+            argumentIndex: 9,
             ofReply: false
         )
 
@@ -932,6 +938,7 @@ extension XPCClient: ClientProtocol {
         isWrite: Bool,
         remainingSeconds: Double,
         ancestors: [AncestorInfo],
+        protectedPaths: [String],
         withReply reply: @escaping (Bool) -> Void
     ) {
         Task { @MainActor in
@@ -943,6 +950,7 @@ extension XPCClient: ClientProtocol {
                 isWrite: isWrite,
                 remainingSeconds: remainingSeconds,
                 ancestors: ancestors,
+                protectedPaths: protectedPaths,
                 reply: reply
             )
             AuthorizationRequestWindow.shared.enqueue(request)
