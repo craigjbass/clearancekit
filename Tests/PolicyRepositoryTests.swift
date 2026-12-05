@@ -702,18 +702,22 @@ struct PolicyRepositoryTests {
         let db = FakeDatabase()
         let repo = PolicyRepository(database: db)
         let secondChange = DispatchGroup()
+        // Same shape as overlappingRuleChangesPersistNewestList: own thread,
+        // timed waits. The DispatchQueue.global() version of this test did not
+        // finish on the 3-core CI runner and stopped the test run.
         db.beforeFeatureFlagsSave = {
             secondChange.enter()
-            DispatchQueue.global().async {
+            Thread {
                 repo.setUserAuditLogAllowDecisions(.logged)
                 secondChange.leave()
-            }
+            }.start()
             _ = secondChange.wait(timeout: .now() + .milliseconds(200))
         }
 
         repo.setUserAuditLogSensitiveFields(.visible)
-        secondChange.wait()
+        let secondChangeOutcome = secondChange.wait(timeout: .now() + .seconds(10))
 
+        #expect(secondChangeOutcome == .success)
         let savedIDs = Set(db.savedFeatureFlags.map(\.id))
         #expect(savedIDs.isSuperset(of: [FeatureFlagID.auditLogSensitiveFieldsPublic, FeatureFlagID.auditLogAllowDecisionsLogged]))
     }
