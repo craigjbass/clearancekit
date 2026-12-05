@@ -330,7 +330,7 @@ struct FileAuthPipelineTests {
         #expect(m.slowPathProcessedCount == 1)
     }
 
-    @Test("full event buffer drops event and responds allow")
+    @Test("full event buffer allows an event that no rule covers")
     func eventBufferFullDropsEvent() {
         let processTree = FakePipelineProcessTree()
 
@@ -404,6 +404,112 @@ struct FileAuthPipelineTests {
 
         let m = pipeline.metrics()
         #expect(m.slowQueueDropCount == 1)
+    }
+
+    @Test("full event buffer denies an event that a rule covers")
+    func eventBufferFullDeniesProtectedPath() {
+        let rule = FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])
+
+        let (allowed, decision) = droppedEventOutcome(
+            rules: [rule],
+            droppedEvent: { fileAuthEvent(path: "/protected/secret", respond: $0) }
+        )
+
+        #expect(allowed == false)
+        guard case .denied(let ruleID, _, _, _, _) = decision else {
+            Issue.record("Expected .denied, got \(String(describing: decision))")
+            return
+        }
+        #expect(ruleID == rule.id)
+    }
+
+    @Test("full event buffer allows a globally allowed process on a path that a rule covers")
+    func eventBufferFullAllowsGloballyAllowedProcess() {
+        let rule = FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])
+
+        let (allowed, _) = droppedEventOutcome(
+            rules: [rule],
+            allowlist: [AllowlistEntry(processPath: "/usr/bin/test")],
+            droppedEvent: { fileAuthEvent(path: "/protected/secret", respond: $0) }
+        )
+
+        #expect(allowed == true)
+    }
+
+    @Test("full event buffer denies a write into an app bundle")
+    func eventBufferFullDeniesBundleWrite() {
+        let (allowed, _) = droppedEventOutcome(
+            rules: [],
+            bundleProtectionEvaluator: makeBundleEvaluator(allowExternalUpdater: false),
+            droppedEvent: { fileAuthEvent(path: "/Applications/Foo.app/Contents/MacOS/Foo", respond: $0) }
+        )
+
+        #expect(allowed == false)
+    }
+
+    @Test("full slow queue denies the dropped event")
+    func slowQueueFullDeniesDroppedEvent() {
+        let processTree = FakePipelineProcessTree()
+        processTree.containsResult = true
+        let rule = FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/usr/bin/parent"])
+        let secondResponded = DispatchSemaphore(value: 0)
+        let secondAllowed = OSAllocatedUnfairLock(initialState: true)
+
+        let pipeline = FileAuthPipeline(
+            processTree: processTree,
+            rulesProvider: { [rule] },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            slowQueueCapacity: 1,
+            slowWorkerSemaphore: DispatchSemaphore(value: 0)
+        )
+        pipeline.start()
+
+        pipeline.submit(fileAuthEvent(path: "/protected/a") { _, _ in })
+        Thread.sleep(forTimeInterval: 0.05)
+        pipeline.submit(fileAuthEvent(path: "/protected/b") { allowed, _ in
+            secondAllowed.withLock { $0 = allowed }
+            secondResponded.signal()
+        })
+        secondResponded.wait()
+
+        #expect(secondAllowed.withLock { $0 } == false)
+    }
+
+    private func droppedEventOutcome(
+        rules: [FAARule],
+        allowlist: [AllowlistEntry] = [],
+        bundleProtectionEvaluator: BundleProtectionEvaluator? = nil,
+        droppedEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
+    ) -> (allowed: Bool, decision: PolicyDecision?) {
+        let responded = DispatchSemaphore(value: 0)
+        let allowedResult = OSAllocatedUnfairLock(initialState: false)
+        let postedDecision = OSAllocatedUnfairLock<PolicyDecision?>(initialState: nil)
+        let postRespondCalled = DispatchSemaphore(value: 0)
+
+        let pipeline = FileAuthPipeline(
+            processTree: FakePipelineProcessTree(),
+            rulesProvider: { rules },
+            allowlistProvider: { allowlist },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, decision, _, _ in
+                postedDecision.withLock { $0 = decision }
+                postRespondCalled.signal()
+            },
+            eventBufferCapacity: 1,
+            bundleProtectionEvaluator: bundleProtectionEvaluator
+        )
+
+        pipeline.submit(fileAuthEvent(path: "/first") { _, _ in })
+        pipeline.submit(droppedEvent { allowed, _ in
+            allowedResult.withLock { $0 = allowed }
+            responded.signal()
+        })
+        responded.wait()
+        postRespondCalled.wait()
+
+        return (allowedResult.withLock { $0 }, postedDecision.withLock { $0 })
     }
 
     @Test("metrics counters are accurate across multiple events")

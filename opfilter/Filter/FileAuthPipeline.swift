@@ -98,11 +98,53 @@ final class FileAuthPipeline: @unchecked Sendable {
         case .full:
             metricsStorage.withLock { $0.eventBufferDropCount += 1 }
             logger.warning("PIPELINE-DROP cid=\(event.correlationID) pid=\(event.processID) path=\(event.path, privacy: .public) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
-            event.respond(true, false)
-            let ancestors = processTree.ancestors(of: event.processIdentity)
-            postRespondHandler(event, .noRuleApplies, ancestors, 0)
+            respondToDroppedEvent(event, rules: rulesProvider(), allowlist: allowlistProvider())
         }
     }
+
+    // A dropped event gets no policy check. An event that a rule or bundle
+    // protection covers is denied, so a full queue never allows a protected
+    // operation (GHSA-6895-3p2c-rjr8). Other events are allowed.
+    private func respondToDroppedEvent(_ event: FileAuthEvent, rules: [FAARule], allowlist: [AllowlistEntry]) {
+        let decision = droppedEventDecision(for: event, rules: rules, allowlist: allowlist)
+        event.respond(decision.isAllowed, false)
+        let ancestors = processTree.ancestors(of: event.processIdentity)
+        postRespondHandler(event, decision, ancestors, 0)
+    }
+
+    private func droppedEventDecision(for event: FileAuthEvent, rules: [FAARule], allowlist: [AllowlistEntry]) -> PolicyDecision {
+        if isGloballyAllowed(allowlist: allowlist, processPath: event.processPath, signingID: event.signingID, teamID: event.teamID) {
+            return .globallyAllowed
+        }
+        if let bundlePath = writtenBundlePath(of: event) {
+            return droppedEventDenial(ruleID: BundleProtectionEvaluator.sentinelRuleID, ruleName: bundlePath, ruleSource: .builtin)
+        }
+        switch classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: rules) {
+        case .noRuleApplies:
+            return .noRuleApplies
+        case .processLevelOnly(let matchingRule), .ancestryRequired(let matchingRule):
+            return droppedEventDenial(ruleID: matchingRule.id, ruleName: matchingRule.protectedPathPrefix, ruleSource: matchingRule.source)
+        }
+    }
+
+    private func writtenBundlePath(of event: FileAuthEvent) -> String? {
+        guard let evaluator = bundleProtectionEvaluator else { return nil }
+        return event.bundleWritePaths
+            .first(where: evaluator.isBundleWrite)
+            .flatMap(BundlePath.extract)
+    }
+
+    private func droppedEventDenial(ruleID: UUID, ruleName: String, ruleSource: RuleSource) -> PolicyDecision {
+        .denied(
+            ruleID: ruleID,
+            ruleName: ruleName,
+            ruleSource: ruleSource,
+            allowedCriteria: Self.droppedEventCriteria,
+            checkedProcess: .itself
+        )
+    }
+
+    private static let droppedEventCriteria = "no policy check: event queue full"
 
     // MARK: - Metrics
 
@@ -191,10 +233,8 @@ final class FileAuthPipeline: @unchecked Sendable {
             let event = workItem.fileEvent
             metricsStorage.withLock { $0.slowQueueDropCount += 1 }
             logger.warning("SLOW-DROP cid=\(event.correlationID) pid=\(event.processID) path=\(event.path, privacy: .public) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
-            event.respond(true, false)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
-            let ancestors = processTree.ancestors(of: event.processIdentity)
-            postRespondHandler(event, .noRuleApplies, ancestors, 0)
+            respondToDroppedEvent(event, rules: workItem.rules, allowlist: workItem.allowlist)
         }
     }
 
