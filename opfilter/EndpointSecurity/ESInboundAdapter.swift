@@ -61,30 +61,33 @@ final class ESInboundAdapter {
             let correlationID = UUID()
             Self.recordNamespaceChange(from: message, in: pathMuteController)
 
-            switch message.pointee.event_type {
-            case ES_EVENT_TYPE_AUTH_MOUNT:
+            guard let kind = ESInboundEventKind(eventType: message.pointee.event_type) else {
+                fatalError("ESInboundAdapter: received unsubscribed event type \(message.pointee.event_type.rawValue)")
+            }
+            switch kind {
+            case .mountAuthorization:
                 es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, false)
-            case ES_EVENT_TYPE_NOTIFY_MOUNT:
+            case .mountNotification:
                 pathMuteController.requestDeferredRefresh()
-            case ES_EVENT_TYPE_NOTIFY_WRITE:
+            case .writeNotification:
                 let isXProtect = Self.isXProtectEvent(message)
                 esAdapterQueue.async {
                     guard isXProtect else { return }
                     onXProtectChanged()
                 }
-            case ES_EVENT_TYPE_NOTIFY_EXEC:
+            case .execNotification:
                 let previousToken = message.pointee.process.pointee.audit_token
                 let previousImage = ProcessIdentity(pid: pid_t(previousToken.val.5), pidVersion: previousToken.val.7)
                 let newImage = processRecord(from: message.pointee.event.exec.target)
                 esAdapterQueue.async { interactor.handleExec(previousImage: previousImage, newImage: newImage) }
-            case ES_EVENT_TYPE_NOTIFY_FORK:
+            case .forkNotification:
                 let child = processRecord(from: message.pointee.event.fork.child)
                 esAdapterQueue.async { interactor.handleFork(child: child) }
-            case ES_EVENT_TYPE_NOTIFY_EXIT:
+            case .exitNotification:
                 let token = message.pointee.process.pointee.audit_token
                 let identity = ProcessIdentity(pid: pid_t(token.val.5), pidVersion: token.val.7)
                 esAdapterQueue.async { interactor.handleExit(identity: identity) }
-            case ES_EVENT_TYPE_AUTH_RENAME, ES_EVENT_TYPE_AUTH_UNLINK:
+            case .fileAuthorization(let operation) where operation == .rename || operation == .unlink:
                 es_retain_message(message)
                 esAdapterQueue.async {
                     guard !Self.isXProtectEvent(message) else {
@@ -93,29 +96,20 @@ final class ESInboundAdapter {
                         onXProtectChanged()
                         return
                     }
-                    Self.dispatchFileAuth(from: message, esClient: esClient, interactor: interactor, correlationID: correlationID)
+                    Self.dispatchFileAuth(operation, from: message, esClient: esClient, interactor: interactor, correlationID: correlationID)
                 }
-            case ES_EVENT_TYPE_AUTH_OPEN where message.pointee.event.open.file.pointee.path.data == nil:
+            case .fileAuthorization(.open) where message.pointee.event.open.file.pointee.path.data == nil:
                 es_retain_message(message)
                 esAdapterQueue.async {
                     logger.error("Path invariant not met. Got nil path.")
                     es_respond_flags_result(esClient, message, UInt32(message.pointee.event.open.fflag), false)
                     es_release_message(message)
                 }
-            case ES_EVENT_TYPE_AUTH_OPEN,
-                 ES_EVENT_TYPE_AUTH_LINK,
-                 ES_EVENT_TYPE_AUTH_CREATE,
-                 ES_EVENT_TYPE_AUTH_TRUNCATE,
-                 ES_EVENT_TYPE_AUTH_COPYFILE,
-                 ES_EVENT_TYPE_AUTH_READDIR,
-                 ES_EVENT_TYPE_AUTH_EXCHANGEDATA,
-                 ES_EVENT_TYPE_AUTH_CLONE:
+            case .fileAuthorization(let operation):
                 es_retain_message(message)
                 esAdapterQueue.async {
-                    Self.dispatchFileAuth(from: message, esClient: esClient, interactor: interactor, correlationID: correlationID)
+                    Self.dispatchFileAuth(operation, from: message, esClient: esClient, interactor: interactor, correlationID: correlationID)
                 }
-            default:
-                fatalError("ESInboundAdapter: received unsubscribed event type \(message.pointee.event_type.rawValue)")
             }
         }
 
@@ -134,24 +128,7 @@ final class ESInboundAdapter {
         }
         pathMuteController.start(client: client!, rules: initialRules)
 
-        let eventTypes: [es_event_type_t] = [
-            ES_EVENT_TYPE_AUTH_OPEN,
-            ES_EVENT_TYPE_AUTH_RENAME,
-            ES_EVENT_TYPE_AUTH_UNLINK,
-            ES_EVENT_TYPE_AUTH_LINK,
-            ES_EVENT_TYPE_AUTH_CREATE,
-            ES_EVENT_TYPE_AUTH_TRUNCATE,
-            ES_EVENT_TYPE_AUTH_COPYFILE,
-            ES_EVENT_TYPE_AUTH_READDIR,
-            ES_EVENT_TYPE_AUTH_EXCHANGEDATA,
-            ES_EVENT_TYPE_AUTH_CLONE,
-            ES_EVENT_TYPE_NOTIFY_FORK,
-            ES_EVENT_TYPE_NOTIFY_EXEC,
-            ES_EVENT_TYPE_NOTIFY_EXIT,
-            ES_EVENT_TYPE_NOTIFY_WRITE,
-            ES_EVENT_TYPE_AUTH_MOUNT,
-            ES_EVENT_TYPE_NOTIFY_MOUNT,
-        ]
+        let eventTypes = ESInboundEventKind.subscribedEventTypes
         guard es_subscribe(client!, eventTypes, UInt32(eventTypes.count)) == ES_RETURN_SUCCESS else {
             logger.fault("Failed to subscribe to ES events")
             exit(EXIT_FAILURE)
@@ -230,44 +207,42 @@ final class ESInboundAdapter {
         return string(from: token).hasPrefix(xprotectPath)
     }
 
-    private static func dispatchFileAuth(from message: UnsafePointer<es_message_t>, esClient: OpaquePointer, interactor: FAAFilterInteractor, correlationID: UUID) {
-        switch message.pointee.event_type {
-        case ES_EVENT_TYPE_AUTH_OPEN:
+    private static func dispatchFileAuth(_ operation: FileOperation, from message: UnsafePointer<es_message_t>, esClient: OpaquePointer, interactor: FAAFilterInteractor, correlationID: UUID) {
+        switch operation {
+        case .open:
             interactor.handleFileAuth(openFileEvent(from: message, esClient: esClient, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_RENAME:
+        case .rename:
             let path = string(from: message.pointee.event.rename.source.pointee.path)
             let secondaryPath = renameDestinationPath(from: message.pointee.event.rename)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .rename, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_UNLINK:
+        case .unlink:
             let path = string(from: message.pointee.event.unlink.target.pointee.path)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .unlink, accessKind: .write, path: path, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_LINK:
+        case .link:
             let path = string(from: message.pointee.event.link.source.pointee.path)
             let secondaryPath = linkDestinationPath(from: message.pointee.event.link)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .link, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_CREATE:
+        case .create:
             let path = createEventPath(from: message.pointee.event.create)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .create, accessKind: .write, path: path, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_TRUNCATE:
+        case .truncate:
             let path = string(from: message.pointee.event.truncate.target.pointee.path)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .truncate, accessKind: .write, path: path, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_COPYFILE:
+        case .copyfile:
             let path = string(from: message.pointee.event.copyfile.source.pointee.path)
             let secondaryPath = copyfileDestinationPath(from: message.pointee.event.copyfile)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .copyfile, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_READDIR:
+        case .readdir:
             let path = string(from: message.pointee.event.readdir.target.pointee.path)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .readdir, accessKind: .read, path: path, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_EXCHANGEDATA:
+        case .exchangedata:
             let path = string(from: message.pointee.event.exchangedata.file1.pointee.path)
             let secondaryPath = string(from: message.pointee.event.exchangedata.file2.pointee.path)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .exchangedata, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
-        case ES_EVENT_TYPE_AUTH_CLONE:
+        case .clone:
             let path = string(from: message.pointee.event.clone.source.pointee.path)
             let secondaryPath = cloneDestinationPath(from: message.pointee.event.clone)
             interactor.handleFileAuth(fileAuthEvent(from: message, esClient: esClient, operation: .clone, accessKind: .write, path: path, secondaryPath: secondaryPath, correlationID: correlationID))
-        default:
-            fatalError("Received unsubscribed ES event type: \(message.pointee.event_type.rawValue)")
         }
     }
 
