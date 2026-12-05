@@ -9,6 +9,11 @@
 import SwiftUI
 
 struct AuditLogAllowDecisionsRow: View {
+    // The description wraps to its full height at any width. Without a minimum
+    // width, the row's minimum height at the window's minimum size is thousands
+    // of points, AppKit cannot size the window, and the window draws no content.
+    private static let minimumDescriptionWidth: CGFloat = 280
+
     @ObservedObject var store: AuditLogAllowDecisionsStore
     @State private var isSaving = false
     @State private var saveError: Error?
@@ -23,6 +28,7 @@ struct AuditLogAllowDecisionsRow: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(minWidth: Self.minimumDescriptionWidth, alignment: .leading)
             Spacer()
             toggle
         }
