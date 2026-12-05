@@ -10,12 +10,37 @@ import os
 @Suite("MetricsBroadcaster")
 struct MetricsBroadcasterTests {
 
+    private enum TimerState: Equatable {
+        case neverStarted
+        case running
+        case stopped
+    }
+
+    private enum TimerCall: Equatable {
+        case start
+        case stop
+    }
+
     private final class FakeMetricsTimer: MetricsTimerControlling, @unchecked Sendable {
-        private let lock = OSAllocatedUnfairLock<(starts: Int, stops: Int)>(initialState: (0, 0))
-        var startCount: Int { lock.withLock { $0.starts } }
-        var stopCount: Int { lock.withLock { $0.stops } }
-        func start() { lock.withLock { $0.starts += 1 } }
-        func stop()  { lock.withLock { $0.stops += 1 } }
+        private let lock = OSAllocatedUnfairLock<(state: TimerState, calls: [TimerCall])>(initialState: (.neverStarted, []))
+        var state: TimerState { lock.withLock { $0.state } }
+        var calls: [TimerCall] { lock.withLock { $0.calls } }
+
+        func start() {
+            let previous = lock.withLock { timer in
+                defer { timer.state = .running; timer.calls.append(.start) }
+                return timer.state
+            }
+            if previous == .running { Issue.record("FakeMetricsTimer: start() called while the timer is running") }
+        }
+
+        func stop() {
+            let previous = lock.withLock { timer in
+                defer { timer.state = .stopped; timer.calls.append(.stop) }
+                return timer.state
+            }
+            if previous != .running { Issue.record("FakeMetricsTimer: stop() called while the timer is not running") }
+        }
     }
 
     @Test("first subscriber starts the timer")
@@ -27,8 +52,8 @@ struct MetricsBroadcasterTests {
 
         broadcaster.beginStream(for: conn)
 
-        #expect(timer.startCount == 1)
-        #expect(timer.stopCount == 0)
+        #expect(timer.state == .running)
+        #expect(timer.calls == [.start])
     }
 
     @Test("second subscriber does not restart the timer")
@@ -43,7 +68,8 @@ struct MetricsBroadcasterTests {
         broadcaster.beginStream(for: connA)
         broadcaster.beginStream(for: connB)
 
-        #expect(timer.startCount == 1)
+        #expect(timer.state == .running)
+        #expect(timer.calls == [.start])
     }
 
     @Test("last unsubscribe stops the timer")
@@ -58,10 +84,11 @@ struct MetricsBroadcasterTests {
         broadcaster.beginStream(for: connB)
 
         broadcaster.endStream(for: connA)
-        #expect(timer.stopCount == 0)
+        #expect(timer.state == .running)
 
         broadcaster.endStream(for: connB)
-        #expect(timer.stopCount == 1)
+        #expect(timer.state == .stopped)
+        #expect(timer.calls == [.start, .stop])
     }
 
     @Test("removeClient unsubscribes and stops the timer")
@@ -74,7 +101,8 @@ struct MetricsBroadcasterTests {
 
         broadcaster.removeClient(conn)
 
-        #expect(timer.stopCount == 1)
+        #expect(timer.state == .stopped)
+        #expect(timer.calls == [.start, .stop])
     }
 
     @Test("removeClient for a non-subscriber leaves the timer running")
@@ -89,8 +117,23 @@ struct MetricsBroadcasterTests {
 
         broadcaster.removeClient(connB)
 
-        #expect(timer.stopCount == 0)
-        #expect(timer.startCount == 1)
+        #expect(timer.state == .running)
+        #expect(timer.calls == [.start])
+    }
+
+    @Test("a new subscriber after the last unsubscribe starts the timer again")
+    func newSubscriberAfterStopRestartsTimer() {
+        let timer = FakeMetricsTimer()
+        let broadcaster = MetricsBroadcaster(timerController: timer)
+        let conn = NSXPCConnection()
+        broadcaster.addClient(conn)
+        broadcaster.beginStream(for: conn)
+        broadcaster.endStream(for: conn)
+
+        broadcaster.beginStream(for: conn)
+
+        #expect(timer.state == .running)
+        #expect(timer.calls == [.start, .stop, .start])
     }
 
     @Test("double endStream is idempotent")
@@ -104,7 +147,8 @@ struct MetricsBroadcasterTests {
         broadcaster.endStream(for: conn)
         broadcaster.endStream(for: conn)
 
-        #expect(timer.stopCount == 1)
+        #expect(timer.state == .stopped)
+        #expect(timer.calls == [.start, .stop])
     }
 
     private func makeSnapshot() -> PipelineMetricsSnapshot {
@@ -122,8 +166,8 @@ struct MetricsBroadcasterTests {
         )
     }
 
-    @Test("broadcast with no subscribers does not throw")
-    func broadcastWithNoSubscribersDoesNotThrow() {
+    @Test("broadcast with no subscribers leaves the timer not started")
+    func broadcastWithNoSubscribersLeavesTimerNotStarted() {
         let timer = FakeMetricsTimer()
         let broadcaster = MetricsBroadcaster(timerController: timer)
         let conn = NSXPCConnection()
@@ -131,9 +175,7 @@ struct MetricsBroadcasterTests {
 
         broadcaster.broadcast(makeSnapshot())
 
-        // Subscriber set was empty so no proxy fan-out occurred — broadcast must
-        // tolerate that path without crashing or affecting timer state.
-        #expect(timer.startCount == 0)
-        #expect(timer.stopCount == 0)
+        #expect(timer.state == .neverStarted)
+        #expect(timer.calls == [])
     }
 }
