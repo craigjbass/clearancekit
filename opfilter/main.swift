@@ -19,6 +19,10 @@ let xpcServerQueue     = DispatchQueue(label: "uk.craigbass.clearancekit.xpc-ser
 let metricsQueue       = DispatchQueue(label: "uk.craigbass.clearancekit.metrics",               qos: .utility)
 let jailSweepQueue     = DispatchQueue(label: "uk.craigbass.clearancekit.jail-sweep",            qos: .background)
 let jailCascadeQueue   = DispatchQueue(label: "uk.craigbass.clearancekit.jail-cascade",          qos: .background,       attributes: .concurrent)
+// Listing a wildcard directory makes opfilter itself generate AUTH_READDIR
+// events, which esAdapterQueue answers. The listing runs on its own queue so
+// it never blocks esAdapterQueue or the caller of updatePolicy.
+let muteExpansionQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mute-expansion",        qos: .userInitiated)
 
 let slowWorkerSemaphore = DispatchSemaphore(value: 2)
 let eventSignal = DispatchSemaphore(value: 0)
@@ -170,7 +174,17 @@ let jailInteractor = JailFilterInteractor(
 
 let tamperResistanceAdapter = ESTamperResistanceAdapter(esAPI: LiveEndpointSecurityAPI())
 
-let adapter = ESInboundAdapter(interactor: faaInteractor, esAdapterQueue: esAdapterQueue)
+let deferredMuteExpansionRefreshDelay: DispatchTimeInterval = .seconds(5)
+let pathMuteController = PathMuteController(
+    esAPI: LiveEndpointSecurityAPI(),
+    permanentSelection: PermanentMuteScope.selection,
+    permanentPatterns: PermanentMuteScope.patterns,
+    listDirectory: listDirectoryEntries,
+    scheduleRefresh: { muteExpansionQueue.async(execute: $0) },
+    scheduleDeferredRefresh: { muteExpansionQueue.asyncAfter(deadline: .now() + deferredMuteExpansionRefreshDelay, execute: $0) },
+    currentTime: mach_absolute_time
+)
+let adapter = ESInboundAdapter(interactor: faaInteractor, pathMuteController: pathMuteController, esAdapterQueue: esAdapterQueue)
 let jailAdapter = ESJailAdapter(interactor: jailInteractor, processTree: processTree, esJailAdapterQueue: esJailAdapterQueue, jailSweepQueue: jailSweepQueue, jailCascadeQueue: jailCascadeQueue)
 
 server.configure(XPCServer.ServerContext(

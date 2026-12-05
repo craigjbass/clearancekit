@@ -11,32 +11,19 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 
 
 final class ESInboundAdapter {
-    private static let deferredExpansionRefreshDelay: DispatchTimeInterval = .seconds(5)
-
     private let interactor: FAAFilterInteractor
     private let esAdapterQueue: DispatchQueue
     private let pathMuteController: PathMuteController
     private var client: OpaquePointer?
 
-    // Listing a wildcard directory makes opfilter itself generate AUTH_READDIR
-    // events, which esAdapterQueue answers. The listing runs on its own queue so
-    // it never blocks esAdapterQueue or the caller of updatePolicy.
     init(
         interactor: FAAFilterInteractor,
-        esAdapterQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-adapter", qos: .userInteractive, autoreleaseFrequency: .never),
-        expansionRefreshQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mute-expansion", qos: .userInitiated)
+        pathMuteController: PathMuteController,
+        esAdapterQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-adapter", qos: .userInteractive, autoreleaseFrequency: .never)
     ) {
         self.interactor = interactor
+        self.pathMuteController = pathMuteController
         self.esAdapterQueue = esAdapterQueue
-        self.pathMuteController = PathMuteController(
-            esAPI: LiveEndpointSecurityAPI(),
-            permanentSelection: PermanentMuteScope.selection,
-            permanentPatterns: PermanentMuteScope.patterns,
-            listDirectory: listDirectoryEntries,
-            scheduleRefresh: { expansionRefreshQueue.async(execute: $0) },
-            scheduleDeferredRefresh: { expansionRefreshQueue.asyncAfter(deadline: .now() + Self.deferredExpansionRefreshDelay, execute: $0) },
-            currentTime: mach_absolute_time
-        )
     }
 
     func start(initialRules: [FAARule], onXProtectChanged: @escaping () -> Void) {
