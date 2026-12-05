@@ -96,8 +96,19 @@ enum MCPDispatcher {
                     runPendingCommit: false
                 )
             }
-            let args = request.params?["arguments"]?.objectValue ?? [:]
-            let response = await callTool(name: name, args: args, sessionID: id, requestID: request.id)
+            let arguments: MCPArguments
+            switch MCPArguments.resolve(params: request.params) {
+            case .arguments(let resolved):
+                arguments = resolved
+            case .notAnObject(let received):
+                return MCPDispatchOutcome(
+                    response: MCPResponse(error: MCPRPCError(code: -32602, message: "Invalid params: arguments must be an object, got \(received)"), id: request.id),
+                    newSessionID: nil,
+                    pendingCommit: nil,
+                    runPendingCommit: false
+                )
+            }
+            let response = await callTool(name: name, arguments: arguments, sessionID: id, requestID: request.id)
             return MCPDispatchOutcome(
                 response: response,
                 newSessionID: nil,
@@ -170,7 +181,7 @@ enum MCPDispatcher {
     @MainActor
     private static func callTool(
         name: String,
-        args: [String: JSONValue],
+        arguments: MCPArguments,
         sessionID: UUID,
         requestID: JSONValue?
     ) async -> MCPResponse {
@@ -179,7 +190,7 @@ enum MCPDispatcher {
             return MCPResponse(error: MCPRPCError(code: -32601, message: "Unknown tool: \(name)"), id: requestID)
         }
         do {
-            return MCPResponse(result: try await run(tool, args: args), id: requestID)
+            return MCPResponse(result: try await run(tool, arguments: arguments), id: requestID)
         } catch let failure as MCPToolFailure {
             return MCPResponse(result: MCPToolResult.failure(failure), id: requestID)
         } catch let failure as PolicyServiceError {
@@ -194,13 +205,13 @@ enum MCPDispatcher {
     }
 
     @MainActor
-    private static func run(_ tool: MCPToolName, args: [String: JSONValue]) async throws -> JSONValue {
+    private static func run(_ tool: MCPToolName, arguments: MCPArguments) async throws -> JSONValue {
         switch tool {
-        case .listEvents:  return try listEvents(args: args)
+        case .listEvents:  return try listEvents(arguments)
         case .listRules:   return listRules()
-        case .addRule:     return try await addRule(args: args)
-        case .updateRule:  return try await updateRule(args: args)
-        case .removeRule:  return try await removeRule(args: args)
+        case .addRule:     return try await addRule(arguments)
+        case .updateRule:  return try await updateRule(arguments)
+        case .removeRule:  return try await removeRule(arguments)
         case .listPresets: return listPresets()
         }
     }
@@ -208,10 +219,10 @@ enum MCPDispatcher {
     // MARK: - list_events
 
     @MainActor
-    private static func listEvents(args: [String: JSONValue]) throws -> JSONValue {
-        let pathPrefix = args["path_prefix"]?.stringValue
+    private static func listEvents(_ arguments: MCPArguments) throws -> JSONValue {
+        let pathPrefix = try arguments.optionalString(.pathPrefix)
         let limit: Int
-        switch MCPListLimit.resolve(requested: args["limit"]?.intValue) {
+        switch MCPListLimit.resolve(requested: try arguments.optionalInt(.limit)) {
         case .valid(let resolved):
             limit = resolved
         case .outOfRange(let requested):
@@ -331,29 +342,12 @@ enum MCPDispatcher {
     // MARK: - add_rule
 
     @MainActor
-    private static func addRule(args: [String: JSONValue]) async throws -> JSONValue {
-        guard let pathPrefix = args["protected_path_prefix"]?.stringValue, !pathPrefix.isEmpty else {
-            throw MCPToolFailure.missingParameter(.protectedPathPrefix)
-        }
-        let signatures = try parseSignatures(.allowedSignatures, from: args["allowed_signatures"])
-        let id = args["id"]?.stringValue.flatMap { UUID(uuidString: $0) } ?? UUID()
-        let enforceOnWriteOnly = args["enforce_on_write_only"]?.boolValue ?? false
-        let doubleStarParentMatching = try parseDoubleStarParentMatching(from: args["double_star_parent_matching"]) ?? .allNestedDirectories
-        let responsibleProcessChecks = try parseOptionalSignatures(.responsibleProcessChecks, from: args["responsible_process_checks"])
-        try requireNoWildcardResponsibleProcessChecks(responsibleProcessChecks)
-        let rule = ruleForMCPAdd(
-            id: id,
-            protectedPathPrefix: pathPrefix,
-            allowedSignatures: signatures,
-            enforceOnWriteOnly: enforceOnWriteOnly,
-            doubleStarParentMatching: doubleStarParentMatching,
-            responsibleProcessChecks: responsibleProcessChecks
-        )
-        try requireAllowRiskAcknowledgement(for: rule, acknowledgement: allowRiskAcknowledgement(from: args))
+    private static func addRule(_ arguments: MCPArguments) async throws -> JSONValue {
+        let rule = try mcpRuleToAdd(arguments)
         try await PolicyStore.shared.add(rule)
-        var lines = ["Rule added:", "  ID: \(rule.id.uuidString)", "  Path: \(pathPrefix)"]
-        if !signatures.isEmpty { lines.append("  Signatures: \(signatures.map(\.description).joined(separator: ", "))") }
-        if enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
+        var lines = ["Rule added:", "  ID: \(rule.id.uuidString)", "  Path: \(rule.protectedPathPrefix)"]
+        if !rule.allowedSignatures.isEmpty { lines.append("  Signatures: \(rule.allowedSignatures.map(\.description).joined(separator: ", "))") }
+        if rule.enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
         lines.append(contentsOf: doubleStarParentMatchingLines(for: rule))
         lines.append(contentsOf: responsibleProcessChecksLines(for: rule))
         return MCPToolResult.text(lines.joined(separator: "\n"))
@@ -362,35 +356,16 @@ enum MCPDispatcher {
     // MARK: - update_rule
 
     @MainActor
-    private static func updateRule(args: [String: JSONValue]) async throws -> JSONValue {
-        guard let idString = args["id"]?.stringValue, let id = UUID(uuidString: idString) else {
-            throw MCPToolFailure.missingParameter(.id)
-        }
-        let store = PolicyStore.shared
-        guard let existing = store.userRules.first(where: { $0.id == id }) else {
-            throw MCPToolFailure.userRuleNotFound(id)
-        }
-        let signatures = try parseSignatures(.allowedSignatures, from: args["allowed_signatures"])
-        let enforceOnWriteOnly = args["enforce_on_write_only"]?.boolValue ?? existing.enforceOnWriteOnly
-        let doubleStarParentMatching = try parseDoubleStarParentMatching(from: args["double_star_parent_matching"]) ?? existing.doubleStarParentMatching
-        let responsibleProcessChecks = try parseOptionalSignatures(.responsibleProcessChecks, from: args["responsible_process_checks"])
-        try requireNoWildcardResponsibleProcessChecks(responsibleProcessChecks)
-        let updated = ruleForMCPUpdate(
-            existing: existing,
-            allowedSignatures: signatures,
-            enforceOnWriteOnly: enforceOnWriteOnly,
-            doubleStarParentMatching: doubleStarParentMatching,
-            responsibleProcessChecks: responsibleProcessChecks
-        )
-        try requireAllowRiskAcknowledgement(for: updated, acknowledgement: allowRiskAcknowledgement(from: args))
-        try await store.update(updated)
+    private static func updateRule(_ arguments: MCPArguments) async throws -> JSONValue {
+        let updated = try mcpRuleToUpdate(arguments, userRules: PolicyStore.shared.userRules)
+        try await PolicyStore.shared.update(updated)
         var lines = [
             "Rule updated:",
             "  ID: \(updated.id.uuidString)",
             "  Path: \(updated.protectedPathPrefix)",
-            "  Signatures: \(signatures.map(\.description).joined(separator: ", "))",
+            "  Signatures: \(updated.allowedSignatures.map(\.description).joined(separator: ", "))",
         ]
-        if enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
+        if updated.enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
         lines.append(contentsOf: doubleStarParentMatchingLines(for: updated))
         lines.append(contentsOf: responsibleProcessChecksLines(for: updated))
         return MCPToolResult.text(lines.joined(separator: "\n"))
@@ -399,16 +374,10 @@ enum MCPDispatcher {
     // MARK: - remove_rule
 
     @MainActor
-    private static func removeRule(args: [String: JSONValue]) async throws -> JSONValue {
-        guard let idString = args["id"]?.stringValue, let id = UUID(uuidString: idString) else {
-            throw MCPToolFailure.missingParameter(.id)
-        }
-        let store = PolicyStore.shared
-        guard let rule = store.userRules.first(where: { $0.id == id }) else {
-            throw MCPToolFailure.userRuleNotFound(id)
-        }
-        try await store.remove(rule)
-        return MCPToolResult.text("Rule removed: \(idString) (\(rule.protectedPathPrefix))")
+    private static func removeRule(_ arguments: MCPArguments) async throws -> JSONValue {
+        let rule = try mcpRuleToRemove(arguments, userRules: PolicyStore.shared.userRules)
+        try await PolicyStore.shared.remove(rule)
+        return MCPToolResult.text("Rule removed: \(rule.id.uuidString) (\(rule.protectedPathPrefix))")
     }
 
     // MARK: - list_presets
@@ -441,17 +410,6 @@ enum MCPDispatcher {
 
     // MARK: - Helpers
 
-    private static func parseDoubleStarParentMatching(from value: JSONValue?) throws -> DoubleStarParentMatching? {
-        guard let value else { return nil }
-        guard let name = value.stringValue else {
-            throw MCPToolFailure.wrongParameterType(.doubleStarParentMatching, expected: .string, received: value.typeName)
-        }
-        guard let matching = DoubleStarParentMatching(rawValue: name) else {
-            throw MCPToolFailure.unknownDoubleStarParentMatching(received: name)
-        }
-        return matching
-    }
-
     private static func doubleStarParentMatchingLines(for rule: FAARule) -> [String] {
         guard patternContainsDoubleStarComponent(rule.protectedPathPrefix) else { return [] }
         guard rule.usesDoubleStarCompatibilityMode else { return ["  Parent directories: all nested directories"] }
@@ -467,17 +425,8 @@ enum MCPDispatcher {
         return ["  Responsible process checks: \(rule.responsibleProcessChecks.map(\.description).joined(separator: ", "))"]
     }
 
-    private static func parseOptionalSignatures(_ parameter: MCPParameter, from value: JSONValue?) throws -> [ProcessSignature]? {
-        guard let value else { return nil }
-        return try parseSignatures(parameter, from: value)
-    }
-
     private static func doubleStarCompatibilityTag(for rule: FAARule) -> String {
         rule.usesDoubleStarCompatibilityMode ? " [** compatibility]" : ""
-    }
-
-    private static func allowRiskAcknowledgement(from args: [String: JSONValue]) -> AllowRiskAcknowledgement {
-        args["acknowledge_allow_risk"]?.boolValue == true ? .acknowledged : .notAcknowledged
     }
 
     private static func responsibleProcessChecksParameterDescription(omittedMeans: String) -> String {
@@ -485,41 +434,6 @@ enum MCPDispatcher {
     }
 
     private static let allowRiskParameterDescription = "Set to true only when the user accepts the risk of this rule. The risk is a Spotlight indexer (com.apple.mdworker, com.apple.mdworker_shared, com.apple.mds, com.apple.mdsync, or a wildcard that covers them), which lets any account read the protected files with mdimport, or a WebKit service (com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU and the com.apple.WebKit.WebContent variants) allowed without a responsible process check, which lets any app that shows web content read the protected files, or a responsible_process_checks entry outside the default list, which lets any process that the responsible app starts use this rule's access. Without this flag such a rule is refused and not saved."
-
-    private static func parseSignatures(_ parameter: MCPParameter, from value: JSONValue?) throws -> [ProcessSignature] {
-        guard let value else { return [] }
-        let array = try resolveArray(parameter, from: value)
-        return try array.map { item in
-            guard let entry = item.stringValue else {
-                throw MCPToolFailure.wrongArrayElementType(parameter, received: item.typeName)
-            }
-            guard let signature = parseSignature(entry) else {
-                throw MCPToolFailure.malformedSignature(parameter, entry: entry)
-            }
-            return signature
-        }
-    }
-
-    /// Resolves a JSONValue to an array, handling the case where the MCP client
-    /// serializes array parameters as a JSON-encoded string instead of a native array.
-    private static func resolveArray(_ parameter: MCPParameter, from value: JSONValue) throws -> [JSONValue] {
-        if let array = value.arrayValue { return array }
-        if let encoded = value.stringValue,
-           let data = encoded.data(using: .utf8),
-           let decoded = try? JSONDecoder().decode(JSONValue.self, from: data),
-           let array = decoded.arrayValue {
-            return array
-        }
-        throw MCPToolFailure.wrongParameterType(parameter, expected: .array, received: value.typeName)
-    }
-
-    private static func parseSignature(_ s: String) -> ProcessSignature? {
-        guard let colonIndex = s.firstIndex(of: ":") else { return nil }
-        let team = String(s[s.startIndex..<colonIndex])
-        let signing = String(s[s.index(after: colonIndex)...])
-        guard !signing.isEmpty else { return nil }
-        return ProcessSignature(teamID: team.isEmpty ? appleTeamID : team, signingID: signing)
-    }
 
     private static func matchesPathPattern(_ path: String, pattern: String) -> Bool {
         guard pattern.contains("*") else { return path.hasPrefix(pattern) }
@@ -582,7 +496,7 @@ enum MCPDispatcher {
                 description: "Add a new user FAA rule. Requires Touch ID. Pass allowed_signatures: [] to create a blank discovery rule — ClearanceKit will deny and log all access, letting you collect signing IDs via list_events.",
                 params: [
                     "protected_path_prefix":  (type: "string",  description: "Path to protect (e.g. /Users/*/Library/Mail)", required: true),
-                    "allowed_signatures":     (type: "array",   description: "Allowed signing IDs as [\"teamID:signingID\"]. Apple binaries: \"apple:com.apple.Foo\".", required: false),
+                    "allowed_signatures":     (type: "array",   description: "Allowed signing IDs as [\"teamID:signingID\"]. Apple binaries: \"apple:com.apple.Foo\". Omit for an empty list.", required: false),
                     "enforce_on_write_only":  (type: "boolean", description: "When true, the rule only enforces on writes (rename/unlink/link/create/truncate/copyfile/exchangedata/clone, plus opens with FWRITE/O_APPEND/O_TRUNC). Reads from any process pass through. Defaults to false.", required: false),
                     "double_star_parent_matching": (type: "string", description: "Only for patterns with a ** component. \"all_nested_directories\" (default): a rename, clone or copy of any directory that can hold a protected path needs this rule's permission. \"stop_at_double_star\": compatibility mode. Directories below ** can be moved or copied without this rule's permission, so protected files can be moved out of the protected location.", required: false),
                     "responsible_process_checks": (type: "array", description: responsibleProcessChecksParameterDescription(omittedMeans: "the default list: com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU, com.apple.WebKit.WebContent.CaptivePortal, com.apple.WebKit.WebContent.Development and com.apple.WebKit.WebContent.EnhancedSecurity"), required: false),
@@ -593,7 +507,7 @@ enum MCPDispatcher {
         case .updateRule:
             return toolDef(
                 name: .updateRule,
-                description: "Replace the allowed_signatures list on an existing user rule. Requires Touch ID. enforce_on_write_only, double_star_parent_matching and responsible_process_checks are preserved from the existing rule when omitted.",
+                description: "Replace the allowed_signatures list on an existing user rule. Requires Touch ID. allowed_signatures is required: pass the complete list, including the entries to keep. enforce_on_write_only, double_star_parent_matching and responsible_process_checks are preserved from the existing rule when omitted.",
                 params: [
                     "id":                     (type: "string",  description: "UUID of the user rule to update", required: true),
                     "allowed_signatures":     (type: "array",   description: "Complete new list of signatures as [\"teamID:signingID\"]", required: true),
