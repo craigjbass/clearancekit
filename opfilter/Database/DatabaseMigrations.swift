@@ -17,6 +17,17 @@ struct Migration {
     let up: (Database) -> Void
 }
 
+/// The one table that exists before any migration runs, because it records
+/// which migrations have run.
+func createSchemaMigrationsTable(_ db: Database) {
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY,
+            applied_at TEXT NOT NULL
+        )
+    """)
+}
+
 let allMigrations: [Migration] = [
     Migration(version: 1, name: "Create tables", up: migration001CreateTables),
     Migration(version: 2, name: "Replace separate team/signing ID columns with combined signatures", up: migration002CombineSignatures),
