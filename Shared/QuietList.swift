@@ -57,7 +57,8 @@ extension QuietListEntry {
 
 // MARK: - NotificationPolicy
 
-public enum NotificationPolicy: Int, Codable {
+// The raw values cross XPC as integers (AR-16), so they never change.
+public enum NotificationPolicy: Int {
     case notify = 0
     case quiet = 1
 }

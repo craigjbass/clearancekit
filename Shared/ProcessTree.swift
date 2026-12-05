@@ -15,9 +15,13 @@ struct ProcessIdentity: Hashable {
 
 // MARK: - ProcessLifecycle
 
+// The raw values cross XPC as integers (AR-16), so they never change.
 @objc public enum ProcessLifecycle: Int {
-    case running
-    case exited
+    case running = 0
+    case exited = 1
+    // The app decodes a value from a newer opfilter as this case and keeps
+    // the record. opfilter never sends it.
+    case unrecognized = -1
 }
 
 // MARK: - ProcessRecord

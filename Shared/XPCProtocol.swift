@@ -223,7 +223,7 @@ public class RunningProcessInfo: NSObject, NSSecureCoding {
 
     public required init?(coder: NSCoder) {
         guard let path = coder.decodeObject(of: NSString.self, forKey: "path") as String? else { return nil }
-        guard let lifecycle = ProcessLifecycle(rawValue: coder.decodeInteger(forKey: "lifecycle")) else { return nil }
+        let lifecycle = ProcessLifecycle(rawValue: coder.decodeInteger(forKey: "lifecycle")) ?? .unrecognized
         self.pid = coder.decodeInt32(forKey: "pid")
         self.pidVersion = UInt32(bitPattern: coder.decodeInt32(forKey: "pidVersion"))
         self.parentPID = coder.decodeInt32(forKey: "parentPID")

@@ -21,7 +21,7 @@ private enum ProcessTreeRowOpacity {
 
     static func forLifecycle(_ lifecycle: ProcessLifecycle) -> Double {
         switch lifecycle {
-        case .running: running
+        case .running, .unrecognized: running
         case .exited: exited
         }
     }
