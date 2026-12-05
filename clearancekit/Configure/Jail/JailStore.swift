@@ -39,33 +39,27 @@ final class JailStore: ObservableObject {
         isEnabled = enabled
     }
 
-    // MARK: - Jail toggle
+    // MARK: - Jail toggle (isEnabled changes only from the opfilter push)
 
-    func setEnabled(_ enabled: Bool) {
-        isEnabled = enabled
-        service.setJailEnabled(enabled)
+    func setEnabled(_ enabled: Bool) async throws {
+        try await service.setJailEnabled(enabled)
     }
 
-    // MARK: - Mutations
+    // MARK: - Mutations (userRules changes only from the opfilter push)
 
     func add(_ rule: JailRule) async throws {
         try await authenticate("Add a jail rule")
-        userRules.append(rule)
-        service.addJailRule(rule)
+        try await service.addJailRule(rule)
     }
 
     func update(_ rule: JailRule) async throws {
         try await authenticate("Update a jail rule")
-        if let index = userRules.firstIndex(where: { $0.id == rule.id }) {
-            userRules[index] = rule
-        }
-        service.updateJailRule(rule)
+        try await service.updateJailRule(rule)
     }
 
     func remove(_ rule: JailRule) async throws {
         try await authenticate("Remove a jail rule")
-        userRules.removeAll { $0.id == rule.id }
-        service.removeJailRule(ruleID: rule.id)
+        try await service.removeJailRule(ruleID: rule.id)
     }
 
     @discardableResult
@@ -82,18 +76,18 @@ final class JailStore: ObservableObject {
                 jailedSignature: rule.jailedSignature,
                 allowedPathPrefixes: rule.allowedPathPrefixes
             )
-            userRules.append(imported)
-            service.addJailRule(imported)
+            try await service.addJailRule(imported)
             importedCount += 1
         }
         return importedCount
     }
 
     func allowPath(_ path: String, inRule ruleID: UUID) async throws {
-        guard let index = userRules.firstIndex(where: { $0.id == ruleID }) else { return }
+        guard userRules.contains(where: { $0.id == ruleID }) else { return }
         try await authenticate("Allow this path in jail rule")
-        guard !userRules[index].allowedPathPrefixes.contains(path) else { return }
-        userRules[index].allowedPathPrefixes.append(path)
-        service.updateJailRule(userRules[index])
+        guard var rule = userRules.first(where: { $0.id == ruleID }) else { return }
+        guard !rule.allowedPathPrefixes.contains(path) else { return }
+        rule.allowedPathPrefixes.append(path)
+        try await service.updateJailRule(rule)
     }
 }

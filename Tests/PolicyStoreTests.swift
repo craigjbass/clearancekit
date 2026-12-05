@@ -20,16 +20,36 @@ struct PolicyStoreTests {
 
     // MARK: add
 
-    @Test("add appends rule to userRules and forwards to service")
-    func addAppendsRuleAndForwardsToService() async throws {
+    @Test("add forwards rule to service and leaves userRules unchanged until the push")
+    func addForwardsRuleAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
         let rule = makeRule()
 
         try await store.add(rule)
 
-        #expect(store.userRules == [rule])
+        #expect(store.userRules.isEmpty)
         #expect(service.addedRules == [rule])
+
+        store.receivedUserRules([rule])
+
+        #expect(store.userRules == [rule])
+    }
+
+    @Test("add throws and leaves userRules unchanged when the service rejects the write")
+    func addThrowsWhenServiceRejects() async {
+        let service = FakePolicyService()
+        service.failure = .rejectedByService
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+        let existing = makeRule(path: "/existing")
+        store.receivedUserRules([existing])
+
+        await #expect(throws: PolicyServiceError.rejectedByService) {
+            try await store.add(makeRule(path: "/new"))
+        }
+
+        #expect(store.userRules == [existing])
+        #expect(service.addedRules.isEmpty)
     }
 
     @Test("add does nothing when authentication fails")
@@ -49,8 +69,8 @@ struct PolicyStoreTests {
 
     // MARK: update
 
-    @Test("update replaces existing rule and forwards to service")
-    func updateReplacesRuleAndForwards() async throws {
+    @Test("update forwards rule to service and leaves userRules unchanged until the push")
+    func updateForwardsRuleAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
         let rule = makeRule()
@@ -59,8 +79,12 @@ struct PolicyStoreTests {
 
         try await store.update(updated)
 
-        #expect(store.userRules == [updated])
+        #expect(store.userRules == [rule])
         #expect(service.updatedRules == [updated])
+
+        store.receivedUserRules([updated])
+
+        #expect(store.userRules == [updated])
     }
 
     @Test("update ignores rule not in userRules")
@@ -76,8 +100,8 @@ struct PolicyStoreTests {
 
     // MARK: remove
 
-    @Test("remove deletes rule from userRules and forwards ID to service")
-    func removeDeletesRuleAndForwards() async throws {
+    @Test("remove forwards ID to service and leaves userRules unchanged until the push")
+    func removeForwardsIDAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
         let rule = makeRule()
@@ -85,14 +109,18 @@ struct PolicyStoreTests {
 
         try await store.remove(rule)
 
-        #expect(store.userRules.isEmpty)
+        #expect(store.userRules == [rule])
         #expect(service.removedRuleIDs == [rule.id])
+
+        store.receivedUserRules([])
+
+        #expect(store.userRules.isEmpty)
     }
 
     // MARK: allowProcess
 
-    @Test("allowProcess adds signature to matching rule and forwards update")
-    func allowProcessAddsSignatureAndForwards() async throws {
+    @Test("allowProcess forwards the rule with the added signature and leaves userRules unchanged")
+    func allowProcessForwardsSignature() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
         let rule = makeRule()
@@ -101,8 +129,8 @@ struct PolicyStoreTests {
         try await store.allowProcess(teamID: "TEAM1", signingID: "com.example.app", inRule: rule.id)
 
         let expectedSig = ProcessSignature(teamID: "TEAM1", signingID: "com.example.app")
-        #expect(store.userRules.first?.allowedSignatures == [expectedSig])
-        #expect(service.updatedRules.count == 1)
+        #expect(service.updatedRules.map(\.allowedSignatures) == [[expectedSig]])
+        #expect(store.userRules == [rule])
     }
 
     @Test("allowProcess uses appleTeamID when teamID is empty")
@@ -115,7 +143,7 @@ struct PolicyStoreTests {
         try await store.allowProcess(teamID: "", signingID: "com.apple.thing", inRule: rule.id)
 
         let expectedSig = ProcessSignature(teamID: appleTeamID, signingID: "com.apple.thing")
-        #expect(store.userRules.first?.allowedSignatures == [expectedSig])
+        #expect(service.updatedRules.map(\.allowedSignatures) == [[expectedSig]])
     }
 
     @Test("allowProcess uses wildcard signingID when signingID is empty")
@@ -128,7 +156,7 @@ struct PolicyStoreTests {
         try await store.allowProcess(teamID: "TEAM1", signingID: "", inRule: rule.id)
 
         let expectedSig = ProcessSignature(teamID: "TEAM1", signingID: "*")
-        #expect(store.userRules.first?.allowedSignatures == [expectedSig])
+        #expect(service.updatedRules.map(\.allowedSignatures) == [[expectedSig]])
     }
 
     @Test("allowProcess does not add duplicate signatures")
@@ -141,21 +169,35 @@ struct PolicyStoreTests {
 
         try await store.allowProcess(teamID: "TEAM1", signingID: "com.example.app", inRule: rule.id)
 
-        #expect(store.userRules.first?.allowedSignatures.count == 1)
+        #expect(service.updatedRules.map(\.allowedSignatures) == [[sig]])
     }
 
     // MARK: addAll
 
-    @Test("addAll appends new rules and forwards each to service")
-    func addAllAppendsNewRulesAndForwards() async throws {
+    @Test("addAll forwards each new rule in order and leaves userRules unchanged")
+    func addAllForwardsNewRules() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
         let rules = [makeRule(path: "/a"), makeRule(path: "/b")]
 
         try await store.addAll(rules, reason: "import")
 
-        #expect(store.userRules.count == 2)
-        #expect(service.addedRules.count == 2)
+        #expect(store.userRules.isEmpty)
+        #expect(service.addedRules == rules)
+    }
+
+    @Test("addAll throws and leaves userRules unchanged when the service rejects the write")
+    func addAllThrowsWhenServiceRejects() async {
+        let service = FakePolicyService()
+        service.failure = .notConnected
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+
+        await #expect(throws: PolicyServiceError.notConnected) {
+            try await store.addAll([makeRule(path: "/a"), makeRule(path: "/b")], reason: "import")
+        }
+
+        #expect(store.userRules.isEmpty)
+        #expect(service.addedRules.isEmpty)
     }
 
     @Test("addAll skips rules already in userRules")
@@ -165,10 +207,12 @@ struct PolicyStoreTests {
         let existing = makeRule(path: "/existing")
         store.receivedUserRules([existing])
 
-        try await store.addAll([existing, makeRule(path: "/new")], reason: "import")
+        let new = makeRule(path: "/new")
 
-        #expect(store.userRules.count == 2)
-        #expect(service.addedRules.count == 1)
+        try await store.addAll([existing, new], reason: "import")
+
+        #expect(store.userRules == [existing])
+        #expect(service.addedRules == [new])
     }
 
     @Test("addAll does nothing when all rules are already present")
@@ -186,8 +230,8 @@ struct PolicyStoreTests {
 
     // MARK: removeAll
 
-    @Test("removeAll removes matching rules and forwards each ID to service")
-    func removeAllRemovesAndForwards() async throws {
+    @Test("removeAll forwards each ID to service and leaves userRules unchanged")
+    func removeAllForwards() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
         let rules = [makeRule(path: "/a"), makeRule(path: "/b")]
@@ -195,8 +239,8 @@ struct PolicyStoreTests {
 
         try await store.removeAll(rules, reason: "clear")
 
-        #expect(store.userRules.isEmpty)
-        #expect(service.removedRuleIDs.count == 2)
+        #expect(store.userRules == rules)
+        #expect(service.removedRuleIDs == rules.map(\.id))
     }
 
     @Test("removeAll does nothing when none of the rules are present")
@@ -211,7 +255,7 @@ struct PolicyStoreTests {
 
     // MARK: updateAll
 
-    @Test("updateAll replaces matching rules and forwards each to service")
+    @Test("updateAll forwards each matching rule and leaves userRules unchanged")
     func updateAllReplacesAndForwards() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
@@ -221,7 +265,7 @@ struct PolicyStoreTests {
 
         try await store.updateAll([updated], reason: "update")
 
-        #expect(store.userRules == [updated])
+        #expect(store.userRules == [rule])
         #expect(service.updatedRules == [updated])
     }
 
@@ -237,7 +281,7 @@ struct PolicyStoreTests {
 
     // MARK: replaceAll
 
-    @Test("replaceAll removes old rules and adds new ones")
+    @Test("replaceAll forwards removes then adds and leaves userRules unchanged")
     func replaceAllSwapsRules() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
@@ -247,15 +291,15 @@ struct PolicyStoreTests {
 
         try await store.replaceAll([old], with: [new], reason: "replace")
 
-        #expect(store.userRules == [new])
+        #expect(store.userRules == [old])
         #expect(service.removedRuleIDs == [old.id])
         #expect(service.addedRules == [new])
     }
 
     // MARK: allowAncestor
 
-    @Test("allowAncestor adds ancestor signature to matching rule and forwards update")
-    func allowAncestorAddsSignatureAndForwards() async throws {
+    @Test("allowAncestor forwards the rule with the added ancestor signature and leaves userRules unchanged")
+    func allowAncestorForwardsSignature() async throws {
         let service = FakePolicyService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
         let rule = makeRule()
@@ -264,8 +308,8 @@ struct PolicyStoreTests {
         try await store.allowAncestor(teamID: "TEAM1", signingID: "com.example.launcher", inRule: rule.id)
 
         let expectedSig = ProcessSignature(teamID: "TEAM1", signingID: "com.example.launcher")
-        #expect(store.userRules.first?.allowedAncestorSignatures == [expectedSig])
-        #expect(service.updatedRules.count == 1)
+        #expect(service.updatedRules.map(\.allowedAncestorSignatures) == [[expectedSig]])
+        #expect(store.userRules == [rule])
     }
 
     // MARK: receivedManagedRules / receivedUserRules

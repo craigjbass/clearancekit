@@ -23,22 +23,32 @@ final class FakePolicyService: PolicyServiceProtocol {
     private(set) var addedQuietListEntries: [QuietListEntry] = []
     private(set) var removedQuietListEntryIDs: [UUID] = []
     private(set) var savedUserDisabledBaselineSigningIDs: [Set<String>] = []
+    private(set) var savedBundleUpdaterSignatures: [[BundleUpdaterSignature]] = []
 
-    func addRule(_ rule: FAARule) { addedRules.append(rule) }
-    func updateRule(_ rule: FAARule) { updatedRules.append(rule) }
-    func removeRule(ruleID: UUID) { removedRuleIDs.append(ruleID) }
-    func addAllowlistEntry(_ entry: AllowlistEntry) { addedEntries.append(entry) }
-    func removeAllowlistEntry(entryID: UUID) { removedEntryIDs.append(entryID) }
-    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) { addedAncestorEntries.append(entry) }
-    func removeAncestorAllowlistEntry(entryID: UUID) { removedAncestorEntryIDs.append(entryID) }
-    func addJailRule(_ rule: JailRule) { addedJailRules.append(rule) }
-    func updateJailRule(_ rule: JailRule) { updatedJailRules.append(rule) }
-    func removeJailRule(ruleID: UUID) { removedJailRuleIDs.append(ruleID) }
-    func setJailEnabled(_ enabled: Bool) { jailEnabledCalls.append(enabled) }
-    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {}
-    func addQuietListEntry(_ entry: QuietListEntry) { addedQuietListEntries.append(entry) }
-    func removeQuietListEntry(entryID: UUID) { removedQuietListEntryIDs.append(entryID) }
-    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) { savedUserDisabledBaselineSigningIDs.append(signingIDs) }
+    /// When set, every write throws this error and records nothing, as opfilter
+    /// does when it replies `false`.
+    var failure: PolicyServiceError? = nil
+
+    private func requireAccepted() throws {
+        guard let failure else { return }
+        throw failure
+    }
+
+    func addRule(_ rule: FAARule) async throws { try requireAccepted(); addedRules.append(rule) }
+    func updateRule(_ rule: FAARule) async throws { try requireAccepted(); updatedRules.append(rule) }
+    func removeRule(ruleID: UUID) async throws { try requireAccepted(); removedRuleIDs.append(ruleID) }
+    func addAllowlistEntry(_ entry: AllowlistEntry) async throws { try requireAccepted(); addedEntries.append(entry) }
+    func removeAllowlistEntry(entryID: UUID) async throws { try requireAccepted(); removedEntryIDs.append(entryID) }
+    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) async throws { try requireAccepted(); addedAncestorEntries.append(entry) }
+    func removeAncestorAllowlistEntry(entryID: UUID) async throws { try requireAccepted(); removedAncestorEntryIDs.append(entryID) }
+    func addJailRule(_ rule: JailRule) async throws { try requireAccepted(); addedJailRules.append(rule) }
+    func updateJailRule(_ rule: JailRule) async throws { try requireAccepted(); updatedJailRules.append(rule) }
+    func removeJailRule(ruleID: UUID) async throws { try requireAccepted(); removedJailRuleIDs.append(ruleID) }
+    func setJailEnabled(_ enabled: Bool) async throws { try requireAccepted(); jailEnabledCalls.append(enabled) }
+    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws { try requireAccepted(); savedBundleUpdaterSignatures.append(signatures) }
+    func addQuietListEntry(_ entry: QuietListEntry) async throws { try requireAccepted(); addedQuietListEntries.append(entry) }
+    func removeQuietListEntry(entryID: UUID) async throws { try requireAccepted(); removedQuietListEntryIDs.append(entryID) }
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) async throws { try requireAccepted(); savedUserDisabledBaselineSigningIDs.append(signingIDs) }
 }
 
 // MARK: - Auth helpers

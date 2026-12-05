@@ -96,7 +96,7 @@ struct JailView: View {
                 }
             }
         }
-        .alert("Authentication Failed", isPresented: Binding(
+        .alert(PolicyServiceError.alertTitle(for: authError), isPresented: Binding(
             get: { authError != nil },
             set: { if !$0 { authError = nil } }
         )) {
@@ -417,7 +417,7 @@ private struct JailImportExportPopover: View {
                     if BiometricAuth.isUserCancellation(error) {
                         importStatusMessage = "Import cancelled"
                     } else {
-                        importStatusMessage = "Authentication failed: \(error.localizedDescription)"
+                        importStatusMessage = "Import failed: \(error.localizedDescription)"
                     }
                 }
             }

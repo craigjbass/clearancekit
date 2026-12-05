@@ -139,6 +139,7 @@ struct EventRow: View {
     @State private var allowedItems: Set<String> = []
     @State private var isExpanded = false
     @StateObject private var riskGate = AllowRiskGate()
+    @State private var writeError: Error? = nil
 
     private static let baselineRuleIDs: Set<UUID> = Set(faaPolicy.map(\.id))
 
@@ -225,6 +226,7 @@ struct EventRow: View {
                 .animation(.easeOut(duration: 0.3), value: isHighlighted)
         )
         .allowRiskConfirmation(riskGate)
+        .writeFailureAlert($writeError)
     }
 
     // MARK: - Compact read-only row (baseline + managed, expandable)
@@ -512,7 +514,9 @@ struct EventRow: View {
                         do {
                             try await action()
                             allowedItems.insert(itemKey)
-                        } catch {}
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { writeError = error }
+                        }
                     }
                 }
             } label: {

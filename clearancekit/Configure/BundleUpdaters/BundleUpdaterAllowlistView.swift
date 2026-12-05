@@ -31,7 +31,7 @@ struct BundleUpdaterAllowlistView: View {
                 isAddingEntry = false
             }
         }
-        .alert("Authentication Failed", isPresented: Binding(
+        .alert(PolicyServiceError.alertTitle(for: authError), isPresented: Binding(
             get: { authError != nil },
             set: { if !$0 { authError = nil } }
         )) {

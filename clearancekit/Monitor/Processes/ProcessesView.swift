@@ -204,6 +204,7 @@ private struct DeniedJailAccessRow: View {
     let access: DeniedJailAccess
     @StateObject private var jailStore = JailStore.shared
     @State private var isAllowing = false
+    @State private var writeError: Error? = nil
 
     private var effectiveRule: JailRule? {
         guard let ruleID = access.ruleID else { return nil }
@@ -242,6 +243,7 @@ private struct DeniedJailAccessRow: View {
             allowControl
         }
         .padding(.vertical, 4)
+        .writeFailureAlert($writeError)
     }
 
     @ViewBuilder private var allowControl: some View {
@@ -251,12 +253,15 @@ private struct DeniedJailAccessRow: View {
                 .font(.caption)
         } else if canAllow {
             Button {
+                guard !isAllowing, let ruleID = access.ruleID else { return }
+                isAllowing = true
                 Task {
-                    isAllowing = true
-                    if let ruleID = access.ruleID {
-                        try? await jailStore.allowPath(access.path, inRule: ruleID)
+                    defer { isAllowing = false }
+                    do {
+                        try await jailStore.allowPath(access.path, inRule: ruleID)
+                    } catch {
+                        if !BiometricAuth.isUserCancellation(error) { writeError = error }
                     }
-                    isAllowing = false
                 }
             } label: {
                 Image(systemName: isAllowing ? "ellipsis.circle" : "plus.circle")
@@ -287,6 +292,7 @@ private struct DenyGroupRow: View {
     let group: DenyGroup
     @State private var isExpanded = false
     @State private var isAllowing = false
+    @State private var writeError: Error? = nil
     @StateObject private var riskGate = AllowRiskGate()
     @StateObject private var allowlistStore = AllowlistStore.shared
 
@@ -345,6 +351,7 @@ private struct DenyGroupRow: View {
         .padding(.vertical, 4)
         .padding(.horizontal, 4)
         .allowRiskConfirmation(riskGate)
+        .writeFailureAlert($writeError)
     }
 
     @ViewBuilder
@@ -357,10 +364,15 @@ private struct DenyGroupRow: View {
             Button {
                 let entry = allowlistEntry
                 riskGate.submit([RiskReviewItem(label: group.signingID.isEmpty ? group.processPath : group.signingID, risk: allowRisk(for: entry))]) {
+                    guard !isAllowing else { return }
+                    isAllowing = true
                     Task {
-                        isAllowing = true
-                        try? await AllowlistStore.shared.add(entry)
-                        isAllowing = false
+                        defer { isAllowing = false }
+                        do {
+                            try await AllowlistStore.shared.add(entry)
+                        } catch {
+                            if !BiometricAuth.isUserCancellation(error) { writeError = error }
+                        }
                     }
                 }
             } label: {

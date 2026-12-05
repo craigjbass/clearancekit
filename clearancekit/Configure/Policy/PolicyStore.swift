@@ -52,33 +52,30 @@ final class PolicyStore: ObservableObject {
         userRules = rules
     }
 
-    // MARK: - Mutations (Touch ID required, then optimistic local update + XPC)
+    // MARK: - Mutations (Touch ID required, then XPC; userRules changes only from the opfilter push)
 
     func add(_ rule: FAARule) async throws {
         try await authenticate("Add a policy rule")
-        userRules.append(rule)
-        service.addRule(rule)
+        try await service.addRule(rule)
     }
 
     func update(_ rule: FAARule) async throws {
-        guard let index = userRules.firstIndex(where: { $0.id == rule.id }) else { return }
+        guard userRules.contains(where: { $0.id == rule.id }) else { return }
         try await authenticate("Update a policy rule")
-        userRules[index] = rule
-        service.updateRule(rule)
+        try await service.updateRule(rule)
     }
 
     func remove(_ rule: FAARule) async throws {
         try await authenticate("Remove a policy rule")
-        userRules.removeAll { $0.id == rule.id }
-        service.removeRule(ruleID: rule.id)
+        try await service.removeRule(ruleID: rule.id)
     }
 
     func allowProcess(teamID: String, signingID: String, inRule ruleID: UUID) async throws {
         guard userRules.contains(where: { $0.id == ruleID }) else { return }
         try await authenticate("Allow this process")
         let signature = normalisedSignature(teamID: teamID, signingID: signingID)
-        guard let updated = appendSignature(signature, toRuleWithID: ruleID, keyPath: \.allowedSignatures) else { return }
-        service.updateRule(updated)
+        guard let updated = ruleAppendingSignature(signature, toRuleWithID: ruleID, keyPath: \.allowedSignatures) else { return }
+        try await service.updateRule(updated)
     }
 
     // MARK: - Batch mutations (single Touch ID prompt for multiple rules)
@@ -88,8 +85,7 @@ final class PolicyStore: ObservableObject {
         guard !newRules.isEmpty else { return }
         try await authenticate(reason)
         for rule in newRules {
-            userRules.append(rule)
-            service.addRule(rule)
+            try await service.addRule(rule)
         }
     }
 
@@ -97,9 +93,8 @@ final class PolicyStore: ObservableObject {
         let ids = Set(rules.map(\.id))
         guard userRules.contains(where: { ids.contains($0.id) }) else { return }
         try await authenticate(reason)
-        userRules.removeAll { ids.contains($0.id) }
         for rule in rules {
-            service.removeRule(ruleID: rule.id)
+            try await service.removeRule(ruleID: rule.id)
         }
     }
 
@@ -108,20 +103,17 @@ final class PolicyStore: ObservableObject {
         guard !updates.isEmpty else { return }
         try await authenticate(reason)
         for rule in updates {
-            guard let index = userRules.firstIndex(where: { $0.id == rule.id }) else { continue }
-            userRules[index] = rule
-            service.updateRule(rule)
+            try await service.updateRule(rule)
         }
     }
 
     func replaceAll(_ oldRules: [FAARule], with newRules: [FAARule], reason: String) async throws {
         try await authenticate(reason)
-        let oldIDs = Set(oldRules.map(\.id))
-        userRules.removeAll { oldIDs.contains($0.id) }
-        for rule in oldRules { service.removeRule(ruleID: rule.id) }
+        for rule in oldRules {
+            try await service.removeRule(ruleID: rule.id)
+        }
         for rule in newRules {
-            userRules.append(rule)
-            service.addRule(rule)
+            try await service.addRule(rule)
         }
     }
 
@@ -129,8 +121,8 @@ final class PolicyStore: ObservableObject {
         guard userRules.contains(where: { $0.id == ruleID }) else { return }
         try await authenticate("Allow this ancestor process")
         let signature = normalisedSignature(teamID: teamID, signingID: signingID)
-        guard let updated = appendSignature(signature, toRuleWithID: ruleID, keyPath: \.allowedAncestorSignatures) else { return }
-        service.updateRule(updated)
+        guard let updated = ruleAppendingSignature(signature, toRuleWithID: ruleID, keyPath: \.allowedAncestorSignatures) else { return }
+        try await service.updateRule(updated)
     }
 
     // MARK: - Private helpers
@@ -142,17 +134,15 @@ final class PolicyStore: ObservableObject {
         )
     }
 
-    private func appendSignature(
+    private func ruleAppendingSignature(
         _ signature: ProcessSignature,
         toRuleWithID ruleID: UUID,
         keyPath: WritableKeyPath<FAARule, [ProcessSignature]>
     ) -> FAARule? {
-        guard let index = userRules.firstIndex(where: { $0.id == ruleID }) else { return nil }
-        var rule = userRules[index]
+        guard var rule = userRules.first(where: { $0.id == ruleID }) else { return nil }
         if !rule[keyPath: keyPath].contains(signature) {
             rule[keyPath: keyPath].append(signature)
         }
-        userRules[index] = rule
         return rule
     }
 }

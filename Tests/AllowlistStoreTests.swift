@@ -22,16 +22,51 @@ struct AllowlistStoreTests {
 
     // MARK: add
 
-    @Test("add appends entry to userEntries and forwards to service")
-    func addAppendsEntryAndForwardsToService() async throws {
+    @Test("add forwards entry to service and leaves userEntries unchanged until the push")
+    func addForwardsEntryAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = AllowlistStore(service: service, authenticate: approvedAuth)
         let entry = makeEntry()
 
         try await store.add(entry)
 
-        #expect(store.userEntries.map(\.id) == [entry.id])
+        #expect(store.userEntries.isEmpty)
         #expect(service.addedEntries.map(\.id) == [entry.id])
+
+        store.receivedUserEntries([entry])
+
+        #expect(store.userEntries.map(\.id) == [entry.id])
+    }
+
+    @Test("add throws and leaves userEntries unchanged when the service rejects the write")
+    func addThrowsWhenServiceRejects() async {
+        let service = FakePolicyService()
+        service.failure = .rejectedByService
+        let store = AllowlistStore(service: service, authenticate: approvedAuth)
+        let existing = makeEntry(signingID: "com.example.existing")
+        store.receivedUserEntries([existing])
+
+        await #expect(throws: PolicyServiceError.rejectedByService) {
+            try await store.add(makeEntry(signingID: "com.example.new"))
+        }
+
+        #expect(store.userEntries.map(\.id) == [existing.id])
+        #expect(service.addedEntries.isEmpty)
+    }
+
+    @Test("update removes then adds the entry and leaves userEntries unchanged")
+    func updateForwardsRemoveThenAdd() async throws {
+        let service = FakePolicyService()
+        let store = AllowlistStore(service: service, authenticate: approvedAuth)
+        let entry = makeEntry()
+        store.receivedUserEntries([entry])
+        let updated = AllowlistEntry(id: entry.id, signingID: "com.example.updated")
+
+        try await store.update(updated)
+
+        #expect(store.userEntries.map(\.signingID) == ["com.example.app"])
+        #expect(service.removedEntryIDs == [entry.id])
+        #expect(service.addedEntries.map(\.signingID) == ["com.example.updated"])
     }
 
     @Test("add does nothing when authentication fails")
@@ -50,8 +85,8 @@ struct AllowlistStoreTests {
 
     // MARK: remove
 
-    @Test("remove deletes entry from userEntries and forwards ID to service")
-    func removeDeletesEntryAndForwards() async throws {
+    @Test("remove forwards ID to service and leaves userEntries unchanged until the push")
+    func removeForwardsIDAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = AllowlistStore(service: service, authenticate: approvedAuth)
         let entry = makeEntry()
@@ -59,7 +94,7 @@ struct AllowlistStoreTests {
 
         try await store.remove(entry)
 
-        #expect(store.userEntries.isEmpty)
+        #expect(store.userEntries.map(\.id) == [entry.id])
         #expect(service.removedEntryIDs == [entry.id])
     }
 
@@ -81,15 +116,15 @@ struct AllowlistStoreTests {
 
     // MARK: addAncestor
 
-    @Test("addAncestor appends ancestor entry to userAncestorEntries and forwards to service")
-    func addAncestorAppendsAndForwards() async throws {
+    @Test("addAncestor forwards ancestor entry to service and leaves userAncestorEntries unchanged")
+    func addAncestorForwards() async throws {
         let service = FakePolicyService()
         let store = AllowlistStore(service: service, authenticate: approvedAuth)
         let entry = makeAncestorEntry()
 
         try await store.addAncestor(entry)
 
-        #expect(store.userAncestorEntries.map(\.id) == [entry.id])
+        #expect(store.userAncestorEntries.isEmpty)
         #expect(service.addedAncestorEntries.map(\.id) == [entry.id])
     }
 
@@ -109,8 +144,8 @@ struct AllowlistStoreTests {
 
     // MARK: removeAncestor
 
-    @Test("removeAncestor deletes ancestor entry from userAncestorEntries and forwards ID to service")
-    func removeAncestorDeletesAndForwards() async throws {
+    @Test("removeAncestor forwards ID to service and leaves userAncestorEntries unchanged")
+    func removeAncestorForwards() async throws {
         let service = FakePolicyService()
         let store = AllowlistStore(service: service, authenticate: approvedAuth)
         let entry = makeAncestorEntry()
@@ -118,7 +153,7 @@ struct AllowlistStoreTests {
 
         try await store.removeAncestor(entry)
 
-        #expect(store.userAncestorEntries.isEmpty)
+        #expect(store.userAncestorEntries.map(\.id) == [entry.id])
         #expect(service.removedAncestorEntryIDs == [entry.id])
     }
 
@@ -185,6 +220,10 @@ struct AllowlistStoreBaselineEntryTests {
         try await store.disableBaselineEntry(finder)
 
         #expect(service.savedUserDisabledBaselineSigningIDs == [["com.apple.lsd", "com.apple.finder"]])
+        #expect(store.baselineEntryState(of: finder) == .enabled)
+
+        store.receivedDisabledBaselineAllowlist(DisabledBaselineAllowlist(managedSigningIDs: [], userSigningIDs: ["com.apple.lsd", "com.apple.finder"]))
+
         #expect(store.baselineEntryState(of: finder) == .disabledByUser)
     }
 
@@ -197,7 +236,7 @@ struct AllowlistStoreBaselineEntryTests {
         try await store.enableBaselineEntry(finder)
 
         #expect(service.savedUserDisabledBaselineSigningIDs == [[]])
-        #expect(store.baselineEntryState(of: finder) == .enabled)
+        #expect(store.baselineEntryState(of: finder) == .disabledByUser)
     }
 
     @Test("disabling a baseline entry does nothing when authentication fails")
@@ -211,6 +250,19 @@ struct AllowlistStoreBaselineEntryTests {
         } catch {}
 
         #expect(service.savedUserDisabledBaselineSigningIDs.isEmpty)
+        #expect(store.baselineEntryState(of: finder) == .enabled)
+    }
+
+    @Test("disabling a baseline entry throws and keeps the entry enabled when the service rejects the write")
+    func disableThrowsWhenServiceRejects() async {
+        let service = FakePolicyService()
+        service.failure = .rejectedByService
+        let store = AllowlistStore(service: service, authenticate: approvedAuth)
+
+        await #expect(throws: PolicyServiceError.rejectedByService) {
+            try await store.disableBaselineEntry(finder)
+        }
+
         #expect(store.baselineEntryState(of: finder) == .enabled)
     }
 

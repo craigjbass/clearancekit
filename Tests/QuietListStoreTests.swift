@@ -21,16 +21,36 @@ struct QuietListStoreTests {
         #expect(store.baselineEntries == baselineQuietList)
     }
 
-    @Test("add appends entry to userEntries and forwards to service")
-    func addAppendsAndForwards() async throws {
+    @Test("add forwards entry to service and leaves userEntries unchanged until the push")
+    func addForwardsAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = QuietListStore(service: service, authenticate: approvedAuth)
         let entry = makeEntry()
 
         try await store.add(entry)
 
-        #expect(store.userEntries == [entry])
+        #expect(store.userEntries.isEmpty)
         #expect(service.addedQuietListEntries == [entry])
+
+        store.receivedUserEntries([entry])
+
+        #expect(store.userEntries == [entry])
+    }
+
+    @Test("add throws and leaves userEntries unchanged when the service rejects the write")
+    func addThrowsWhenServiceRejects() async {
+        let service = FakePolicyService()
+        service.failure = .rejectedByService
+        let store = QuietListStore(service: service, authenticate: approvedAuth)
+        let existing = makeEntry(signingID: "com.example.existing")
+        store.receivedUserEntries([existing])
+
+        await #expect(throws: PolicyServiceError.rejectedByService) {
+            try await store.add(makeEntry(signingID: "com.example.new"))
+        }
+
+        #expect(store.userEntries == [existing])
+        #expect(service.addedQuietListEntries.isEmpty)
     }
 
     @Test("add does nothing when authentication fails")
@@ -50,8 +70,8 @@ struct QuietListStoreTests {
         #expect(service.addedQuietListEntries.isEmpty)
     }
 
-    @Test("remove deletes entry from userEntries and forwards ID to service")
-    func removeDeletesAndForwards() async throws {
+    @Test("remove forwards ID to service and leaves userEntries unchanged until the push")
+    func removeForwardsAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = QuietListStore(service: service, authenticate: approvedAuth)
         let entry = makeEntry()
@@ -59,7 +79,7 @@ struct QuietListStoreTests {
 
         try await store.remove(entry)
 
-        #expect(store.userEntries.isEmpty)
+        #expect(store.userEntries == [entry])
         #expect(service.removedQuietListEntryIDs == [entry.id])
     }
 

@@ -12,26 +12,44 @@ struct ProcessTreeWizardSheet: View {
 
     @State private var destination: WizardDestination?
     @State private var appProtectionDraft: ProtectionDraft?
+    @State private var writeError: Error? = nil
 
     private enum WizardDestination {
         case policyRule, jailRule, appProtection
     }
 
     var body: some View {
+        destinationView
+            .writeFailureAlert($writeError)
+    }
+
+    /// Runs a write, then closes the sheet. A failed write keeps the sheet open
+    /// and shows the error.
+    private func saveThenDismiss(_ write: @escaping () async throws -> Void) {
+        Task {
+            do {
+                try await write()
+                dismiss()
+            } catch {
+                if !BiometricAuth.isUserCancellation(error) { writeError = error }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var destinationView: some View {
         switch destination {
         case .none:
             typePicker
         case .policyRule:
             RuleEditView(prefilledFrom: process) { rule in
-                Task { try? await PolicyStore.shared.add(rule) }
-                dismiss()
+                saveThenDismiss { try await PolicyStore.shared.add(rule) }
             } onCancel: {
                 destination = nil
             }
         case .jailRule:
             JailRuleEditView(prefilledFrom: process, onSave: { rule in
-                Task { try? await JailStore.shared.add(rule) }
-                dismiss()
+                saveThenDismiss { try await JailStore.shared.add(rule) }
             }, onCancel: {
                 destination = nil
             })
@@ -41,8 +59,7 @@ struct ProcessTreeWizardSheet: View {
                     initialDraft: draft,
                     saveLabel: "Create Protection"
                 ) { finalDraft in
-                    Task { try? await AppProtectionStore.shared.create(from: finalDraft) }
-                    dismiss()
+                    saveThenDismiss { try await AppProtectionStore.shared.create(from: finalDraft) }
                 } onCancel: {
                     destination = nil
                 }
@@ -66,8 +83,7 @@ struct ProcessTreeWizardSheet: View {
         }
 
         // No auto-detectable paths — hand off to the normal discovery-session flow.
-        Task { try? await AppProtectionStore.shared.add(from: bundleURL) }
-        dismiss()
+        saveThenDismiss { try await AppProtectionStore.shared.add(from: bundleURL) }
     }
 
     private var isInAppBundle: Bool {

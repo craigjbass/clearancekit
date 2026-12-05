@@ -5,26 +5,26 @@
 
 import Foundation
 
-/// The subset of the XPC service interface that PolicyStore and AllowlistStore
-/// need to forward mutations to opfilter. Scoped to the main actor so callers
-/// on the main actor can invoke methods synchronously.
+/// The subset of the XPC service interface that the configuration stores
+/// use to send writes to opfilter. Each method returns when opfilter confirms
+/// the write, and throws `PolicyServiceError` when the write did not apply.
 @MainActor
 protocol PolicyServiceProtocol: AnyObject {
-    func addRule(_ rule: FAARule)
-    func updateRule(_ rule: FAARule)
-    func removeRule(ruleID: UUID)
-    func addAllowlistEntry(_ entry: AllowlistEntry)
-    func removeAllowlistEntry(entryID: UUID)
-    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry)
-    func removeAncestorAllowlistEntry(entryID: UUID)
-    func addQuietListEntry(_ entry: QuietListEntry)
-    func removeQuietListEntry(entryID: UUID)
-    func addJailRule(_ rule: JailRule)
-    func updateJailRule(_ rule: JailRule)
-    func removeJailRule(ruleID: UUID)
-    func setJailEnabled(_ enabled: Bool)
-    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature])
-    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>)
+    func addRule(_ rule: FAARule) async throws
+    func updateRule(_ rule: FAARule) async throws
+    func removeRule(ruleID: UUID) async throws
+    func addAllowlistEntry(_ entry: AllowlistEntry) async throws
+    func removeAllowlistEntry(entryID: UUID) async throws
+    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) async throws
+    func removeAncestorAllowlistEntry(entryID: UUID) async throws
+    func addQuietListEntry(_ entry: QuietListEntry) async throws
+    func removeQuietListEntry(entryID: UUID) async throws
+    func addJailRule(_ rule: JailRule) async throws
+    func updateJailRule(_ rule: JailRule) async throws
+    func removeJailRule(ruleID: UUID) async throws
+    func setJailEnabled(_ enabled: Bool) async throws
+    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) async throws
 }
 
 /// A function that authenticates the user before a sensitive mutation is applied.

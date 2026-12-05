@@ -35,17 +35,15 @@ final class QuietListStore: ObservableObject {
         userEntries = entries
     }
 
-    // MARK: - Mutations
+    // MARK: - Mutations (userEntries changes only from the opfilter push)
 
     func add(_ entry: QuietListEntry) async throws {
         try await authenticate("Add a quiet list entry")
-        userEntries.append(entry)
-        service.addQuietListEntry(entry)
+        try await service.addQuietListEntry(entry)
     }
 
     func remove(_ entry: QuietListEntry) async throws {
         try await authenticate("Remove a quiet list entry")
-        userEntries.removeAll { $0.id == entry.id }
-        service.removeQuietListEntry(entryID: entry.id)
+        try await service.removeQuietListEntry(entryID: entry.id)
     }
 }

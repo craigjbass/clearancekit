@@ -299,138 +299,116 @@ final class XPCClient: NSObject, ObservableObject {
         service.requestResync { }
     }
 
-    // MARK: - Rule mutations
+    // MARK: - Policy service writes
 
-    func addRule(_ rule: FAARule) {
-        guard let data = try? JSONEncoder().encode(rule) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: addRule error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.addRule(data as NSData) { success in
-            if !success { logger.error("XPCClient: addRule rejected by service") }
+    private func sendWrite(
+        _ operation: String,
+        _ send: (ServiceProtocol, @escaping (Bool) -> Void) -> Void
+    ) async throws {
+        guard let connection else {
+            logger.error("XPCClient: \(operation, privacy: .public) failed: not connected")
+            throw PolicyServiceError.notConnected
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let resumeOnce = ResumeOnceGuard()
+            let proxy = connection.remoteObjectProxyWithErrorHandler { error in
+                logger.error("XPCClient: \(operation, privacy: .public) transport error: \(error.localizedDescription, privacy: .private)")
+                resumeOnce.runOnce { continuation.resume(throwing: PolicyServiceError.transportFailure) }
+            }
+            guard let service = proxy as? ServiceProtocol else {
+                logger.error("XPCClient: \(operation, privacy: .public) failed: proxy does not conform to ServiceProtocol")
+                resumeOnce.runOnce { continuation.resume(throwing: PolicyServiceError.transportFailure) }
+                return
+            }
+            send(service) { success in
+                resumeOnce.runOnce {
+                    guard success else {
+                        logger.error("XPCClient: \(operation, privacy: .public) rejected by service")
+                        continuation.resume(throwing: PolicyServiceError.rejectedByService)
+                        return
+                    }
+                    continuation.resume()
+                }
+            }
         }
     }
 
-    func updateRule(_ rule: FAARule) {
-        guard let data = try? JSONEncoder().encode(rule) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: updateRule error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.updateRule(data as NSData) { success in
-            if !success { logger.error("XPCClient: updateRule rejected by service") }
+    private func encodeForWrite<Payload: Encodable>(_ payload: Payload, operation: String) throws -> NSData {
+        do {
+            return try JSONEncoder().encode(payload) as NSData
+        } catch let error as EncodingError {
+            logger.error("XPCClient: \(operation, privacy: .public) encoding failed: \(String(describing: error), privacy: .private)")
+            throw PolicyServiceError.encodingFailed
         }
     }
 
-    func removeRule(ruleID: UUID) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: removeRule error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.removeRule(ruleID as NSUUID) { success in
-            if !success { logger.error("XPCClient: removeRule rejected by service") }
-        }
+    // MARK: - Rule writes
+
+    func addRule(_ rule: FAARule) async throws {
+        let data = try encodeForWrite(rule, operation: "addRule")
+        try await sendWrite("addRule") { $0.addRule(data, withReply: $1) }
     }
 
-    // MARK: - Allowlist mutations
-
-    func addAllowlistEntry(_ entry: AllowlistEntry) {
-        guard let data = try? JSONEncoder().encode(entry) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: addAllowlistEntry error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.addAllowlistEntry(data as NSData) { success in
-            if !success { logger.error("XPCClient: addAllowlistEntry rejected by service") }
-        }
+    func updateRule(_ rule: FAARule) async throws {
+        let data = try encodeForWrite(rule, operation: "updateRule")
+        try await sendWrite("updateRule") { $0.updateRule(data, withReply: $1) }
     }
 
-    func removeAllowlistEntry(entryID: UUID) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: removeAllowlistEntry error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.removeAllowlistEntry(entryID as NSUUID) { success in
-            if !success { logger.error("XPCClient: removeAllowlistEntry rejected by service") }
-        }
+    func removeRule(ruleID: UUID) async throws {
+        try await sendWrite("removeRule") { $0.removeRule(ruleID as NSUUID, withReply: $1) }
     }
 
-    // MARK: - Ancestor allowlist mutations
+    // MARK: - Allowlist writes
 
-    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) {
-        guard let data = try? JSONEncoder().encode(entry) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: addAncestorAllowlistEntry error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.addAncestorAllowlistEntry(data as NSData) { success in
-            if !success { logger.error("XPCClient: addAncestorAllowlistEntry rejected by service") }
-        }
+    func addAllowlistEntry(_ entry: AllowlistEntry) async throws {
+        let data = try encodeForWrite(entry, operation: "addAllowlistEntry")
+        try await sendWrite("addAllowlistEntry") { $0.addAllowlistEntry(data, withReply: $1) }
     }
 
-    func removeAncestorAllowlistEntry(entryID: UUID) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: removeAncestorAllowlistEntry error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.removeAncestorAllowlistEntry(entryID as NSUUID) { success in
-            if !success { logger.error("XPCClient: removeAncestorAllowlistEntry rejected by service") }
-        }
+    func removeAllowlistEntry(entryID: UUID) async throws {
+        try await sendWrite("removeAllowlistEntry") { $0.removeAllowlistEntry(entryID as NSUUID, withReply: $1) }
     }
 
-    // MARK: - Quiet list mutations
+    // MARK: - Ancestor allowlist writes
 
-    func addQuietListEntry(_ entry: QuietListEntry) {
-        guard let data = try? JSONEncoder().encode(entry) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: addQuietListEntry error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.addQuietListEntry(data as NSData) { success in
-            if !success { logger.error("XPCClient: addQuietListEntry rejected by service") }
-        }
+    func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) async throws {
+        let data = try encodeForWrite(entry, operation: "addAncestorAllowlistEntry")
+        try await sendWrite("addAncestorAllowlistEntry") { $0.addAncestorAllowlistEntry(data, withReply: $1) }
     }
 
-    func removeQuietListEntry(entryID: UUID) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: removeQuietListEntry error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.removeQuietListEntry(entryID as NSUUID) { success in
-            if !success { logger.error("XPCClient: removeQuietListEntry rejected by service") }
-        }
+    func removeAncestorAllowlistEntry(entryID: UUID) async throws {
+        try await sendWrite("removeAncestorAllowlistEntry") { $0.removeAncestorAllowlistEntry(entryID as NSUUID, withReply: $1) }
     }
 
-    // MARK: - Jail rule mutations
+    // MARK: - Quiet list writes
 
-    func addJailRule(_ rule: JailRule) {
-        guard let data = try? JSONEncoder().encode(rule) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: addJailRule error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.addJailRule(data as NSData) { success in
-            if !success { logger.error("XPCClient: addJailRule rejected by service") }
-        }
+    func addQuietListEntry(_ entry: QuietListEntry) async throws {
+        let data = try encodeForWrite(entry, operation: "addQuietListEntry")
+        try await sendWrite("addQuietListEntry") { $0.addQuietListEntry(data, withReply: $1) }
     }
 
-    func updateJailRule(_ rule: JailRule) {
-        guard let data = try? JSONEncoder().encode(rule) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: updateJailRule error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.updateJailRule(data as NSData) { success in
-            if !success { logger.error("XPCClient: updateJailRule rejected by service") }
-        }
+    func removeQuietListEntry(entryID: UUID) async throws {
+        try await sendWrite("removeQuietListEntry") { $0.removeQuietListEntry(entryID as NSUUID, withReply: $1) }
     }
 
-    func removeJailRule(ruleID: UUID) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: removeJailRule error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.removeJailRule(ruleID as NSUUID) { success in
-            if !success { logger.error("XPCClient: removeJailRule rejected by service") }
-        }
+    // MARK: - Jail rule writes
+
+    func addJailRule(_ rule: JailRule) async throws {
+        let data = try encodeForWrite(rule, operation: "addJailRule")
+        try await sendWrite("addJailRule") { $0.addJailRule(data, withReply: $1) }
     }
 
-    func setJailEnabled(_ enabled: Bool) {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: setJailEnabled error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.setJailEnabled(enabled) { success in
-            if !success { logger.error("XPCClient: setJailEnabled rejected by service") }
-        }
+    func updateJailRule(_ rule: JailRule) async throws {
+        let data = try encodeForWrite(rule, operation: "updateJailRule")
+        try await sendWrite("updateJailRule") { $0.updateJailRule(data, withReply: $1) }
+    }
+
+    func removeJailRule(ruleID: UUID) async throws {
+        try await sendWrite("removeJailRule") { $0.removeJailRule(ruleID as NSUUID, withReply: $1) }
+    }
+
+    func setJailEnabled(_ enabled: Bool) async throws {
+        try await sendWrite("setJailEnabled") { $0.setJailEnabled(enabled, withReply: $1) }
     }
 
     func setMCPEnabled(_ enabled: Bool) {
@@ -460,24 +438,14 @@ final class XPCClient: NSObject, ObservableObject {
         }
     }
 
-    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {
-        guard let data = try? JSONEncoder().encode(signatures) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: saveBundleUpdaterSignatures error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.saveBundleUpdaterSignatures(data as NSData) { success in
-            if !success { logger.error("XPCClient: saveBundleUpdaterSignatures rejected by service") }
-        }
+    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws {
+        let data = try encodeForWrite(signatures, operation: "saveBundleUpdaterSignatures")
+        try await sendWrite("saveBundleUpdaterSignatures") { $0.saveBundleUpdaterSignatures(data, withReply: $1) }
     }
 
-    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) {
-        guard let data = try? JSONEncoder().encode(signingIDs) else { return }
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: saveUserDisabledBaselineSigningIDs error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.saveUserDisabledBaselineSigningIDs(data as NSData) { success in
-            if !success { logger.error("XPCClient: saveUserDisabledBaselineSigningIDs rejected by service") }
-        }
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) async throws {
+        let data = try encodeForWrite(signingIDs, operation: "saveUserDisabledBaselineSigningIDs")
+        try await sendWrite("saveUserDisabledBaselineSigningIDs") { $0.saveUserDisabledBaselineSigningIDs(data, withReply: $1) }
     }
 
     // MARK: - Process list

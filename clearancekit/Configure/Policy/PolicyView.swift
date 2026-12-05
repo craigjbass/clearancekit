@@ -73,7 +73,7 @@ struct PolicyView: View {
         } message: {
             Text(importError ?? "")
         }
-        .alert("Authentication Failed", isPresented: Binding(
+        .alert(PolicyServiceError.alertTitle(for: authError), isPresented: Binding(
             get: { authError != nil },
             set: { if !$0 { authError = nil } }
         )) {

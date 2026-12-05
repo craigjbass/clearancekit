@@ -42,45 +42,69 @@ struct JailStoreTests {
         #expect(store.isEnabled == true)
     }
 
-    @Test("setEnabled updates local state and forwards to service")
-    func setEnabledUpdatesAndForwards() {
+    @Test("setEnabled forwards to service and leaves isEnabled unchanged until the push")
+    func setEnabledForwardsAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = JailStore(service: service, authenticate: approvedAuth)
 
-        store.setEnabled(true)
+        try await store.setEnabled(true)
+
+        #expect(store.isEnabled == false)
+        #expect(service.jailEnabledCalls == [true])
+
+        store.receivedJailEnabled(true)
 
         #expect(store.isEnabled == true)
-        #expect(service.jailEnabledCalls == [true])
     }
 
-    @Test("setEnabled to false disables and forwards to service")
-    func setEnabledFalseDisablesAndForwards() {
+    @Test("setEnabled to false forwards to service and leaves isEnabled unchanged until the push")
+    func setEnabledFalseForwards() async throws {
         let service = FakePolicyService()
         let store = JailStore(service: service, authenticate: approvedAuth)
         store.receivedJailEnabled(true)
 
-        store.setEnabled(false)
+        try await store.setEnabled(false)
 
-        #expect(store.isEnabled == false)
+        #expect(store.isEnabled == true)
         #expect(service.jailEnabledCalls == [false])
     }
 
     // MARK: - Existing behaviour
 
-    @Test("add appends rule and forwards to service")
-    func addAppendsRuleAndForwards() async throws {
+    @Test("add forwards rule to service and leaves userRules unchanged until the push")
+    func addForwardsRuleAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = JailStore(service: service, authenticate: approvedAuth)
         let rule = makeJailRule()
 
         try await store.add(rule)
 
-        #expect(store.userRules == [rule])
+        #expect(store.userRules.isEmpty)
         #expect(service.addedJailRules == [rule])
+
+        store.receivedUserRules([rule])
+
+        #expect(store.userRules == [rule])
     }
 
-    @Test("remove deletes rule and forwards to service")
-    func removeDeletesRuleAndForwards() async throws {
+    @Test("add throws and leaves userRules unchanged when the service rejects the write")
+    func addThrowsWhenServiceRejects() async {
+        let service = FakePolicyService()
+        service.failure = .rejectedByService
+        let store = JailStore(service: service, authenticate: approvedAuth)
+        let existing = makeJailRule(name: "Existing")
+        store.receivedUserRules([existing])
+
+        await #expect(throws: PolicyServiceError.rejectedByService) {
+            try await store.add(makeJailRule(name: "New"))
+        }
+
+        #expect(store.userRules == [existing])
+        #expect(service.addedJailRules.isEmpty)
+    }
+
+    @Test("remove forwards ID to service and leaves userRules unchanged until the push")
+    func removeForwardsIDAndWaitsForPush() async throws {
         let service = FakePolicyService()
         let store = JailStore(service: service, authenticate: approvedAuth)
         let rule = makeJailRule()
@@ -88,7 +112,35 @@ struct JailStoreTests {
 
         try await store.remove(rule)
 
-        #expect(store.userRules.isEmpty)
+        #expect(store.userRules == [rule])
         #expect(service.removedJailRuleIDs == [rule.id])
+    }
+
+    @Test("allowPath forwards the rule with the added path and leaves userRules unchanged")
+    func allowPathForwardsPath() async throws {
+        let service = FakePolicyService()
+        let store = JailStore(service: service, authenticate: approvedAuth)
+        let rule = makeJailRule()
+        store.receivedUserRules([rule])
+
+        try await store.allowPath("/var/data", inRule: rule.id)
+
+        #expect(service.updatedJailRules.map(\.allowedPathPrefixes) == [["/tmp", "/var/data"]])
+        #expect(store.userRules == [rule])
+    }
+
+    @Test("importRules forwards each new rule and leaves userRules unchanged")
+    func importRulesForwardsNewRules() async throws {
+        let service = FakePolicyService()
+        let store = JailStore(service: service, authenticate: approvedAuth)
+        let existing = makeJailRule(name: "Existing")
+        store.receivedUserRules([existing])
+        let new = makeJailRule(name: "New")
+
+        let count = try await store.importRules([existing, new])
+
+        #expect(count == 1)
+        #expect(service.addedJailRules.map(\.id) == [new.id])
+        #expect(store.userRules == [existing])
     }
 }

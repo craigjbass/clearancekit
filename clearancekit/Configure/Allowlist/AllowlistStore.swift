@@ -72,61 +72,45 @@ final class AllowlistStore: ObservableObject {
 
     func disableBaselineEntry(_ entry: AllowlistEntry) async throws {
         try await authenticate("Remove a baseline entry from the global allowlist")
-        saveUserDisabledBaseline(disabledBaseline.userSigningIDs.union([entry.signingID]))
+        try await service.saveUserDisabledBaselineSigningIDs(disabledBaseline.userSigningIDs.union([entry.signingID]))
     }
 
     func enableBaselineEntry(_ entry: AllowlistEntry) async throws {
         try await authenticate("Restore a baseline entry to the global allowlist")
-        saveUserDisabledBaseline(disabledBaseline.userSigningIDs.subtracting([entry.signingID]))
+        try await service.saveUserDisabledBaselineSigningIDs(disabledBaseline.userSigningIDs.subtracting([entry.signingID]))
     }
 
-    private func saveUserDisabledBaseline(_ userSigningIDs: Set<String>) {
-        disabledBaseline = DisabledBaselineAllowlist(
-            managedSigningIDs: disabledBaseline.managedSigningIDs,
-            userSigningIDs: userSigningIDs
-        )
-        service.saveUserDisabledBaselineSigningIDs(userSigningIDs)
-    }
-
-    // MARK: - Mutations
+    // MARK: - Mutations (published lists change only from the opfilter push)
 
     func add(_ entry: AllowlistEntry) async throws {
         try await authenticate("Add a global allowlist entry")
-        userEntries.append(entry)
-        service.addAllowlistEntry(entry)
+        try await service.addAllowlistEntry(entry)
     }
 
     func remove(_ entry: AllowlistEntry) async throws {
         try await authenticate("Remove a global allowlist entry")
-        userEntries.removeAll { $0.id == entry.id }
-        service.removeAllowlistEntry(entryID: entry.id)
+        try await service.removeAllowlistEntry(entryID: entry.id)
     }
 
     func update(_ entry: AllowlistEntry) async throws {
         try await authenticate("Update a global allowlist entry")
-        userEntries.removeAll { $0.id == entry.id }
-        userEntries.append(entry)
-        service.removeAllowlistEntry(entryID: entry.id)
-        service.addAllowlistEntry(entry)
+        try await service.removeAllowlistEntry(entryID: entry.id)
+        try await service.addAllowlistEntry(entry)
     }
 
     func addAncestor(_ entry: AncestorAllowlistEntry) async throws {
         try await authenticate("Add a global ancestor allowlist entry")
-        userAncestorEntries.append(entry)
-        service.addAncestorAllowlistEntry(entry)
+        try await service.addAncestorAllowlistEntry(entry)
     }
 
     func removeAncestor(_ entry: AncestorAllowlistEntry) async throws {
         try await authenticate("Remove a global ancestor allowlist entry")
-        userAncestorEntries.removeAll { $0.id == entry.id }
-        service.removeAncestorAllowlistEntry(entryID: entry.id)
+        try await service.removeAncestorAllowlistEntry(entryID: entry.id)
     }
 
     func updateAncestor(_ entry: AncestorAllowlistEntry) async throws {
         try await authenticate("Update a global ancestor allowlist entry")
-        userAncestorEntries.removeAll { $0.id == entry.id }
-        userAncestorEntries.append(entry)
-        service.removeAncestorAllowlistEntry(entryID: entry.id)
-        service.addAncestorAllowlistEntry(entry)
+        try await service.removeAncestorAllowlistEntry(entryID: entry.id)
+        try await service.addAncestorAllowlistEntry(entry)
     }
 }

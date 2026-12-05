@@ -29,13 +29,11 @@ final class BundleUpdaterStore: ObservableObject {
 
     func add(_ signature: BundleUpdaterSignature) async throws {
         try await authenticate("Add a bundle updater allowlist entry")
-        signatures.append(signature)
-        service.saveBundleUpdaterSignatures(signatures)
+        try await service.saveBundleUpdaterSignatures(signatures + [signature])
     }
 
     func remove(_ signature: BundleUpdaterSignature) async throws {
         try await authenticate("Remove a bundle updater allowlist entry")
-        signatures.removeAll { $0.id == signature.id }
-        service.saveBundleUpdaterSignatures(signatures)
+        try await service.saveBundleUpdaterSignatures(signatures.filter { $0.id != signature.id })
     }
 }
