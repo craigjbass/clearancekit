@@ -36,6 +36,7 @@ final class PolicyStore: ObservableObject {
     /// User-configurable rules managed by opfilter. Mutations are sent over XPC;
     /// the authoritative snapshot is pushed back via `receivedUserRules(_:)`.
     @Published private(set) var userRules: [FAARule] = []
+    @Published private(set) var userRulesPushState: PushedListState = .awaitingFirstPush
 
     func doubleStarCompatibilityRuleCount(builtInPresetRules: [FAARule]) -> Int {
         countDoubleStarCompatibilityRules(in: baselineRules + managedRules + userRules, builtInPresetRules: builtInPresetRules)
@@ -57,6 +58,7 @@ final class PolicyStore: ObservableObject {
 
     func receivedUserRules(_ rules: [FAARule]) {
         userRules = rules
+        userRulesPushState = .received
     }
 
     // MARK: - Mutations (Touch ID required, then XPC; userRules changes only from the opfilter push)

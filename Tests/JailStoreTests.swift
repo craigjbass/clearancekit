@@ -183,4 +183,22 @@ struct JailStoreTests {
         #expect(service.addedJailRules.map(\.id) == [new.id])
         #expect(store.userRules == [existing])
     }
+
+    // MARK: - push state
+
+    @Test("user jail rules wait for the first push")
+    func userRulesAwaitFirstPush() {
+        let store = JailStore(service: FakePolicyService(), authenticate: approvedAuth)
+
+        #expect(store.userRulesPushState == .awaitingFirstPush)
+    }
+
+    @Test("an empty user jail rules push counts as received")
+    func emptyUserRulesPushIsReceived() {
+        let store = JailStore(service: FakePolicyService(), authenticate: approvedAuth)
+
+        store.receivedUserRules([])
+
+        #expect(store.userRulesPushState == .received)
+    }
 }

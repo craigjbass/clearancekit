@@ -14,6 +14,7 @@ final class BundleUpdaterStore: ObservableObject {
     )
 
     @Published private(set) var signatures: [BundleUpdaterSignature] = []
+    @Published private(set) var signaturesPushState: PushedListState = .awaitingFirstPush
 
     private let service: PolicyServiceProtocol
     private let authenticate: Authenticate
@@ -25,6 +26,7 @@ final class BundleUpdaterStore: ObservableObject {
 
     func receivedSignatures(_ signatures: [BundleUpdaterSignature]) {
         self.signatures = signatures
+        signaturesPushState = .received
     }
 
     func add(_ signature: BundleUpdaterSignature) async throws {

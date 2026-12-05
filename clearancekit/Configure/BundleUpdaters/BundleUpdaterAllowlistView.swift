@@ -7,6 +7,7 @@ import SwiftUI
 
 struct BundleUpdaterAllowlistView: View {
     @StateObject private var store = BundleUpdaterStore.shared
+    @ObservedObject private var xpcClient = XPCClient.shared
     @State private var isAddingEntry = false
     @State private var authError: Error? = nil
     @StateObject private var saveGate = WriteInProgressGate()
@@ -81,12 +82,19 @@ struct BundleUpdaterAllowlistView: View {
             }
         }
         .overlay {
-            if store.signatures.isEmpty {
+            switch ServiceListAvailability(isConnected: xpcClient.isConnected, pushState: store.signaturesPushState) {
+            case .notConnected:
+                ServiceListUnavailableView(reason: .notConnected)
+            case .loading:
+                ServiceListUnavailableView(reason: .loading)
+            case .available where store.signatures.isEmpty:
                 ContentUnavailableView(
                     "No Bundle Updater Entries",
                     systemImage: "arrow.down.app",
                     description: Text("Add external updaters (e.g. Sparkle) that are allowed to write inside .app bundles.")
                 )
+            case .available:
+                EmptyView()
             }
         }
     }

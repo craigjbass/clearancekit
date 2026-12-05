@@ -405,4 +405,22 @@ struct PolicyStoreTests {
 
         #expect(store.doubleStarCompatibilityRuleCount(builtInPresetRules: []) == 0)
     }
+
+    // MARK: - push state
+
+    @Test("user rules wait for the first push")
+    func userRulesAwaitFirstPush() {
+        let store = PolicyStore(service: FakePolicyService(), authenticate: approvedAuth)
+
+        #expect(store.userRulesPushState == .awaitingFirstPush)
+    }
+
+    @Test("an empty user rules push counts as received")
+    func emptyUserRulesPushIsReceived() {
+        let store = PolicyStore(service: FakePolicyService(), authenticate: approvedAuth)
+
+        store.receivedUserRules([])
+
+        #expect(store.userRulesPushState == .received)
+    }
 }

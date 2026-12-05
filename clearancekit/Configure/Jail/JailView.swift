@@ -12,6 +12,7 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "j
 
 struct JailView: View {
     @StateObject private var store = JailStore.shared
+    @ObservedObject private var xpcClient = XPCClient.shared
 
     @State private var editingRule: JailRule?
     @State private var showAddSheet = false
@@ -23,41 +24,19 @@ struct JailView: View {
         store.userRules.isEmpty && store.managedRules.isEmpty
     }
 
+    private var availability: ServiceListAvailability {
+        ServiceListAvailability(isConnected: xpcClient.isConnected, pushState: store.userRulesPushState)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if isEmpty {
-                ContentUnavailableView(
-                    "No Jail Rules",
-                    systemImage: "lock.rectangle.on.rectangle",
-                    description: Text("Jail rules restrict a process to only access a specified set of paths. Add a rule to get started.")
-                )
-            } else {
-                List {
-                    if !store.managedRules.isEmpty {
-                        Section("Managed Jail Rules") {
-                            ForEach(store.managedRules) { rule in
-                                ManagedJailRuleRow(rule: rule)
-                            }
-                        }
-                    }
-                    if !store.userRules.isEmpty {
-                        Section("User Jail Rules") {
-                            ForEach(store.userRules) { rule in
-                                JailRuleRow(rule: rule, onEdit: { editingRule = rule }, onDelete: {
-                                    Task {
-                                        await saveGate.run {
-                                            do {
-                                                try await store.remove(rule)
-                                            } catch {
-                                                if !BiometricAuth.isUserCancellation(error) { authError = error }
-                                            }
-                                        }
-                                    }
-                                })
-                            }
-                        }
-                    }
-                }
+            switch availability {
+            case .notConnected:
+                ServiceListUnavailableView(reason: .notConnected)
+            case .loading:
+                ServiceListUnavailableView(reason: .loading)
+            case .available:
+                ruleList
             }
         }
         .navigationTitle("Jail")
@@ -116,6 +95,44 @@ struct JailView: View {
         } message: {
             if let error = authError {
                 Text(error.localizedDescription)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var ruleList: some View {
+        if isEmpty {
+            ContentUnavailableView(
+                "No Jail Rules",
+                systemImage: "lock.rectangle.on.rectangle",
+                description: Text("Jail rules restrict a process to only access a specified set of paths. Add a rule to get started.")
+            )
+        } else {
+            List {
+                if !store.managedRules.isEmpty {
+                    Section("Managed Jail Rules") {
+                        ForEach(store.managedRules) { rule in
+                            ManagedJailRuleRow(rule: rule)
+                        }
+                    }
+                }
+                if !store.userRules.isEmpty {
+                    Section("User Jail Rules") {
+                        ForEach(store.userRules) { rule in
+                            JailRuleRow(rule: rule, onEdit: { editingRule = rule }, onDelete: {
+                                Task {
+                                    await saveGate.run {
+                                        do {
+                                            try await store.remove(rule)
+                                        } catch {
+                                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                        }
+                                    }
+                                }
+                            })
+                        }
+                    }
+                }
             }
         }
     }
@@ -377,6 +394,11 @@ private struct JailImportExportPopover: View {
                     Button("Export Selected") { exportSelected() }
                         .disabled(selectedIDs.isEmpty)
                 }
+                if let exportStatusMessage {
+                    Text(exportStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding()
@@ -389,11 +411,6 @@ private struct JailImportExportPopover: View {
                 Button("Import from File…") { importFromFile() }
                 if let msg = importStatusMessage {
                     Text(msg)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let exportStatusMessage {
-                    Text(exportStatusMessage)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

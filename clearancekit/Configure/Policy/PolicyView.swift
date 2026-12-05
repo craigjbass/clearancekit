@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 
 struct PolicyView: View {
     @StateObject private var policyStore = PolicyStore.shared
+    @ObservedObject private var xpcClient = XPCClient.shared
     @StateObject private var protectionStore = AppProtectionStore.shared
     @State private var editingRule: FAARule? = nil
     @State private var isAddingRule = false
@@ -146,6 +147,10 @@ struct PolicyView: View {
         return nil
     }
 
+    private var userRulesAvailability: ServiceListAvailability {
+        ServiceListAvailability(isConnected: xpcClient.isConnected, pushState: policyStore.userRulesPushState)
+    }
+
     @ViewBuilder
     private var ruleList: some View {
         if policyStore.baselineRules.isEmpty && policyStore.userRules.isEmpty {
@@ -179,23 +184,35 @@ struct PolicyView: View {
                         }
                     }
                 }
-                if !policyStore.userRules.isEmpty {
+                switch userRulesAvailability {
+                case .notConnected:
                     Section("User Rules") {
-                        ForEach(policyStore.userRules) { rule in
-                            RuleRow(rule: rule, source: source(for: rule), isEditable: true) {
-                                editingRule = rule
-                            } onDelete: {
-                                Task {
-                                    await saveGate.run {
-                                        do {
-                                            try await policyStore.remove(rule)
-                                        } catch {
-                                            if !BiometricAuth.isUserCancellation(error) { authError = error }
+                        Text("ClearanceKit is not connected to its system extension, so it cannot show your rules.")
+                            .foregroundStyle(.secondary)
+                    }
+                case .loading:
+                    Section("User Rules") {
+                        ProgressView()
+                    }
+                case .available:
+                    if !policyStore.userRules.isEmpty {
+                        Section("User Rules") {
+                            ForEach(policyStore.userRules) { rule in
+                                RuleRow(rule: rule, source: source(for: rule), isEditable: true) {
+                                    editingRule = rule
+                                } onDelete: {
+                                    Task {
+                                        await saveGate.run {
+                                            do {
+                                                try await policyStore.remove(rule)
+                                            } catch {
+                                                if !BiometricAuth.isUserCancellation(error) { authError = error }
+                                            }
                                         }
                                     }
                                 }
+                                .padding(.vertical, 4)
                             }
-                            .padding(.vertical, 4)
                         }
                     }
                 }

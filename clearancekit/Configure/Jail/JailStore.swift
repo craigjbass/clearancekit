@@ -15,6 +15,7 @@ final class JailStore: ObservableObject {
 
     @Published private(set) var managedRules: [JailRule] = []
     @Published private(set) var userRules: [JailRule] = []
+    @Published private(set) var userRulesPushState: PushedListState = .awaitingFirstPush
     @Published private(set) var isEnabled: Bool = false
 
     private let service: PolicyServiceProtocol
@@ -33,6 +34,7 @@ final class JailStore: ObservableObject {
 
     func receivedUserRules(_ rules: [JailRule]) {
         userRules = rules
+        userRulesPushState = .received
     }
 
     func receivedJailEnabled(_ enabled: Bool) {

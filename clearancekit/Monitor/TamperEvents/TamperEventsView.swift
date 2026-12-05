@@ -10,10 +10,12 @@ struct TamperEventsView: View {
 
     var body: some View {
         Group {
-            if xpcClient.tamperEvents.isEmpty {
+            if !xpcClient.tamperEvents.isEmpty {
+                eventList
+            } else if xpcClient.isConnected {
                 emptyState
             } else {
-                eventList
+                ServiceListUnavailableView(reason: .notConnected)
             }
         }
         .navigationTitle("Tamper Events")

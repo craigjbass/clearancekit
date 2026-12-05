@@ -91,4 +91,20 @@ struct BundleUpdaterStoreTests {
         #expect(store.signatures == [existing])
         #expect(service.savedBundleUpdaterSignatures.isEmpty)
     }
+
+    @Test("signatures wait for the first push")
+    func signaturesAwaitFirstPush() {
+        let store = BundleUpdaterStore(service: FakePolicyService(), authenticate: approvedAuth)
+
+        #expect(store.signaturesPushState == .awaitingFirstPush)
+    }
+
+    @Test("an empty signatures push counts as received")
+    func emptySignaturesPushIsReceived() {
+        let store = BundleUpdaterStore(service: FakePolicyService(), authenticate: approvedAuth)
+
+        store.receivedSignatures([])
+
+        #expect(store.signaturesPushState == .received)
+    }
 }
