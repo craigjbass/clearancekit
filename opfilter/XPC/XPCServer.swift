@@ -424,6 +424,21 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     // MARK: - Jailed process query
 
+    /// Sends the active jailed processes to each client that began the stream.
+    /// The jail adapter calls this through a CoalescingChangeNotifier, so a burst
+    /// of process exits sends one push.
+    func pushActiveJailedProcesses() {
+        serverQueue.async { [self] in
+            guard broadcaster.hasActiveJailedProcessStreamClients else { return }
+            broadcaster.broadcastActiveJailedProcesses(activeJailedProcesses())
+        }
+    }
+
+    fileprivate func beginActiveJailedProcessStream(for connection: NSXPCConnection) -> [RunningProcessInfo] {
+        broadcaster.beginActiveJailedProcessStream(for: connection)
+        return activeJailedProcesses()
+    }
+
     fileprivate func activeJailedProcesses() -> [RunningProcessInfo] {
         guard let context else {
             logger.error("XPCServer: fetchActiveJailedProcesses replied with no processes — the server is not configured yet")
@@ -583,6 +598,12 @@ extension XPCServer: NSXPCListenerDelegate {
         )
         exportedInterface.setClasses(
             processInfoClasses,
+            for: #selector(ServiceProtocol.beginActiveJailedProcessStream(withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
+        exportedInterface.setClasses(
+            processInfoClasses,
             for: #selector(ServiceProtocol.fetchProcessTree(withReply:)),
             argumentIndex: 0,
             ofReply: true
@@ -619,6 +640,12 @@ extension XPCServer: NSXPCListenerDelegate {
         remoteInterface.setClasses(
             NSSet(array: [TamperAttemptEvent.self]) as! Set<AnyHashable>,
             for: #selector(ClientProtocol.tamperAttemptDenied(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        remoteInterface.setClasses(
+            processInfoClasses,
+            for: #selector(ClientProtocol.activeJailedProcessesUpdated(_:)),
             argumentIndex: 0,
             ofReply: false
         )
@@ -896,6 +923,13 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply([]); return }
         server.serverQueue.async {
             reply(server.activeJailedProcesses())
+        }
+    }
+
+    func beginActiveJailedProcessStream(withReply reply: @escaping ([RunningProcessInfo]) -> Void) {
+        guard let conn = connection, let server else { reply([]); return }
+        server.serverQueue.async {
+            reply(server.beginActiveJailedProcessStream(for: conn))
         }
     }
 

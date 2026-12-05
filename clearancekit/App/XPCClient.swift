@@ -40,6 +40,15 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var advancedModeEnabled = false
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
+    private(set) lazy var activeJailedProcessesStore = ActiveJailedProcessesStore(
+        beginStream: { [unowned self] () async throws(ServiceReadError) -> [RunningProcessInfo] in
+            try await self.beginActiveJailedProcessStream()
+        },
+        fetch: { [unowned self] () async throws(ServiceReadError) -> [RunningProcessInfo] in
+            try await self.fetchActiveJailedProcesses()
+        }
+    )
+
     var shouldResumeAllowEventStream: @MainActor () -> Bool = { false }
     var shouldResumeQuietEventStream: @MainActor () -> Bool = { false }
     var shouldResumeMetricsStream: @MainActor () -> Bool = { false }
@@ -128,6 +137,12 @@ final class XPCClient: NSObject, ObservableObject {
         )
         remoteInterface.setClasses(
             processInfoClasses,
+            for: #selector(ServiceProtocol.beginActiveJailedProcessStream(withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
+        remoteInterface.setClasses(
+            processInfoClasses,
             for: #selector(ServiceProtocol.fetchProcessTree(withReply:)),
             argumentIndex: 0,
             ofReply: true
@@ -171,6 +186,12 @@ final class XPCClient: NSObject, ObservableObject {
         conn.exportedInterface?.setClasses(
             NSSet(array: [TamperAttemptEvent.self]) as! Set<AnyHashable>,
             for: #selector(ClientProtocol.tamperAttemptDenied(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        conn.exportedInterface?.setClasses(
+            processInfoClasses,
+            for: #selector(ClientProtocol.activeJailedProcessesUpdated(_:)),
             argumentIndex: 0,
             ofReply: false
         )
@@ -256,6 +277,7 @@ final class XPCClient: NSObject, ObservableObject {
         connection?.invalidate()
         connection = nil
         isConnected = false
+        activeJailedProcessesStore.connectionLost()
 
         logger.debug("XPCClient: Disconnected")
     }
@@ -265,6 +287,7 @@ final class XPCClient: NSObject, ObservableObject {
         connection = nil
         isConnected = false
         isServiceReady = false
+        activeJailedProcessesStore.connectionLost()
 
         logger.error("XPCClient: Connection lost, scheduling reconnect")
         scheduleReconnect()
@@ -275,6 +298,7 @@ final class XPCClient: NSObject, ObservableObject {
         connection?.invalidate()
         connection = nil
         isConnected = false
+        activeJailedProcessesStore.connectionLost()
 
         stopReconnectTimer()
         logger.error("XPCClient: Service version mismatch — stopped reconnecting. Reactivate the system extension to resolve.")
@@ -326,8 +350,11 @@ final class XPCClient: NSObject, ObservableObject {
 
         service.fetchVersionInfo { [weak self] version in
             Task { @MainActor in
-                self?.serviceVersion = version as String
+                guard let self else { return }
+                self.serviceVersion = version as String
                 logger.info("XPCClient: service v\(version as String, privacy: .public)")
+                let source = ActiveJailedProcessSource(serviceBuild: version as String, appBuild: BuildInfo.gitHash)
+                await self.activeJailedProcessesStore.load(from: source)
             }
         }
     }
@@ -550,6 +577,10 @@ final class XPCClient: NSObject, ObservableObject {
 
     func fetchActiveJailedProcesses() async throws(ServiceReadError) -> [RunningProcessInfo] {
         try await sendProcessListRead("fetchActiveJailedProcesses") { $0.fetchActiveJailedProcesses(withReply: $1) }
+    }
+
+    private func beginActiveJailedProcessStream() async throws(ServiceReadError) -> [RunningProcessInfo] {
+        try await sendProcessListRead("beginActiveJailedProcessStream") { $0.beginActiveJailedProcessStream(withReply: $1) }
     }
 
     func fetchProcessTree() async throws(ServiceReadError) -> [RunningProcessInfo] {
@@ -922,6 +953,12 @@ extension XPCClient: ClientProtocol {
         logger.warning("XPCClient: Tamper attempt denied — PID \(event.sourcePID, privacy: .public) signingID: \(event.signingID, privacy: .private)")
         Task { @MainActor in
             self.pendingTamperEvents.append(event)
+        }
+    }
+
+    nonisolated func activeJailedProcessesUpdated(_ processes: [RunningProcessInfo]) {
+        Task { @MainActor in
+            self.activeJailedProcessesStore.receivedPush(processes)
         }
     }
 

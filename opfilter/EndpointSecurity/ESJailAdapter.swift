@@ -78,16 +78,19 @@ final class ESJailAdapter {
     // Guards cacheable allows for processes that are not jailed against a
     // jail rule update, the same as the FAA client (GHSA-rcr3-g82g-pj64).
     private let jailPolicyGeneration = PolicyGeneration()
+    private let onJailedProcessSetChanged: @Sendable () -> Void
 
     init(
         interactor: JailFilterInteractor,
         processTree: ProcessTreeProtocol,
+        onJailedProcessSetChanged: @escaping @Sendable () -> Void,
         esJailAdapterQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-jail-adapter", qos: .userInteractive),
         jailSweepQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.jail-sweep", qos: .background),
         jailCascadeQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.jail-cascade", qos: .background, attributes: .concurrent)
     ) {
         self.interactor = interactor
         self.processTree = processTree
+        self.onJailedProcessSetChanged = onJailedProcessSetChanged
         self.esJailAdapterQueue = esJailAdapterQueue
         self.jailSweepQueue = jailSweepQueue
         self.jailCascadeQueue = jailCascadeQueue
@@ -109,6 +112,7 @@ final class ESJailAdapter {
         let rulesLock = self.rulesLock
         let jailCacheProcessor = self.jailCacheProcessor
         let jailPolicyGeneration = self.jailPolicyGeneration
+        let onJailedProcessSetChanged = self.onJailedProcessSetChanged
 
         let result = es_new_client(&client) { esClient, message in
             let correlationID = UUID()
@@ -130,6 +134,7 @@ final class ESJailAdapter {
                 esJailAdapterQueue.async {
                     if let parentRuleID = jailedProcessesLock.withLock({ $0[parentKey] }) {
                         jailedProcessesLock.withLock { $0[childKey] = parentRuleID }
+                        onJailedProcessSetChanged()
                         return
                     }
                     let rules = rulesLock.withLock { $0 }
@@ -137,6 +142,7 @@ final class ESJailAdapter {
                     let resolvedTeamID = childIsPlatformBinary ? appleTeamID : teamID
                     guard let rule = rules.first(where: { $0.jailedSignature.matches(resolvedTeamID: resolvedTeamID, signingID: signingID) }) else { return }
                     jailedProcessesLock.withLock { $0[childKey] = rule.id }
+                    onJailedProcessSetChanged()
                 }
 
             case .execNotification:
@@ -160,19 +166,25 @@ final class ESJailAdapter {
                         }
                         return false
                     }
-                    guard !inherited else { return }
+                    guard !inherited else {
+                        onJailedProcessSetChanged()
+                        return
+                    }
                     let rules = rulesLock.withLock { $0 }
                     guard !rules.isEmpty else { return }
                     let resolvedTeamID = targetIsPlatformBinary ? appleTeamID : teamID
                     if let rule = rules.first(where: { $0.jailedSignature.matches(resolvedTeamID: resolvedTeamID, signingID: signingID) }) {
                         jailedProcessesLock.withLock { $0[newKey] = rule.id }
+                        onJailedProcessSetChanged()
                     }
                 }
 
             case .exitNotification:
                 let key = ProcessKey(message.pointee.process.pointee.audit_token)
                 esJailAdapterQueue.async {
-                    _ = jailedProcessesLock.withLock { $0.removeValue(forKey: key) }
+                    let removedRuleID = jailedProcessesLock.withLock { $0.removeValue(forKey: key) }
+                    guard removedRuleID != nil else { return }
+                    onJailedProcessSetChanged()
                 }
 
             // --- File auth events: retain, dispatch, release in all response paths ---
@@ -259,7 +271,12 @@ final class ESJailAdapter {
         guard let client else { return }
         es_delete_client(client)
         self.client = nil
-        jailedProcessesLock.withLock { $0.removeAll() }
+        let hadJailedProcesses = jailedProcessesLock.withLock { map -> Bool in
+            defer { map.removeAll() }
+            return !map.isEmpty
+        }
+        guard hadJailedProcesses else { return }
+        onJailedProcessSetChanged()
     }
 
     // MARK: - Rule updates
@@ -317,6 +334,7 @@ final class ESJailAdapter {
             for entry in newlyJailed { $0[entry.key] = entry.ruleID }
         }
         if let client { checkCacheClear(es_clear_cache(client), client: .jail) }
+        onJailedProcessSetChanged()
         logger.info("ESJailAdapter sweep: added \(newlyJailed.count, privacy: .public) untracked processes to jail")
 
         let seeds = newlyJailed.map { (pid: $0.pid, ruleID: $0.ruleID) }
@@ -350,6 +368,7 @@ final class ESJailAdapter {
                     for (key, ruleID) in batch { $0[key] = ruleID }
                 }
                 if let client { checkCacheClear(es_clear_cache(client), client: .jail) }
+                onJailedProcessSetChanged()
                 logger.info("ESJailAdapter cascade: jailed \(batch.count, privacy: .public) descendant processes")
             }
 

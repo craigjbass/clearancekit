@@ -195,7 +195,20 @@ let pathMuteController = PathMuteController(
     currentTime: mach_absolute_time
 )
 let adapter = ESInboundAdapter(interactor: faaInteractor, pathMuteController: pathMuteController, esAdapterQueue: esAdapterQueue)
-let jailAdapter = ESJailAdapter(interactor: jailInteractor, processTree: processTree, esJailAdapterQueue: esJailAdapterQueue, jailSweepQueue: jailSweepQueue, jailCascadeQueue: jailCascadeQueue)
+let activeJailedProcessPushInterval: DispatchTimeInterval = .milliseconds(500)
+let activeJailedProcessChangeNotifier = CoalescingChangeNotifier(
+    interval: activeJailedProcessPushInterval,
+    schedule: { delay, work in xpcServerQueue.asyncAfter(deadline: .now() + delay, execute: work) },
+    deliver: { server.pushActiveJailedProcesses() }
+)
+let jailAdapter = ESJailAdapter(
+    interactor: jailInteractor,
+    processTree: processTree,
+    onJailedProcessSetChanged: { activeJailedProcessChangeNotifier.noteChange() },
+    esJailAdapterQueue: esJailAdapterQueue,
+    jailSweepQueue: jailSweepQueue,
+    jailCascadeQueue: jailCascadeQueue
+)
 
 server.configure(XPCServer.ServerContext(
     processTree: processTree,

@@ -406,4 +406,79 @@ struct EventBroadcasterTests {
         #expect(recorder.eventIDs(deliveredTo: quietOnlySubscriber).isEmpty)
         #expect(recorder.eventIDs(deliveredTo: unsubscribed).isEmpty)
     }
+
+    // MARK: - Active jailed process stream
+
+    private final class FakeJailedProcessDeliveryRecorder: @unchecked Sendable {
+        private let deliveries = OSAllocatedUnfairLock(initialState: [(connection: ObjectIdentifier, pids: [pid_t])]())
+
+        var deliver: @Sendable (NSXPCConnection, [RunningProcessInfo]) -> Void {
+            { [self] connection, processes in
+                deliveries.withLock { $0.append((ObjectIdentifier(connection), processes.map(\.pid))) }
+            }
+        }
+
+        func pids(deliveredTo connection: NSXPCConnection) -> [[pid_t]] {
+            deliveries.withLock { $0.filter { $0.connection == ObjectIdentifier(connection) }.map(\.pids) }
+        }
+    }
+
+    private func makeJailedProcess(pid: pid_t) -> RunningProcessInfo {
+        RunningProcessInfo(
+            pid: pid,
+            pidVersion: 1,
+            parentPID: 1,
+            parentPIDVersion: 1,
+            path: "/bin/sleep",
+            teamID: "apple",
+            signingID: "com.apple.sleep",
+            uid: 501,
+            gid: 20,
+            lifecycle: .running
+        )
+    }
+
+    @Test("active jailed processes go only to clients that began the stream")
+    func activeJailedProcessesGoOnlyToSubscribedClients() {
+        let recorder = FakeJailedProcessDeliveryRecorder()
+        let broadcaster = EventBroadcaster(deliverActiveJailedProcesses: recorder.deliver)
+        let subscriber = NSXPCConnection()
+        let olderClient = NSXPCConnection()
+        broadcaster.addClient(subscriber)
+        broadcaster.addClient(olderClient)
+        broadcaster.beginActiveJailedProcessStream(for: subscriber)
+
+        broadcaster.broadcastActiveJailedProcesses([makeJailedProcess(pid: 42)])
+
+        #expect(recorder.pids(deliveredTo: subscriber) == [[42]])
+        #expect(recorder.pids(deliveredTo: olderClient).isEmpty)
+    }
+
+    @Test("removing a client ends its active jailed process stream")
+    func removingClientEndsActiveJailedProcessStream() {
+        let recorder = FakeJailedProcessDeliveryRecorder()
+        let broadcaster = EventBroadcaster(deliverActiveJailedProcesses: recorder.deliver)
+        let subscriber = NSXPCConnection()
+        broadcaster.addClient(subscriber)
+        broadcaster.beginActiveJailedProcessStream(for: subscriber)
+
+        broadcaster.removeClient(subscriber)
+        broadcaster.broadcastActiveJailedProcesses([makeJailedProcess(pid: 42)])
+
+        #expect(recorder.pids(deliveredTo: subscriber).isEmpty)
+        #expect(broadcaster.hasActiveJailedProcessStreamClients == false)
+    }
+
+    @Test("hasActiveJailedProcessStreamClients is true only after a client begins the stream")
+    func hasActiveJailedProcessStreamClientsAfterBegin() {
+        let broadcaster = EventBroadcaster()
+        let client = NSXPCConnection()
+        broadcaster.addClient(client)
+
+        let beforeBegin = broadcaster.hasActiveJailedProcessStreamClients
+        broadcaster.beginActiveJailedProcessStream(for: client)
+
+        #expect(beforeBegin == false)
+        #expect(broadcaster.hasActiveJailedProcessStreamClients == true)
+    }
 }

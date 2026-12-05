@@ -11,6 +11,7 @@ import SwiftUI
 struct ProcessesView: View {
     @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var jailStore: JailStore
+    @EnvironmentObject private var activeJailedProcessesStore: ActiveJailedProcessesStore
     @State private var knownProcesses = KnownJailedProcesses()
     @State private var activeProcessReadFailure: ServiceReadError? = nil
 
@@ -33,7 +34,7 @@ struct ProcessesView: View {
         Group {
             if let activeProcessReadFailure {
                 ServiceReadFailureView(failure: activeProcessReadFailure) {
-                    Task { await refreshActiveJailedProcesses() }
+                    Task { await activeJailedProcessesStore.reload() }
                 }
             } else if jailedTree.isEmpty && denyGroups.isEmpty {
                 emptyState
@@ -51,20 +52,20 @@ struct ProcessesView: View {
                 }
             }
         }
-        .task {
-            for await _ in Timer.publish(every: 1, on: .main, in: .common).autoconnect().values {
-                await refreshActiveJailedProcesses()
-            }
+        .onReceive(activeJailedProcessesStore.$state) { state in
+            show(state)
         }
     }
 
-    private func refreshActiveJailedProcesses() async {
-        do throws(ServiceReadError) {
-            let active = try await xpcClient.fetchActiveJailedProcesses()
+    private func show(_ state: ProcessListState) {
+        switch state {
+        case .loading:
+            return
+        case .loaded(let active):
             activeProcessReadFailure = nil
             knownProcesses.record(active: active)
-        } catch {
-            activeProcessReadFailure = error
+        case .failed(let failure):
+            activeProcessReadFailure = failure
         }
     }
 

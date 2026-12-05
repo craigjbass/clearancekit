@@ -61,6 +61,7 @@ extension View {
         self
             .environmentObject(composition.navigation)
             .environmentObject(composition.xpcClient)
+            .environmentObject(composition.xpcClient.activeJailedProcessesStore)
             .environmentObject(composition.systemExtensionManager)
             .environmentObject(composition.policyStore)
             .environmentObject(composition.allowlistStore)

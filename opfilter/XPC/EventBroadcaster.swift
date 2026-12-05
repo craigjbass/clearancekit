@@ -19,6 +19,7 @@ final class EventBroadcaster: @unchecked Sendable {
         var guiClients: [ObjectIdentifier: NSXPCConnection] = [:]
         var allowStreamClients: Set<ObjectIdentifier> = []
         var quietStreamClients: Set<ObjectIdentifier> = []
+        var activeJailedProcessStreamClients: Set<ObjectIdentifier> = []
         var recentEvents: [FolderOpenEvent] = []
         var recentTamperEvents: [TamperAttemptEvent] = []
     }
@@ -26,16 +27,21 @@ final class EventBroadcaster: @unchecked Sendable {
     private let storage: OSAllocatedUnfairLock<State>
     private let maxHistoryCount: Int
     private let deliverFolderOpened: @Sendable (NSXPCConnection, FolderOpenEvent) -> Void
+    private let deliverActiveJailedProcesses: @Sendable (NSXPCConnection, [RunningProcessInfo]) -> Void
 
     init(
         maxHistoryCount: Int = 1000,
         deliverFolderOpened: @escaping @Sendable (NSXPCConnection, FolderOpenEvent) -> Void = { connection, event in
             connection.clientProxy(for: "folderOpened")?.folderOpened(event)
+        },
+        deliverActiveJailedProcesses: @escaping @Sendable (NSXPCConnection, [RunningProcessInfo]) -> Void = { connection, processes in
+            connection.clientProxy(for: "activeJailedProcessesUpdated")?.activeJailedProcessesUpdated(processes)
         }
     ) {
         self.storage = OSAllocatedUnfairLock(initialState: State())
         self.maxHistoryCount = maxHistoryCount
         self.deliverFolderOpened = deliverFolderOpened
+        self.deliverActiveJailedProcesses = deliverActiveJailedProcesses
     }
 
     // MARK: - Client management
@@ -57,6 +63,7 @@ final class EventBroadcaster: @unchecked Sendable {
             state.guiClients.removeValue(forKey: id)
             state.allowStreamClients.remove(id)
             state.quietStreamClients.remove(id)
+            state.activeJailedProcessStreamClients.remove(id)
             return state.guiClients.count
         }
     }
@@ -96,6 +103,30 @@ final class EventBroadcaster: @unchecked Sendable {
     func endQuietStream(for connection: NSXPCConnection) {
         storage.withLock { state in
             state.quietStreamClients.remove(ObjectIdentifier(connection))
+        }
+    }
+
+    // MARK: - Active jailed process stream subscription
+
+    /// Subscribes the connection to active jailed process updates. Only a client
+    /// that subscribes gets the push, because an older app that does not know the
+    /// selector invalidates the connection when the selector arrives (ADR-A11).
+    func beginActiveJailedProcessStream(for connection: NSXPCConnection) {
+        storage.withLock { state in
+            state.activeJailedProcessStreamClients.insert(ObjectIdentifier(connection))
+        }
+    }
+
+    var hasActiveJailedProcessStreamClients: Bool {
+        storage.withLock { !$0.activeJailedProcessStreamClients.isEmpty }
+    }
+
+    func broadcastActiveJailedProcesses(_ processes: [RunningProcessInfo]) {
+        let recipients = storage.withLock { state in
+            state.guiClients.filter { state.activeJailedProcessStreamClients.contains($0.key) }.map(\.value)
+        }
+        for connection in recipients {
+            deliverActiveJailedProcesses(connection, processes)
         }
     }
 

@@ -387,7 +387,15 @@ public protocol ServiceProtocol {
     func fetchProcessList(withReply reply: @escaping ([RunningProcessInfo]) -> Void)
 
     // Returns the subset of running processes currently tracked as jailed by the extension.
+    // The app uses this read when opfilter has a different build, and opfilter keeps
+    // this selector for at least one release so an older app can still call it (AR-16).
     func fetchActiveJailedProcesses(withReply reply: @escaping ([RunningProcessInfo]) -> Void)
+
+    // Subscribes the caller to activeJailedProcessesUpdated pushes for the life of the
+    // connection and replies with the current active jailed processes. The app calls
+    // this only when opfilter has the same build as the app (ADR-A11), because an
+    // older opfilter invalidates the connection on a selector that it does not know.
+    func beginActiveJailedProcessStream(withReply reply: @escaping ([RunningProcessInfo]) -> Void)
 
     // Returns a snapshot of all ProcessRecord entries currently held in the extension's ProcessTree.
     func fetchProcessTree(withReply reply: @escaping ([RunningProcessInfo]) -> Void)
@@ -500,6 +508,10 @@ public protocol ClientProtocol {
     func metricsUpdated(_ snapshot: PipelineMetricsSnapshot)
     // Opfilter calls this when a tamper attempt against the opfilter process is denied.
     func tamperAttemptDenied(_ event: TamperAttemptEvent)
+    // Opfilter pushes the complete list of active jailed processes after a process
+    // enters or leaves the jail. Opfilter coalesces a burst of changes into one push,
+    // and sends it only to clients that called beginActiveJailedProcessStream (ADR-A11).
+    func activeJailedProcessesUpdated(_ processes: [RunningProcessInfo])
     // Opfilter pushes false when a client connects before initialisation completes,
     // and true once the initial policy snapshot has been delivered.
     func serviceReady(_ isReady: Bool)
