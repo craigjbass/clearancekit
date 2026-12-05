@@ -163,6 +163,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
     fileprivate func setBundleProtectionEnabled(_ enabled: Bool) {
         guard let context else { return }
         context.policyRepository.setBundleProtectionEnabled(enabled)
+        context.faaInteractor.bundleProtectionSettingChanged()
+        context.adapter.clearCache()
         broadcaster.broadcastToAllClients { $0.bundleProtectionEnabledUpdated(enabled) }
     }
 
@@ -184,6 +186,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         context.faaInteractor.updateAllowlist(context.policyRepository.mergedAllowlist())
         context.faaInteractor.updateAncestorAllowlist(context.policyRepository.mergedAncestorAllowlist())
         context.adapter.clearCache()
+        context.jailAdapter.clearCache()
     }
 
     func applyJailRulesToFilter() {

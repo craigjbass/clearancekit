@@ -67,6 +67,10 @@ final class FAAFilterInteractor: @unchecked Sendable {
         policyGeneration.advance()
     }
 
+    func bundleProtectionSettingChanged() {
+        policyGeneration.advance()
+    }
+
     func handleFileAuth(_ fileEvent: FileAuthEvent) {
         pipeline.submit(fileEvent)
     }

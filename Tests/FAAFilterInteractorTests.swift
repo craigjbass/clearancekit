@@ -492,4 +492,15 @@ struct FAAFilterInteractorPolicyGenerationTests {
 
         #expect(policyGeneration.snapshot() != before)
     }
+
+    @Test("a bundle protection change changes the policy generation")
+    func bundleProtectionChangeChangesGeneration() {
+        let policyGeneration = PolicyGeneration()
+        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let before = policyGeneration.snapshot()
+
+        interactor.bundleProtectionSettingChanged()
+
+        #expect(policyGeneration.snapshot() != before)
+    }
 }
