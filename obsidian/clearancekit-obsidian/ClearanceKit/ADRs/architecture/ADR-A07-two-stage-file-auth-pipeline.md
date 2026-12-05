@@ -36,6 +36,22 @@ A correlation UUID threads through all three stages so audit log entries and GUI
 
 `XPCServer` is started before the process-tree scan at launch to reduce GUI connection latency. Once all dependencies are ready, `server.configure(_:)` is called with a `ServerContext` struct containing the full object graph.
 
+### Ancestry read on the response path (2026-12-05)
+
+Stage 1 and Stage 2 read `processTree.ancestors(of:)` before they call `postRespondHandler`, also for decisions that need no ancestry (the global allowlist and `noRuleApplies`). The architecture review (AR-36) asked whether Stage 3 can read the ancestry later instead. The owner decided to keep the eager read.
+
+Reason: a process can call `exec` after the event. `exec` replaces the process image, and `ProcessTree.replaceImage` stores the new image under the same pid. A read on `postRespondQueue` runs after that change can occur, so the audit line and the GUI event could show the ancestry of a process that did not make the access. The read on the response path records the ancestry of the process that made the access.
+
+Cost: `ancestors(of:)` takes the process-tree lock and returns the ancestor chain that `ProcessTree` stores at insert time. The call does not walk the tree. A timing run on 2026-12-05 (Apple M4 Pro, Debug test build, one thread, no lock contention, 1 000 000 calls) measured:
+
+| Tree | Time for each call |
+|---|---|
+| 601 processes, chains of depth 10 | 143–148 ns |
+| one chain of depth 64 (`maximumAncestorDepth`) | 121–138 ns |
+| identity not in the tree (pid index lookup, empty result) | 273–279 ns |
+
+The run did not measure a Release build or contention with `insert` on the process-tree lock. The timing harness was a temporary test and is not in the repository.
+
 ## Consequences
 
 - ES `es_respond()` is guaranteed to be called in Stage 1 or Stage 2, always before any post-respond work begins. Deadline misses from slow I/O or Swift executor saturation are eliminated.
