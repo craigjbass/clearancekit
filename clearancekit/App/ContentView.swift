@@ -165,7 +165,11 @@ struct ContentView: View {
         }
         .sheet(item: $signatureIssue) { issue in
             DatabaseSignatureIssueView(issue: issue) { approved in
-                xpcClient.resolveSignatureIssue(approved: approved)
+                if approved {
+                    xpcClient.approveSignatureIssue()
+                    return
+                }
+                xpcClient.rejectSignatureIssue()
             }
             .interactiveDismissDisabled()
         }

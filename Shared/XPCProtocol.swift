@@ -413,10 +413,15 @@ public protocol ServiceProtocol {
     func beginMetricsEventStream(withReply reply: @escaping (Bool) -> Void)
     func endMetricsEventStream(withReply reply: @escaping (Bool) -> Void)
 
-    // Database signature issue resolution. Called after the GUI presents the
-    // issue to the user and obtains Touch ID authorisation. If approved is true,
-    // opfilter re-signs the suspect data and loads it. If false, opfilter clears
-    // all user rules and allowlist entries.
+    // Database signature issue resolution. The GUI calls one of these after it
+    // presents the issue to the user and obtains Touch ID authorisation.
+    // approveSignatureIssue: opfilter re-signs the suspect data and loads it.
+    // rejectSignatureIssue: opfilter clears all user rules and allowlist entries.
+    func approveSignatureIssue(withReply reply: @escaping () -> Void)
+    func rejectSignatureIssue(withReply reply: @escaping () -> Void)
+
+    // Replaced by approveSignatureIssue and rejectSignatureIssue. opfilter keeps
+    // this selector for one release so an older app can still call it (AR-16).
     func resolveSignatureIssue(approved: Bool, withReply reply: @escaping () -> Void)
 
     // Returns the current pending signature-issue notification, or nil if no
@@ -487,7 +492,8 @@ public protocol ClientProtocol {
     // whenever it changes. The GUI uses this to show/hide power-user sidebar items.
     func advancedModeEnabledUpdated(_ enabled: Bool)
     // Opfilter calls this when it loads data that cannot be verified. The GUI
-    // must present the issue to the user and call resolveSignatureIssue.
+    // must present the issue to the user and call approveSignatureIssue or
+    // rejectSignatureIssue.
     func signatureIssueDetected(_ issue: SignatureIssueNotification)
     // Opfilter pushes a cumulative metrics snapshot once per second so the GUI
     // can compute per-second rates and render a live throughput graph.

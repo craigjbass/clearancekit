@@ -638,11 +638,22 @@ final class XPCClient: NSObject, ObservableObject {
         }
     }
 
-    func resolveSignatureIssue(approved: Bool) {
+    func approveSignatureIssue() {
         guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: resolveSignatureIssue error: \(error.localizedDescription, privacy: .public)")
+            logger.error("XPCClient: approveSignatureIssue error: \(error.localizedDescription, privacy: .public)")
         }) as? ServiceProtocol else { return }
-        service.resolveSignatureIssue(approved: approved) { [weak self] in
+        service.approveSignatureIssue { [weak self] in
+            Task { @MainActor in
+                self?.pendingSignatureIssue = nil
+            }
+        }
+    }
+
+    func rejectSignatureIssue() {
+        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
+            logger.error("XPCClient: rejectSignatureIssue error: \(error.localizedDescription, privacy: .public)")
+        }) as? ServiceProtocol else { return }
+        service.rejectSignatureIssue { [weak self] in
             Task { @MainActor in
                 self?.pendingSignatureIssue = nil
             }

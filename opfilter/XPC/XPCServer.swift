@@ -890,6 +890,14 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
     }
 
+    func approveSignatureIssue(withReply reply: @escaping () -> Void) {
+        resolveSignatureIssue(approved: true, withReply: reply)
+    }
+
+    func rejectSignatureIssue(withReply reply: @escaping () -> Void) {
+        resolveSignatureIssue(approved: false, withReply: reply)
+    }
+
     func resolveSignatureIssue(approved: Bool, withReply reply: @escaping () -> Void) {
         guard let server else { reply(); return }
         server.serverQueue.async {
