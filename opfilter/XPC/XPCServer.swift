@@ -21,6 +21,7 @@ enum ServerMutationOutcome: Equatable {
     case applied
     case notConfigured
     case duplicateID
+    case jailFlagWriteFailed
 }
 
 final class XPCServer: NSObject, @unchecked Sendable {
@@ -148,22 +149,38 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func setJailEnabled(_ enabled: Bool) -> ServerMutationOutcome {
         guard let context else { return notConfigured("setJailEnabled") }
+        let flagWrite = enabled ? createJailEnabledFlag() : removeJailEnabledFlag()
+        guard flagWrite == .applied else { return flagWrite }
         if enabled {
-            if !FileManager.default.createFile(atPath: jailEnabledFile.path, contents: nil) {
-                logger.error("XPCServer: Failed to create jail-enabled flag file")
-            }
-            let rules = context.policyRepository.mergedJailRules()
-            context.jailAdapter.start(initialRules: rules)
+            context.jailAdapter.start(initialRules: context.policyRepository.mergedJailRules())
         } else {
-            do {
-                try FileManager.default.removeItem(at: jailEnabledFile)
-            } catch {
-                logger.error("XPCServer: Failed to remove jail-enabled flag file — the jail starts again at next launch: \(String(describing: error), privacy: .private)")
-            }
             context.jailAdapter.stop()
         }
         broadcaster.broadcastToAllClients { $0.jailEnabledUpdated(enabled) }
         return .applied
+    }
+
+    private func createJailEnabledFlag() -> ServerMutationOutcome {
+        guard FileManager.default.createFile(atPath: jailEnabledFile.path, contents: nil) else {
+            logger.error("XPCServer: setJailEnabled rejected — failed to create the jail-enabled flag file, so the jail state does not change")
+            return .jailFlagWriteFailed
+        }
+        return .applied
+    }
+
+    private func removeJailEnabledFlag() -> ServerMutationOutcome {
+        do {
+            try FileManager.default.removeItem(at: jailEnabledFile)
+            return .applied
+        } catch CocoaError.fileNoSuchFile {
+            return .applied
+        } catch let error as CocoaError {
+            logger.error("XPCServer: setJailEnabled rejected — failed to remove the jail-enabled flag file, so the jail state does not change: \(String(describing: error), privacy: .private)")
+            return .jailFlagWriteFailed
+        } catch {
+            logger.fault("XPCServer: setJailEnabled rejected — removing the jail-enabled flag file failed with an error that is not a CocoaError, so the jail state does not change: \(String(describing: error), privacy: .private)")
+            return .jailFlagWriteFailed
+        }
     }
 
     fileprivate func setMCPEnabled(_ enabled: Bool) -> ServerMutationOutcome {
