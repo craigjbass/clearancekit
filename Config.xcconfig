@@ -5,8 +5,27 @@
 //
 //   DEVELOPMENT_TEAM = <your team ID>
 //   PRODUCT_BUNDLE_PREFIX = <your bundle identifier prefix>
+//
+// Release builds sign with Developer ID by default. To run an optimised
+// Release build locally with a development certificate, also set:
+//
+//   CODE_SIGN_STYLE[config=Release] = Automatic
+//   CODE_SIGN_IDENTITY[config=Release] = Apple Development
+//   PROVISIONING_PROFILE_SPECIFIER[config=Release] =
+//   CODE_SIGN_INJECT_BASE_ENTITLEMENTS[config=Release] = NO
+//
 
 DEVELOPMENT_TEAM = 37KMK6XFTT
 PRODUCT_BUNDLE_PREFIX = uk.craigbass.clearancekit
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_STYLE[config=Release] = Manual
+
+CODE_SIGN_IDENTITY = Apple Development
+CODE_SIGN_IDENTITY[config=Release] = Developer ID Application
+
+RELEASE_PROVISIONING_PROFILE_SPECIFIER_clearancekit = clearancekit Developer ID
+RELEASE_PROVISIONING_PROFILE_SPECIFIER_opfilter = clearancekit opfilter Developer ID
+PROVISIONING_PROFILE_SPECIFIER[config=Release] = $(RELEASE_PROVISIONING_PROFILE_SPECIFIER_$(TARGET_NAME))
 
 #include? "Config.local.xcconfig"
