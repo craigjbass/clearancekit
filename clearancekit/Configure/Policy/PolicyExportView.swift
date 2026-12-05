@@ -121,7 +121,7 @@ struct PolicyExportView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
         do {
-            let data = try PolicyExportDocument.encode(PolicyExportDocument(rules: selectedRules))
+            let data = try PolicyExportDocument.encode(PolicyExportDocument(rules: selectedRules, exportedAt: Date()))
             try data.write(to: url)
             onDismiss()
         } catch {

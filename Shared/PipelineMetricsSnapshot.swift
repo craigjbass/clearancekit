@@ -29,7 +29,7 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         slowPathProcessedCount: UInt64,
         jailEvaluatedCount: UInt64,
         jailDenyCount: UInt64,
-        timestamp: Date = Date()
+        timestamp: Date
     ) {
         self.eventBufferEnqueueCount = eventBufferEnqueueCount
         self.eventBufferDropCount    = eventBufferDropCount
@@ -44,6 +44,7 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
     }
 
     public required init?(coder: NSCoder) {
+        guard let timestamp = coder.decodeObject(of: NSDate.self, forKey: "timestamp") as Date? else { return nil }
         eventBufferEnqueueCount = UInt64(bitPattern: coder.decodeInt64(forKey: "eventBufferEnqueueCount"))
         eventBufferDropCount    = UInt64(bitPattern: coder.decodeInt64(forKey: "eventBufferDropCount"))
         hotPathProcessedCount   = UInt64(bitPattern: coder.decodeInt64(forKey: "hotPathProcessedCount"))
@@ -53,7 +54,7 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         slowPathProcessedCount  = UInt64(bitPattern: coder.decodeInt64(forKey: "slowPathProcessedCount"))
         jailEvaluatedCount      = UInt64(bitPattern: coder.decodeInt64(forKey: "jailEvaluatedCount"))
         jailDenyCount           = UInt64(bitPattern: coder.decodeInt64(forKey: "jailDenyCount"))
-        timestamp = (coder.decodeObject(of: NSDate.self, forKey: "timestamp") as Date?) ?? Date()
+        self.timestamp = timestamp
     }
 
     public func encode(with coder: NSCoder) {

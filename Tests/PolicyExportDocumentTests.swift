@@ -9,6 +9,8 @@ import Foundation
 @Suite("PolicyExportDocument")
 struct PolicyExportDocumentTests {
 
+    private let exportTime = Date(timeIntervalSince1970: 1_767_225_600)
+
     private let sampleRule = FAARule(
         protectedPathPrefix: "/Users/*/Documents",
         source: .user,
@@ -20,7 +22,7 @@ struct PolicyExportDocumentTests {
 
     @Test("round-trip encode and decode preserves rules")
     func roundTripPreservesRules() throws {
-        let document = PolicyExportDocument(rules: [sampleRule])
+        let document = PolicyExportDocument(rules: [sampleRule], exportedAt: exportTime)
         let data = try PolicyExportDocument.encode(document)
         let decoded = try PolicyExportDocument.decode(from: data)
 
@@ -33,7 +35,7 @@ struct PolicyExportDocumentTests {
 
     @Test("encodes to valid JSON")
     func encodesToValidJSON() throws {
-        let document = PolicyExportDocument(rules: [sampleRule])
+        let document = PolicyExportDocument(rules: [sampleRule], exportedAt: exportTime)
         let data = try PolicyExportDocument.encode(document)
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
 
@@ -41,6 +43,23 @@ struct PolicyExportDocumentTests {
         #expect(json?["schemaVersion"] as? Int == 1)
         #expect(json?["exportedAt"] != nil)
         #expect((json?["rules"] as? [[String: Any]])?.count == 1)
+    }
+
+    @Test("encodes the export time that the caller passes in")
+    func encodesTheGivenExportTime() throws {
+        let document = PolicyExportDocument(rules: [], exportedAt: Date(timeIntervalSince1970: 1_767_225_600))
+        let data = try PolicyExportDocument.encode(document)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+
+        #expect(json?["exportedAt"] as? String == "2026-01-01T00:00:00Z")
+    }
+
+    @Test("decode fails when exportedAt is absent")
+    func decodeFailsWithoutExportedAt() {
+        let documentWithoutExportTime = Data(#"{"schemaVersion":1,"rules":[]}"#.utf8)
+        #expect(throws: DecodingError.self) {
+            try PolicyExportDocument.decode(from: documentWithoutExportTime)
+        }
     }
 
     @Test("decode fails for malformed JSON")
@@ -61,7 +80,7 @@ struct PolicyExportDocumentTests {
                 allowedSignatures: [ProcessSignature(teamID: appleTeamID, signingID: "*")]
             )
         ]
-        let document = PolicyExportDocument(rules: rules)
+        let document = PolicyExportDocument(rules: rules, exportedAt: exportTime)
         let data = try PolicyExportDocument.encode(document)
         let decoded = try PolicyExportDocument.decode(from: data)
 
@@ -72,7 +91,7 @@ struct PolicyExportDocumentTests {
 
     @Test("empty rules list round-trips correctly")
     func emptyRulesRoundTrip() throws {
-        let document = PolicyExportDocument(rules: [])
+        let document = PolicyExportDocument(rules: [], exportedAt: exportTime)
         let data = try PolicyExportDocument.encode(document)
         let decoded = try PolicyExportDocument.decode(from: data)
 
@@ -92,7 +111,7 @@ struct PolicyExportDocumentTests {
             allowedSignatures: [ProcessSignature(teamID: appleTeamID, signingID: "com.apple.opendirectoryd")],
             enforceOnWriteOnly: true
         )
-        let document = PolicyExportDocument(rules: [rule])
+        let document = PolicyExportDocument(rules: [rule], exportedAt: exportTime)
         let data = try PolicyExportDocument.encode(document)
         let decoded = try PolicyExportDocument.decode(from: data)
 

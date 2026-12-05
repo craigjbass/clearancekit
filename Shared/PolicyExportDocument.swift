@@ -11,9 +11,9 @@ public struct PolicyExportDocument: Codable {
     public let exportedAt: Date
     public let rules: [FAARule]
 
-    public init(rules: [FAARule]) {
+    public init(rules: [FAARule], exportedAt: Date) {
         self.schemaVersion = 1
-        self.exportedAt = Date()
+        self.exportedAt = exportedAt
         self.rules = rules
     }
 
