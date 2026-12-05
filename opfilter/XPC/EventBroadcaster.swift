@@ -63,12 +63,13 @@ final class EventBroadcaster: @unchecked Sendable {
 
     // MARK: - Allow-event stream subscription
 
-    @discardableResult
-    func beginAllowStream(for connection: NSXPCConnection) -> [FolderOpenEvent] {
-        storage.withLock { state in
+    /// Subscribes the connection to allow events and delivers the recent allow events to it, newest first.
+    func beginAllowStream(for connection: NSXPCConnection) {
+        let backfill = storage.withLock { state -> [FolderOpenEvent] in
             state.allowStreamClients.insert(ObjectIdentifier(connection))
             return state.recentEvents.filter(\.accessAllowed).reversed()
         }
+        deliver(backfill, to: connection)
     }
 
     func endAllowStream(for connection: NSXPCConnection) {
@@ -83,17 +84,24 @@ final class EventBroadcaster: @unchecked Sendable {
 
     // MARK: - Quiet-deny stream subscription
 
-    @discardableResult
-    func beginQuietStream(for connection: NSXPCConnection) -> [FolderOpenEvent] {
-        storage.withLock { state in
+    /// Subscribes the connection to quiet denies and delivers the recent quiet denies to it, newest first.
+    func beginQuietStream(for connection: NSXPCConnection) {
+        let backfill = storage.withLock { state -> [FolderOpenEvent] in
             state.quietStreamClients.insert(ObjectIdentifier(connection))
             return state.recentEvents.filter(\.isQuietDeny).reversed()
         }
+        deliver(backfill, to: connection)
     }
 
     func endQuietStream(for connection: NSXPCConnection) {
         storage.withLock { state in
             state.quietStreamClients.remove(ObjectIdentifier(connection))
+        }
+    }
+
+    private func deliver(_ backfill: [FolderOpenEvent], to connection: NSXPCConnection) {
+        for event in backfill {
+            deliverFolderOpened(connection, event)
         }
     }
 

@@ -195,9 +195,10 @@ struct EventBroadcasterTests {
 
     // MARK: - Allow event filtering
 
-    @Test("beginAllowStream returns allow-only events from ring buffer newest-first")
-    func beginAllowStreamReturnsBackfill() {
-        let broadcaster = EventBroadcaster()
+    @Test("beginAllowStream delivers allow-only events from ring buffer newest-first")
+    func beginAllowStreamDeliversBackfill() {
+        let recorder = FakeDeliveryRecorder()
+        let broadcaster = EventBroadcaster(deliverFolderOpened: recorder.deliver)
         let conn = NSXPCConnection()
         broadcaster.addClient(conn)
 
@@ -209,11 +210,26 @@ struct EventBroadcasterTests {
         broadcaster.broadcast(allowOld)
         broadcaster.broadcast(allowNew)
 
-        let backfill = broadcaster.beginAllowStream(for: conn)
+        broadcaster.beginAllowStream(for: conn)
 
-        #expect(backfill.count == 2)
-        #expect(backfill[0].eventID == allowNew.eventID)
-        #expect(backfill[1].eventID == allowOld.eventID)
+        #expect(recorder.eventIDs(deliveredTo: conn) == [deny.eventID, allowNew.eventID, allowOld.eventID])
+    }
+
+    @Test("beginAllowStream delivers the backfill only to the subscribing connection")
+    func beginAllowStreamDeliversBackfillOnlyToSubscriber() {
+        let recorder = FakeDeliveryRecorder()
+        let broadcaster = EventBroadcaster(deliverFolderOpened: recorder.deliver)
+        let subscriber = NSXPCConnection()
+        let other = NSXPCConnection()
+        broadcaster.addClient(subscriber)
+        broadcaster.addClient(other)
+        let allow = FolderOpenEvent(path: "/allow", timestamp: Date(), processID: 2, processPath: "/p", accessAllowed: true, notificationPolicy: .notify)
+        broadcaster.broadcast(allow)
+
+        broadcaster.beginAllowStream(for: subscriber)
+
+        #expect(recorder.eventIDs(deliveredTo: subscriber) == [allow.eventID])
+        #expect(recorder.eventIDs(deliveredTo: other).isEmpty)
     }
 
     @Test("allow events are stored in ring buffer even without subscribers")
@@ -282,11 +298,11 @@ struct EventBroadcasterTests {
         #expect(recorder.eventIDs(deliveredTo: unsubscribed) == [event.eventID])
     }
 
-    @Test("beginQuietStream returns recent quiet denies newest-first and no other events")
-    func beginQuietStreamReturnsQuietDenyBackfill() {
-        let broadcaster = EventBroadcaster()
+    @Test("beginQuietStream delivers recent quiet denies newest-first and no other events")
+    func beginQuietStreamDeliversQuietDenyBackfill() {
+        let recorder = FakeDeliveryRecorder()
+        let broadcaster = EventBroadcaster(deliverFolderOpened: recorder.deliver)
         let conn = NSXPCConnection()
-        broadcaster.addClient(conn)
         let quietOld = makeQuietDeny(path: "/old", timestamp: Date(timeIntervalSince1970: 1))
         let notifyDeny = makeNotifyDeny(timestamp: Date(timeIntervalSince1970: 2))
         let allow = makeEvent()
@@ -294,10 +310,11 @@ struct EventBroadcasterTests {
         for event in [quietOld, notifyDeny, allow, quietNew] {
             broadcaster.broadcast(event)
         }
+        broadcaster.addClient(conn)
 
-        let backfill = broadcaster.beginQuietStream(for: conn)
+        broadcaster.beginQuietStream(for: conn)
 
-        #expect(backfill.map(\.eventID) == [quietNew.eventID, quietOld.eventID])
+        #expect(recorder.eventIDs(deliveredTo: conn) == [quietNew.eventID, quietOld.eventID])
     }
 
     @Test("quiet deny stops being delivered after endQuietStream")
@@ -331,14 +348,16 @@ struct EventBroadcasterTests {
 
     @Test("quiet deny is stored in history even without subscribers")
     func quietDenyStoredInHistoryWithoutSubscribers() {
-        let broadcaster = EventBroadcaster()
+        let recorder = FakeDeliveryRecorder()
+        let broadcaster = EventBroadcaster(deliverFolderOpened: recorder.deliver)
         let conn = NSXPCConnection()
-        broadcaster.addClient(conn)
         let event = makeQuietDeny()
-
         broadcaster.broadcast(event)
+        broadcaster.addClient(conn)
 
-        #expect(broadcaster.beginQuietStream(for: conn).map(\.eventID) == [event.eventID])
+        broadcaster.beginQuietStream(for: conn)
+
+        #expect(recorder.eventIDs(deliveredTo: conn) == [event.eventID])
     }
 
     @Test("recentEvents(for:) excludes quiet denies for an unsubscribed connection")

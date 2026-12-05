@@ -241,7 +241,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         _ = metricsBroadcaster.removeClient(connection)
     }
 
-    fileprivate func beginAllowStream(for connection: NSXPCConnection) -> [FolderOpenEvent] {
+    fileprivate func beginAllowStream(for connection: NSXPCConnection) {
         broadcaster.beginAllowStream(for: connection)
     }
 
@@ -249,7 +249,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         broadcaster.endAllowStream(for: connection)
     }
 
-    fileprivate func beginQuietStream(for connection: NSXPCConnection) -> [FolderOpenEvent] {
+    fileprivate func beginQuietStream(for connection: NSXPCConnection) {
         broadcaster.beginQuietStream(for: connection)
     }
 
@@ -837,18 +837,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
     func beginAllowEventStream(withReply reply: @escaping (Bool) -> Void) {
         guard let conn = connection, let server else { reply(false); return }
         server.serverQueue.async {
-            let backfill = server.beginAllowStream(for: conn)
-            guard let proxy = conn.remoteObjectProxy as? ClientProtocol else {
-                reply(true)
-                return
-            }
-            let batchSize = 50
-            for batchStart in stride(from: 0, to: backfill.count, by: batchSize) {
-                let batchEnd = min(batchStart + batchSize, backfill.count)
-                for event in backfill[batchStart..<batchEnd] {
-                    proxy.folderOpened(event)
-                }
-            }
+            server.beginAllowStream(for: conn)
             reply(true)
         }
     }
@@ -864,18 +853,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
     func beginQuietEventStream(withReply reply: @escaping (Bool) -> Void) {
         guard let conn = connection, let server else { reply(false); return }
         server.serverQueue.async {
-            let backfill = server.beginQuietStream(for: conn)
-            guard let proxy = conn.remoteObjectProxy as? ClientProtocol else {
-                reply(true)
-                return
-            }
-            let batchSize = 50
-            for batchStart in stride(from: 0, to: backfill.count, by: batchSize) {
-                let batchEnd = min(batchStart + batchSize, backfill.count)
-                for event in backfill[batchStart..<batchEnd] {
-                    proxy.folderOpened(event)
-                }
-            }
+            server.beginQuietStream(for: conn)
             reply(true)
         }
     }
