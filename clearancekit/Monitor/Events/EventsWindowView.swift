@@ -135,6 +135,7 @@ struct EventsWindowView: View {
 // MARK: - EventRow
 
 struct EventRow: View {
+    @EnvironmentObject private var protectionStore: AppProtectionStore
     let event: FolderOpenEvent
     let isHighlighted: Bool
     @State private var allowedItems: Set<String> = []
@@ -199,7 +200,7 @@ struct EventRow: View {
 
     private var matchedSource: (name: String, icon: NSImage)? {
         guard let rule = matchedRule else { return nil }
-        let allProtections = AppProtectionStore.shared.protections + AppProtectionStore.shared.managedProtections
+        let allProtections = protectionStore.protections + protectionStore.managedProtections
         if let protection = allProtections.first(where: { $0.ruleIDs.contains(rule.id) }) {
             return (protection.appName, protection.icon)
         }

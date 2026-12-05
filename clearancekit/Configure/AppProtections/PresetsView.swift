@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 
 struct PresetsView: View {
     @StateObject private var policyStore = PolicyStore.shared
-    @StateObject private var protectionStore = AppProtectionStore.shared
+    @EnvironmentObject private var protectionStore: AppProtectionStore
     @State private var errorMessage: String?
     @State private var isUpdatingAll = false
     @State private var showAppPicker = false
@@ -218,6 +218,7 @@ private struct BundleProtectionToggleRow: View {
 // MARK: - DiscoverySessionRow
 
 struct DiscoverySessionRow: View {
+    @EnvironmentObject private var protectionStore: AppProtectionStore
     @ObservedObject var session: DiscoverySession
     @State private var isFinalizing = false
     @State private var finalizeError: Error? = nil
@@ -242,7 +243,7 @@ struct DiscoverySessionRow: View {
                 }
                 Spacer()
                 Button("Cancel") {
-                    AppProtectionStore.shared.cancelDiscovery()
+                    protectionStore.cancelDiscovery()
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
@@ -302,7 +303,7 @@ struct DiscoverySessionRow: View {
                     Task {
                         defer { isFinalizing = false }
                         do {
-                            try await AppProtectionStore.shared.finalizeDiscovery(finalDraft, for: session)
+                            try await protectionStore.finalizeDiscovery(finalDraft, for: session)
                         } catch {
                             if !BiometricAuth.isUserCancellation(error) { finalizeError = error }
                         }
@@ -340,6 +341,7 @@ struct DiscoverySessionRow: View {
 // MARK: - CustomProtectionRow
 
 private struct CustomProtectionRow: View {
+    @EnvironmentObject private var protectionStore: AppProtectionStore
     let protection: AppProtection
     @State private var isToggling = false
     @State private var isUpdating = false
@@ -372,7 +374,7 @@ private struct CustomProtectionRow: View {
             Button {
                 Task {
                     do {
-                        try await AppProtectionStore.shared.remove(protection)
+                        try await protectionStore.remove(protection)
                     } catch {
                         if !BiometricAuth.isUserCancellation(error) { authError = error }
                     }
@@ -397,7 +399,7 @@ private struct CustomProtectionRow: View {
                 Task {
                     defer { isUpdating = false }
                     do {
-                        try await AppProtectionStore.shared.update(protection, from: updatedDraft)
+                        try await protectionStore.update(protection, from: updatedDraft)
                     } catch {
                         if !BiometricAuth.isUserCancellation(error) { authError = error }
                     }
@@ -447,9 +449,9 @@ private struct CustomProtectionRow: View {
             defer { isToggling = false }
             do {
                 if on {
-                    try await AppProtectionStore.shared.enable(protection)
+                    try await protectionStore.enable(protection)
                 } else {
-                    try await AppProtectionStore.shared.disable(protection)
+                    try await protectionStore.disable(protection)
                 }
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { authError = error }

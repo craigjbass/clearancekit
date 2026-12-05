@@ -22,7 +22,7 @@ private enum ClearanceKitExportStep: Int, ExportStep {
 
 struct ClearanceKitExportView: View {
     @StateObject private var policyStore      = PolicyStore.shared
-    @StateObject private var protectionStore  = AppProtectionStore.shared
+    @EnvironmentObject private var protectionStore: AppProtectionStore
     @StateObject private var jailStore        = JailStore.shared
     @StateObject private var allowlistStore   = AllowlistStore.shared
 

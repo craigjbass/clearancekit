@@ -16,6 +16,7 @@ final class AppComposition {
     let navigation: NavigationState
     let xpcClient: XPCClient
     let systemExtensionManager: SystemExtensionManager
+    let protectionStore: AppProtectionStore
     let mcpSessionStore: MCPSessionStore
     let mcpQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mcp", qos: .utility)
     let mcpServer: MCPServer
@@ -24,6 +25,7 @@ final class AppComposition {
         navigation = NavigationState()
         xpcClient = XPCClient.shared
         systemExtensionManager = SystemExtensionManager(xpcClient: xpcClient)
+        protectionStore = AppProtectionStore(policyStore: PolicyStore.shared, xpcClient: xpcClient)
         mcpSessionStore = MCPSessionStore()
         mcpServer = MCPServer(
             queue: mcpQueue,
@@ -38,6 +40,7 @@ extension View {
             .environmentObject(composition.navigation)
             .environmentObject(composition.xpcClient)
             .environmentObject(composition.systemExtensionManager)
+            .environmentObject(composition.protectionStore)
             .environmentObject(composition.mcpSessionStore)
     }
 }

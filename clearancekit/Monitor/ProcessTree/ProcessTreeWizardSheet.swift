@@ -7,6 +7,7 @@ import AppKit
 import SwiftUI
 
 struct ProcessTreeWizardSheet: View {
+    @EnvironmentObject private var protectionStore: AppProtectionStore
     let process: RunningProcessInfo
     @Environment(\.dismiss) private var dismiss
 
@@ -62,7 +63,7 @@ struct ProcessTreeWizardSheet: View {
                     initialDraft: draft,
                     saveLabel: "Create Protection"
                 ) { finalDraft in
-                    saveThenDismiss { try await AppProtectionStore.shared.create(from: finalDraft) }
+                    saveThenDismiss { try await protectionStore.create(from: finalDraft) }
                 } onCancel: {
                     destination = nil
                 }
@@ -86,7 +87,7 @@ struct ProcessTreeWizardSheet: View {
         }
 
         // No auto-detectable paths — hand off to the normal discovery-session flow.
-        saveThenDismiss { try await AppProtectionStore.shared.add(from: bundleURL) }
+        saveThenDismiss { try await protectionStore.add(from: bundleURL) }
     }
 
     private var isInAppBundle: Bool {

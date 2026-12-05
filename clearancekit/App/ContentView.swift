@@ -50,7 +50,7 @@ struct ContentView: View {
     @StateObject private var xpcClient = XPCClient.shared
     @EnvironmentObject private var extensionManager: SystemExtensionManager
     @EnvironmentObject private var nav: NavigationState
-    @StateObject private var protectionStore = AppProtectionStore.shared
+    @EnvironmentObject private var protectionStore: AppProtectionStore
     @ObservedObject private var policyStore = PolicyStore.shared
     @State private var signatureIssue: PendingSignatureIssue? = nil
     @StateObject private var settingGate = WriteInProgressGate()
@@ -177,7 +177,7 @@ struct ContentView: View {
         }
         // The binding setter is intentionally a no-op: interactive dismissal is disabled,
         // and the sheet is dismissed only by the Cancel/Finalize actions in DiscoverySessionRow,
-        // which call AppProtectionStore.shared.cancelDiscovery() or finalizeDiscovery(_:for:).
+        // which call AppProtectionStore.cancelDiscovery() or finalizeDiscovery(_:for:).
         .sheet(item: Binding(get: { protectionStore.activeDiscovery }, set: { _ in })) { session in
             DiscoverySessionRow(session: session)
                 .padding()

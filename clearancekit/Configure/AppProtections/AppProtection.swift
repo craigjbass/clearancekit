@@ -137,13 +137,15 @@ final class DiscoverySession: ObservableObject, Identifiable {
     private var seenPaths: Set<String> = []
     private var signaturesByPath: [String: Set<ProcessSignature>] = [:]
     private var previousEventCount = 0
+    private let xpcClient: XPCClient
 
-    init(appInfo: AppBundleInfo) {
+    init(appInfo: AppBundleInfo, xpcClient: XPCClient) {
         self.appInfo = appInfo
-        XPCClient.shared.clearEvents()
+        self.xpcClient = xpcClient
+        xpcClient.clearEvents()
         subscribe()
         startTimer()
-        XPCClient.shared.beginDiscovery()
+        xpcClient.beginDiscovery()
     }
 
     func complete() {
@@ -151,7 +153,7 @@ final class DiscoverySession: ObservableObject, Identifiable {
         timer = nil
         cancellable = nil
         isComplete = true
-        XPCClient.shared.endDiscovery()
+        xpcClient.endDiscovery()
     }
 
     func buildDraft() -> ProtectionDraft {
@@ -166,7 +168,7 @@ final class DiscoverySession: ObservableObject, Identifiable {
     }
 
     private func subscribe() {
-        cancellable = XPCClient.shared.$events
+        cancellable = xpcClient.$events
             .sink { [weak self] events in
                 Task { @MainActor [weak self] in self?.ingest(events) }
             }

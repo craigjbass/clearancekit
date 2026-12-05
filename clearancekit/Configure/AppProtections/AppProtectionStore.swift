@@ -11,8 +11,6 @@ nonisolated(unsafe) private let logger = Logger(subsystem: "uk.craigbass.clearan
 
 @MainActor
 final class AppProtectionStore: ObservableObject {
-    static let shared = AppProtectionStore()
-
     /// User-created app protections persisted in UserDefaults.
     @Published private(set) var protections: [AppProtection] = []
 
@@ -23,10 +21,14 @@ final class AppProtectionStore: ObservableObject {
         didSet { forwardDiscoveryChanges() }
     }
 
+    private let policyStore: PolicyStore
+    private let xpcClient: XPCClient
     private let storageKey = "AppProtections"
     private var discoveryCancellable: AnyCancellable?
 
-    private init() {
+    init(policyStore: PolicyStore, xpcClient: XPCClient) {
+        self.policyStore = policyStore
+        self.xpcClient = xpcClient
         load()
         managedProtections = ManagedAppProtectionLoader.load()
     }
@@ -47,7 +49,7 @@ final class AppProtectionStore: ObservableObject {
 
         let rules = AppBundleIntrospector.generateRules(from: info)
         guard !rules.isEmpty else {
-            activeDiscovery = DiscoverySession(appInfo: info)
+            activeDiscovery = DiscoverySession(appInfo: info, xpcClient: xpcClient)
             return
         }
 
@@ -61,7 +63,7 @@ final class AppProtectionStore: ObservableObject {
             snapshotRules: rules
         )
 
-        try await PolicyStore.shared.addAll(rules, reason: "Protect \(info.appName)")
+        try await policyStore.addAll(rules, reason: "Protect \(info.appName)")
         protections.append(protection)
         save()
     }
@@ -79,7 +81,7 @@ final class AppProtectionStore: ObservableObject {
             snapshotRules: rules.isEmpty ? nil : rules
         )
         if !rules.isEmpty {
-            try await PolicyStore.shared.addAll(rules, reason: "Protect \(info.appName)")
+            try await policyStore.addAll(rules, reason: "Protect \(info.appName)")
         }
         protections.append(protection)
         save()
@@ -99,7 +101,7 @@ final class AppProtectionStore: ObservableObject {
             snapshotRules: rules
         )
 
-        try await PolicyStore.shared.addAll(rules, reason: "Protect \(session.appInfo.appName)")
+        try await policyStore.addAll(rules, reason: "Protect \(session.appInfo.appName)")
         protections.append(protection)
         save()
         session.complete()
@@ -113,9 +115,9 @@ final class AppProtectionStore: ObservableObject {
 
         if protections[index].isEnabled {
             let oldRules = protections[index].ruleIDs.compactMap { ruleID in
-                PolicyStore.shared.userRules.first { $0.id == ruleID }
+                policyStore.userRules.first { $0.id == ruleID }
             }
-            try await PolicyStore.shared.replaceAll(oldRules, with: newRules, reason: "Update \(protection.appName) protection")
+            try await policyStore.replaceAll(oldRules, with: newRules, reason: "Update \(protection.appName) protection")
         } else {
             try await BiometricAuth.authenticate(reason: "Update \(protection.appName) protection")
         }
@@ -134,41 +136,41 @@ final class AppProtectionStore: ObservableObject {
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
         guard let snapshot = protections[index].snapshotRules else { return }
 
-        try await PolicyStore.shared.addAll(snapshot, reason: "Enable \(protection.appName) protection")
+        try await policyStore.addAll(snapshot, reason: "Enable \(protection.appName) protection")
         protections[index].isEnabled = true
         save()
     }
 
     func disable(_ protection: AppProtection) async throws {
-        guard XPCClient.shared.isConnected else { throw AppProtectionError.notConnected }
+        guard xpcClient.isConnected else { throw AppProtectionError.notConnected }
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
 
         // Snapshot current rules to preserve any modifications (e.g. signing IDs added from events)
         let currentRules = protections[index].ruleIDs.compactMap { ruleID in
-            PolicyStore.shared.userRules.first { $0.id == ruleID }
+            policyStore.userRules.first { $0.id == ruleID }
         }
         guard currentRules.count == protections[index].ruleIDs.count else {
             throw AppProtectionError.notConnected
         }
         protections[index].snapshotRules = currentRules
 
-        try await PolicyStore.shared.removeAll(currentRules, reason: "Disable \(protection.appName) protection")
+        try await policyStore.removeAll(currentRules, reason: "Disable \(protection.appName) protection")
         protections[index].isEnabled = false
         save()
     }
 
     func remove(_ protection: AppProtection) async throws {
-        guard XPCClient.shared.isConnected else { throw AppProtectionError.notConnected }
+        guard xpcClient.isConnected else { throw AppProtectionError.notConnected }
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
 
         if protections[index].isEnabled {
             let currentRules = protections[index].ruleIDs.compactMap { ruleID in
-                PolicyStore.shared.userRules.first { $0.id == ruleID }
+                policyStore.userRules.first { $0.id == ruleID }
             }
             guard currentRules.count == protections[index].ruleIDs.count else {
                 throw AppProtectionError.notConnected
             }
-            try await PolicyStore.shared.removeAll(currentRules, reason: "Remove \(protection.appName) protection")
+            try await policyStore.removeAll(currentRules, reason: "Remove \(protection.appName) protection")
         }
 
         protections.remove(at: index)
