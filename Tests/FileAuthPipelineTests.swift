@@ -512,6 +512,58 @@ struct FileAuthPipelineTests {
         return (allowedResult.withLock { $0 }, postedDecision.withLock { $0 })
     }
 
+    @Test("an allow decided while the policy changes is not cached")
+    func allowDecidedDuringPolicyChangeIsNotCached() {
+        let policyGeneration = PolicyGeneration()
+        let responded = DispatchSemaphore(value: 0)
+        let cached = OSAllocatedUnfairLock(initialState: true)
+
+        let pipeline = FileAuthPipeline(
+            processTree: FakePipelineProcessTree(),
+            rulesProvider: {
+                policyGeneration.advance()
+                return []
+            },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            policyGeneration: policyGeneration
+        )
+        pipeline.start()
+
+        pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, cache in
+            cached.withLock { $0 = cache }
+            responded.signal()
+        })
+        responded.wait()
+
+        #expect(cached.withLock { $0 } == false)
+    }
+
+    @Test("an allow decided with an unchanged policy is cached")
+    func allowDecidedWithUnchangedPolicyIsCached() {
+        let responded = DispatchSemaphore(value: 0)
+        let cached = OSAllocatedUnfairLock(initialState: false)
+
+        let pipeline = FileAuthPipeline(
+            processTree: FakePipelineProcessTree(),
+            rulesProvider: { [] },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            policyGeneration: PolicyGeneration()
+        )
+        pipeline.start()
+
+        pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, cache in
+            cached.withLock { $0 = cache }
+            responded.signal()
+        })
+        responded.wait()
+
+        #expect(cached.withLock { $0 } == true)
+    }
+
     @Test("metrics counters are accurate across multiple events")
     func metricsAccuracy() {
         let processTree = FakePipelineProcessTree()

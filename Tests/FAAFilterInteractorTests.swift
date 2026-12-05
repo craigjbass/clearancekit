@@ -47,7 +47,8 @@ private func makeFAAInteractor(
     allowlist: [AllowlistEntry] = [],
     ancestorAllowlist: [AncestorAllowlistEntry] = [],
     processTree: ProcessTreeProtocol,
-    processTreeQueue: DispatchQueue = DispatchQueue(label: "test.process-tree")
+    processTreeQueue: DispatchQueue = DispatchQueue(label: "test.process-tree"),
+    policyGeneration: PolicyGeneration = PolicyGeneration()
 ) -> FAAFilterInteractor {
     let allowlistState = AllowlistState(initialAllowlist: allowlist, initialAncestorAllowlist: ancestorAllowlist)
     let postRespondHandler = PostRespondHandler(quietListProvider: { [] })
@@ -57,7 +58,8 @@ private func makeFAAInteractor(
         rulesProvider: { ref.value?.currentRules() ?? [] },
         allowlistProvider: { allowlistState.currentAllowlist() },
         ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
-        postRespond: { _, _, _, _ in }
+        postRespond: { _, _, _, _ in },
+        policyGeneration: policyGeneration
     )
     let interactor = FAAFilterInteractor(
         initialRules: rules,
@@ -65,7 +67,8 @@ private func makeFAAInteractor(
         processTree: processTree,
         pipeline: pipeline,
         processTreeQueue: processTreeQueue,
-        postRespondHandler: postRespondHandler
+        postRespondHandler: postRespondHandler,
+        policyGeneration: policyGeneration
     )
     ref.value = interactor
     pipeline.start()
@@ -450,5 +453,43 @@ struct FAAFilterInteractorTests {
         }
 
         #expect(allowed == true)
+    }
+}
+
+// MARK: - Policy generation
+
+@Suite("FAAFilterInteractor policy generation")
+struct FAAFilterInteractorPolicyGenerationTests {
+    @Test("a policy update changes the policy generation")
+    func policyUpdateChangesGeneration() {
+        let policyGeneration = PolicyGeneration()
+        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let before = policyGeneration.snapshot()
+
+        interactor.updatePolicy([])
+
+        #expect(policyGeneration.snapshot() != before)
+    }
+
+    @Test("an allowlist update changes the policy generation")
+    func allowlistUpdateChangesGeneration() {
+        let policyGeneration = PolicyGeneration()
+        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let before = policyGeneration.snapshot()
+
+        interactor.updateAllowlist([])
+
+        #expect(policyGeneration.snapshot() != before)
+    }
+
+    @Test("an ancestor allowlist update changes the policy generation")
+    func ancestorAllowlistUpdateChangesGeneration() {
+        let policyGeneration = PolicyGeneration()
+        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let before = policyGeneration.snapshot()
+
+        interactor.updateAncestorAllowlist([])
+
+        #expect(policyGeneration.snapshot() != before)
     }
 }

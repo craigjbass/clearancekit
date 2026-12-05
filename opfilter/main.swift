@@ -97,6 +97,7 @@ let bundleProtectionEvaluator = BundleProtectionEvaluator(
 )
 
 let faaInteractorRef = WeakBox<FAAFilterInteractor>()
+let policyGeneration = PolicyGeneration()
 let pipeline = FileAuthPipeline(
     processTree: processTree,
     rulesProvider: { faaInteractorRef.value?.currentRules() ?? [] },
@@ -127,7 +128,8 @@ let pipeline = FileAuthPipeline(
     slowWorkerSemaphore: slowWorkerSemaphore,
     eventSignal: eventSignal,
     slowSignal: slowSignal,
-    bundleProtectionEvaluator: bundleProtectionEvaluator
+    bundleProtectionEvaluator: bundleProtectionEvaluator,
+    policyGeneration: policyGeneration
 )
 let faaInteractor = FAAFilterInteractor(
     initialRules: faaPolicy,
@@ -135,7 +137,8 @@ let faaInteractor = FAAFilterInteractor(
     processTree: processTree,
     pipeline: pipeline,
     processTreeQueue: processTreeQueue,
-    postRespondHandler: postRespondHandler
+    postRespondHandler: postRespondHandler,
+    policyGeneration: policyGeneration
 )
 faaInteractorRef.value = faaInteractor
 pipeline.start()

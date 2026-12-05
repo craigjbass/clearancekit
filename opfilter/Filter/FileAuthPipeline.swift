@@ -40,6 +40,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let slowSignal: DispatchSemaphore
     private let metricsStorage: OSAllocatedUnfairLock<PipelineMetrics>
     private let bundleProtectionEvaluator: BundleProtectionEvaluator?
+    private let policyGeneration: PolicyGeneration
 
     init(
         processTree: ProcessTreeProtocol,
@@ -56,7 +57,8 @@ final class FileAuthPipeline: @unchecked Sendable {
         slowWorkerSemaphore: DispatchSemaphore = DispatchSemaphore(value: 2),
         eventSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
         slowSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
-        bundleProtectionEvaluator: BundleProtectionEvaluator? = nil
+        bundleProtectionEvaluator: BundleProtectionEvaluator? = nil,
+        policyGeneration: PolicyGeneration = PolicyGeneration()
     ) {
         self.eventBuffer = BoundedQueue(capacity: eventBufferCapacity)
         self.slowQueue = BoundedQueue(capacity: slowQueueCapacity)
@@ -74,6 +76,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.slowSignal = slowSignal
         self.metricsStorage = OSAllocatedUnfairLock(initialState: PipelineMetrics())
         self.bundleProtectionEvaluator = bundleProtectionEvaluator
+        self.policyGeneration = policyGeneration
     }
 
     // MARK: - Lifecycle
@@ -165,12 +168,13 @@ final class FileAuthPipeline: @unchecked Sendable {
     private func processHotPath(_ event: FileAuthEvent) {
         metricsStorage.withLock { $0.hotPathProcessedCount += 1 }
 
+        let policySnapshot = policyGeneration.snapshot()
         let allowlist = allowlistProvider()
         let ancestorAllowlist = ancestorAllowlistProvider()
         let rules = rulesProvider()
 
         if isGloballyAllowed(allowlist: allowlist, processPath: event.processPath, signingID: event.signingID, teamID: event.teamID) {
-            event.respond(true, allowIsCacheable(for: event, rules: rules))
+            policyGeneration.respondAllow(to: event, cacheable: allowIsCacheable(for: event, rules: rules), decidedAt: policySnapshot)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             let ancestors = processTree.ancestors(of: event.processIdentity)
             postRespondHandler(event, .globallyAllowed, ancestors, 0)
@@ -192,7 +196,7 @@ final class FileAuthPipeline: @unchecked Sendable {
 
         switch classification {
         case .noRuleApplies:
-            event.respond(true, allowIsCacheable(for: event, rules: rules))
+            policyGeneration.respondAllow(to: event, cacheable: allowIsCacheable(for: event, rules: rules), decidedAt: policySnapshot)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             let ancestors = processTree.ancestors(of: event.processIdentity)
             postRespondHandler(event, .noRuleApplies, ancestors, 0)

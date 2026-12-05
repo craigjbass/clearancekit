@@ -19,6 +19,7 @@ final class FAAFilterInteractor: @unchecked Sendable {
     private let processTree: ProcessTreeProtocol
     private let processTreeQueue: DispatchQueue
     private let postRespondHandler: PostRespondHandler
+    private let policyGeneration: PolicyGeneration
     let pipeline: FileAuthPipeline
 
     init(
@@ -27,7 +28,8 @@ final class FAAFilterInteractor: @unchecked Sendable {
         processTree: ProcessTreeProtocol,
         pipeline: FileAuthPipeline,
         processTreeQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.process-tree", qos: .userInitiated),
-        postRespondHandler: PostRespondHandler
+        postRespondHandler: PostRespondHandler,
+        policyGeneration: PolicyGeneration
     ) {
         self.rulesStorage = OSAllocatedUnfairLock(initialState: initialRules)
         self.allowlistState = allowlistState
@@ -35,6 +37,7 @@ final class FAAFilterInteractor: @unchecked Sendable {
         self.pipeline = pipeline
         self.processTreeQueue = processTreeQueue
         self.postRespondHandler = postRespondHandler
+        self.policyGeneration = policyGeneration
     }
 
     func currentRules() -> [FAARule] {
@@ -51,14 +54,17 @@ final class FAAFilterInteractor: @unchecked Sendable {
 
     func updatePolicy(_ rules: [FAARule]) {
         rulesStorage.withLock { $0 = rules }
+        policyGeneration.advance()
     }
 
     func updateAllowlist(_ entries: [AllowlistEntry]) {
         allowlistState.updateAllowlist(entries)
+        policyGeneration.advance()
     }
 
     func updateAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) {
         allowlistState.updateAncestorAllowlist(entries)
+        policyGeneration.advance()
     }
 
     func handleFileAuth(_ fileEvent: FileAuthEvent) {
