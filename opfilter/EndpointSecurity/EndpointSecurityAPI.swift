@@ -20,6 +20,8 @@ protocol EndpointSecurityAPI {
     func releaseMessage(_ message: UnsafePointer<es_message_t>)
     func mutePath(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t)
     func unmutePath(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t)
+    func mutePathEvents(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t, _ events: [es_event_type_t]) -> es_return_t
+    func unmutePathEvents(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t, _ events: [es_event_type_t]) -> es_return_t
     func unmuteAllTargetPaths(_ client: OpaquePointer)
     func invertMuting(_ client: OpaquePointer, _ type: es_mute_inversion_type_t)
     func clearCache(_ client: OpaquePointer)

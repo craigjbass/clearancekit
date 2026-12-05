@@ -13,27 +13,59 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 final class ESInboundAdapter {
     static let xprotectPath = "/Library/Apple/System/Library/CoreServices/XProtect.app/Contents/MacOS"
 
+    private static let deferredExpansionRefreshDelay: DispatchTimeInterval = .seconds(5)
+
     private let interactor: FAAFilterInteractor
     private let esAdapterQueue: DispatchQueue
+    private let pathMuteController: PathMuteController
     private var client: OpaquePointer?
-    private var policyMuteTargets: Set<MuteTarget> = []
-    private var discoveryMuteTargets: Set<MuteTarget> = []
 
+    // Listing a wildcard directory makes opfilter itself generate AUTH_READDIR
+    // events, which esAdapterQueue answers. The listing runs on its own queue so
+    // it never blocks esAdapterQueue or the caller of updatePolicy.
     init(
         interactor: FAAFilterInteractor,
-        esAdapterQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-adapter", qos: .userInteractive, autoreleaseFrequency: .never)
+        esAdapterQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-adapter", qos: .userInteractive, autoreleaseFrequency: .never),
+        expansionRefreshQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mute-expansion", qos: .userInitiated)
     ) {
         self.interactor = interactor
         self.esAdapterQueue = esAdapterQueue
+        self.pathMuteController = PathMuteController(
+            esAPI: LiveEndpointSecurityAPI(),
+            permanentSelection: Self.permanentMuteSelection,
+            listDirectory: listDirectoryEntries,
+            scheduleRefresh: { expansionRefreshQueue.async(execute: $0) },
+            scheduleDeferredRefresh: { expansionRefreshQueue.asyncAfter(deadline: .now() + Self.deferredExpansionRefreshDelay, execute: $0) }
+        )
+    }
+
+    // "/" for NOTIFY_EXEC keeps the process tree complete while file events stay
+    // limited to protected paths. Bundle protection prefixes and the XProtect path
+    // always generate events, whatever the policy.
+    private static var permanentMuteSelection: MuteSelection {
+        let bundleSelection = BundlePath.protectedPrefixes.reduce(into: MuteSelection()) { selection, prefix in
+            selection[MuteTarget(path: prefix, kind: .prefix)] = MutedEventTypes.policyFileEvents
+        }
+        return merged([
+            [MuteTarget(path: "/", kind: .prefix): MutedEventTypes.processExecution],
+            [MuteTarget(path: xprotectPath, kind: .prefix): MutedEventTypes.xprotectEvents],
+            bundleSelection,
+        ])
     }
 
     func start(initialRules: [FAARule], onXProtectChanged: @escaping () -> Void) {
         let interactor = self.interactor
         let esAdapterQueue = self.esAdapterQueue
+        let pathMuteController = self.pathMuteController
         let res = es_new_client(&client) { (esClient, message) in
             let correlationID = UUID()
+            Self.recordNamespaceChange(from: message, in: pathMuteController)
 
             switch message.pointee.event_type {
+            case ES_EVENT_TYPE_AUTH_MOUNT:
+                es_respond_auth_result(esClient, message, ES_AUTH_RESULT_ALLOW, false)
+            case ES_EVENT_TYPE_NOTIFY_MOUNT:
+                pathMuteController.requestDeferredRefresh()
             case ES_EVENT_TYPE_NOTIFY_WRITE:
                 let isXProtect = Self.isXProtectEvent(message)
                 esAdapterQueue.async {
@@ -92,12 +124,12 @@ final class ESInboundAdapter {
             exit(EXIT_FAILURE)
         }
 
-        // Invert target-path muting so only muted prefixes generate events.
-        // We then mute exactly the protected path prefixes from the active policy,
-        // so the kernel delivers events only for files we actually care about.
+        // Invert target-path muting so only muted targets generate events.
+        // The path mute controller then mutes the expanded protected paths of
+        // the active policy, so the kernel delivers events only for those files.
         es_unmute_all_target_paths(client!)
         es_invert_muting(client!, ES_MUTE_INVERSION_TYPE_TARGET_PATH)
-        applyMutedPrefixes(from: initialRules)
+        pathMuteController.start(client: client!, rules: initialRules)
 
         let eventTypes: [es_event_type_t] = [
             ES_EVENT_TYPE_AUTH_OPEN,
@@ -114,6 +146,8 @@ final class ESInboundAdapter {
             ES_EVENT_TYPE_NOTIFY_EXEC,
             ES_EVENT_TYPE_NOTIFY_EXIT,
             ES_EVENT_TYPE_NOTIFY_WRITE,
+            ES_EVENT_TYPE_AUTH_MOUNT,
+            ES_EVENT_TYPE_NOTIFY_MOUNT,
         ]
         guard es_subscribe(client!, eventTypes, UInt32(eventTypes.count)) == ES_RETURN_SUCCESS else {
             logger.fault("Failed to subscribe to ES events")
@@ -121,15 +155,13 @@ final class ESInboundAdapter {
         }
     }
 
-    /// Applies an updated policy: diffs the effective muted prefix set (policy ∪ discovery),
-    /// updates the interactor's rule set, then clears the ES authorization cache.
+    /// Applies an updated policy: updates the muted targets, updates the
+    /// interactor's rule set, then clears the ES authorization cache.
     /// The clear comes last: an event evaluated with the old rules before the
     /// update would otherwise leave its cacheable allow in the cache.
     func updatePolicy(_ rules: [FAARule]) {
         guard let client else { return }
-        let old = policyMuteTargets.union(discoveryMuteTargets)
-        policyMuteTargets = muteTargets(for: rules)
-        applyMuteTargetDiff(from: old, to: policyMuteTargets.union(discoveryMuteTargets), client: client)
+        pathMuteController.updatePolicy(rules)
         interactor.updatePolicy(rules)
         es_clear_cache(client)
     }
@@ -138,9 +170,7 @@ final class ESInboundAdapter {
     /// Pass `["/Users"]` to begin and `[]` to end.
     func setDiscoveryPaths(_ paths: [String]) {
         guard let client else { return }
-        let old = policyMuteTargets.union(discoveryMuteTargets)
-        discoveryMuteTargets = Set(paths.map { MuteTarget(path: $0, kind: .prefix) })
-        applyMuteTargetDiff(from: old, to: policyMuteTargets.union(discoveryMuteTargets), client: client)
+        pathMuteController.setDiscoveryPaths(paths)
         es_clear_cache(client)
     }
 
@@ -149,41 +179,37 @@ final class ESInboundAdapter {
         es_clear_cache(client)
     }
 
-    private func applyMuteTargetDiff(from old: Set<MuteTarget>, to new: Set<MuteTarget>, client: OpaquePointer) {
-        for target in old.subtracting(new) {
-            es_unmute_path(client, target.path, target.kind.esMutePathType)
-        }
-        for target in new.subtracting(old) {
-            es_mute_path(client, target.path, target.kind.esMutePathType)
-        }
-        deliverExecEventsForAllPaths(client: client)
+    // A new entry in a wildcard directory is muted here, on the ES thread, before
+    // the event is answered. The new subtree is then covered before the operation
+    // completes. A mount point is treated as a new entry because its contents
+    // appear without namespace events.
+    private static func recordNamespaceChange(from message: UnsafePointer<es_message_t>, in pathMuteController: PathMuteController) {
+        guard let path = newEntryPath(of: message) else { return }
+        let outcome = pathMuteController.recordNamespaceChange(at: path)
+        guard outcome == .expansionsAdded else { return }
+        pathMuteController.requestDeferredRefresh()
     }
 
-    // With inverted target-path muting, only muted targets generate events, and the
-    // exec target is the new executable. Muting "/" for NOTIFY_EXEC only keeps the
-    // process tree complete while file events stay limited to protected paths.
-    // Re-applied after every diff because es_unmute_path("/", prefix) from a policy
-    // change removes the mute for all event types.
-    private func deliverExecEventsForAllPaths(client: OpaquePointer) {
-        var execOnly: [es_event_type_t] = [ES_EVENT_TYPE_NOTIFY_EXEC]
-        es_mute_path_events(client, "/", ES_MUTE_PATH_TYPE_TARGET_PREFIX, &execOnly, execOnly.count)
+    private static func newEntryPath(of message: UnsafePointer<es_message_t>) -> String? {
+        let event = message.pointee.event
+        switch message.pointee.event_type {
+        case ES_EVENT_TYPE_AUTH_CREATE: return createEventPath(from: event.create)
+        case ES_EVENT_TYPE_AUTH_RENAME: return renameDestinationPath(from: event.rename)
+        case ES_EVENT_TYPE_AUTH_LINK: return linkDestinationPath(from: event.link)
+        case ES_EVENT_TYPE_AUTH_CLONE: return cloneDestinationPath(from: event.clone)
+        case ES_EVENT_TYPE_AUTH_COPYFILE: return copyfileDestinationPath(from: event.copyfile)
+        case ES_EVENT_TYPE_AUTH_MOUNT: return mountPointPath(of: event.mount.statfs)
+        case ES_EVENT_TYPE_NOTIFY_MOUNT: return mountPointPath(of: event.mount.statfs)
+        default: return nil
+        }
     }
 
-    private func applyMutedPrefixes(from rules: [FAARule]) {
-        guard let client else { return }
-        policyMuteTargets = muteTargets(for: rules)
-        for target in policyMuteTargets {
-            es_mute_path(client, target.path, target.kind.esMutePathType)
+    private static func mountPointPath(of fileSystem: UnsafeMutablePointer<statfs>) -> String {
+        withUnsafePointer(to: fileSystem.pointee.f_mntonname) { namePointer in
+            namePointer.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: fileSystem.pointee.f_mntonname)) {
+                String(cString: $0)
+            }
         }
-        // Bundle protection prefixes are permanently muted so write events inside .app bundles
-        // are always delivered. Kept outside policyMuteTargets so policy diffs never unmute them.
-        for prefix in BundlePath.protectedPrefixes {
-            es_mute_path(client, prefix, ES_MUTE_PATH_TYPE_TARGET_PREFIX)
-        }
-        // XProtect path is permanently muted so NOTIFY_WRITE, AUTH_RENAME, and AUTH_UNLINK events
-        // are always delivered for it. Kept outside policyMuteTargets so policy diffs never unmute it.
-        es_mute_path(client, Self.xprotectPath, ES_MUTE_PATH_TYPE_TARGET_PREFIX)
-        deliverExecEventsForAllPaths(client: client)
     }
 
     private static func isXProtectEvent(_ message: UnsafePointer<es_message_t>) -> Bool {

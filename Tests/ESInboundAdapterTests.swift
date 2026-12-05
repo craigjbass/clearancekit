@@ -38,18 +38,6 @@ struct MutePathTests {
         #expect(muteTargets(for: "/*") == [MuteTarget(path: "/", kind: .prefix)])
     }
 
-    @Test("rules share parent targets")
-    func rulesShareParentTargets() {
-        let rules = [
-            FAARule(protectedPathPrefix: "/Users/*/Library/Mail"),
-            FAARule(protectedPathPrefix: "/Users/*/.ssh"),
-        ]
-        #expect(muteTargets(for: rules) == [
-            MuteTarget(path: "/Users", kind: .prefix),
-            MuteTarget(path: "/", kind: .literal),
-        ])
-    }
-
     @Test("stops at first wildcard component")
     func stopsAtWildcard() {
         #expect(mutePath(for: "/Users/*/Documents") == "/Users")

@@ -50,6 +50,18 @@ struct LiveEndpointSecurityAPI: EndpointSecurityAPI {
         es_unmute_path(client, path, type)
     }
 
+    func mutePathEvents(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t, _ events: [es_event_type_t]) -> es_return_t {
+        events.withUnsafeBufferPointer { buffer in
+            es_mute_path_events(client, path, type, buffer.baseAddress!, buffer.count)
+        }
+    }
+
+    func unmutePathEvents(_ client: OpaquePointer, _ path: String, _ type: es_mute_path_type_t, _ events: [es_event_type_t]) -> es_return_t {
+        events.withUnsafeBufferPointer { buffer in
+            es_unmute_path_events(client, path, type, buffer.baseAddress!, buffer.count)
+        }
+    }
+
     func unmuteAllTargetPaths(_ client: OpaquePointer) {
         es_unmute_all_target_paths(client)
     }
