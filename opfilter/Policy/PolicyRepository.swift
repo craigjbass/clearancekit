@@ -595,6 +595,8 @@ final class PolicyRepository: @unchecked Sendable {
             name: Self.auditLogSensitiveFieldsFlagName,
             enabled: sensitiveFields == .visible
         )
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let flags = storage.withLock { state -> [FeatureFlag] in
             state.userAuditLogSensitiveFields = sensitiveFields
             state.featureFlags.removeAll { $0.id == FeatureFlagID.auditLogSensitiveFieldsPublic }

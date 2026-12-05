@@ -26,6 +26,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     private(set) var savedQuietList: [QuietListEntry] = []
     private(set) var savedUserDisabledBaseline: [String] = []
     var beforeUserRulesSave: (() -> Void)?
+    var beforeFeatureFlagsSave: (() -> Void)?
     private(set) var savedBundleUpdaterSignatures: [BundleUpdaterSignature] = []
     private(set) var savedResolutions: [SignatureIssueResolution] = []
 
@@ -46,7 +47,12 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func saveUserAllowlist(_ entries: [AllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_allowlist"); savedAllowlist = entries }
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
     func saveUserJailRules(_ rules: [JailRule]) { requireUniqueIDs(rules.map(\.id), table: "user_jail_rules"); savedJailRules = rules }
-    func saveFeatureFlags(_ flags: [FeatureFlag]) { savedFeatureFlags = flags }
+    func saveFeatureFlags(_ flags: [FeatureFlag]) {
+        let hook = beforeFeatureFlagsSave
+        beforeFeatureFlagsSave = nil
+        hook?()
+        savedFeatureFlags = flags
+    }
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) { savedBundleUpdaterSignatures = signatures }
     func saveUserQuietList(_ entries: [QuietListEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_quiet_list"); savedQuietList = entries }
 
@@ -690,6 +696,27 @@ struct PolicyRepositoryTests {
     }
 
     // MARK: - Persistence order
+
+    @Test("an audit setting change that starts during an audit privacy save leaves both flags on disk")
+    func overlappingAuditSettingChangesPersistBothFlags() {
+        let db = FakeDatabase()
+        let repo = PolicyRepository(database: db)
+        let secondChange = DispatchGroup()
+        db.beforeFeatureFlagsSave = {
+            secondChange.enter()
+            DispatchQueue.global().async {
+                repo.setUserAuditLogAllowDecisions(.logged)
+                secondChange.leave()
+            }
+            _ = secondChange.wait(timeout: .now() + .milliseconds(200))
+        }
+
+        repo.setUserAuditLogSensitiveFields(.visible)
+        secondChange.wait()
+
+        let savedIDs = Set(db.savedFeatureFlags.map(\.id))
+        #expect(savedIDs.isSuperset(of: [FeatureFlagID.auditLogSensitiveFieldsPublic, FeatureFlagID.auditLogAllowDecisionsLogged]))
+    }
 
     @Test("a rule change that starts during another save leaves the newest rule list on disk")
     func overlappingRuleChangesPersistNewestList() {
