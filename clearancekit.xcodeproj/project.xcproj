@@ -110,6 +110,7 @@
             "EndpointSecurity/LiveEndpointSecurityAPI.swift",
             "Info.plist",
             "Policy/ManagedAllowlistLoader.swift",
+            "Policy/ManagedDisabledBaselineAllowlistLoader.swift",
             "Policy/ManagedPolicyLoader.swift",
             "Policy/ManagedQuietListLoader.swift",
             "Policy/PolicySigner.swift",

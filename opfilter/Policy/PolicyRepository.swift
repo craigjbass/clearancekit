@@ -45,6 +45,7 @@ final class PolicyRepository: @unchecked Sendable {
         var userRules: [FAARule] = []
         var xprotectEntries: [AllowlistEntry] = []
         var managedAllowlist: [AllowlistEntry] = []
+        var managedDisabledBaselineSigningIDs: Set<String> = []
         var userAllowlist: [AllowlistEntry] = []
         var managedAncestorAllowlist: [AncestorAllowlistEntry] = []
         var userAncestorAllowlist: [AncestorAllowlistEntry] = []
@@ -70,7 +71,8 @@ final class PolicyRepository: @unchecked Sendable {
         managedAllowlist: [AllowlistEntry] = [],
         managedQuietList: [QuietListEntry] = [],
         managedJailRules: [JailRule] = [],
-        xprotectEntries: [AllowlistEntry] = []
+        xprotectEntries: [AllowlistEntry] = [],
+        managedDisabledBaselineSigningIDs: Set<String> = []
     ) {
         var initialState = State()
         initialState.managedRules = managedRules
@@ -78,6 +80,7 @@ final class PolicyRepository: @unchecked Sendable {
         initialState.managedQuietList = managedQuietList
         initialState.managedJailRules = managedJailRules
         initialState.xprotectEntries = xprotectEntries
+        initialState.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
 
         switch database.loadUserRulesResult() {
         case .ok(let rules):
@@ -159,7 +162,8 @@ final class PolicyRepository: @unchecked Sendable {
         managedAllowlist: [AllowlistEntry],
         managedQuietList: [QuietListEntry],
         managedJailRules: [JailRule],
-        xprotectEntries: [AllowlistEntry]
+        xprotectEntries: [AllowlistEntry],
+        managedDisabledBaselineSigningIDs: Set<String>
     ) {
         storage.withLock {
             $0.managedRules = managedRules
@@ -167,6 +171,7 @@ final class PolicyRepository: @unchecked Sendable {
             $0.managedQuietList = managedQuietList
             $0.managedJailRules = managedJailRules
             $0.xprotectEntries = xprotectEntries
+            $0.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
         }
     }
 
@@ -188,11 +193,18 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func mergedAllowlist() -> [AllowlistEntry] {
-        storage.withLock { baselineAllowlist + $0.xprotectEntries + $0.managedAllowlist + $0.userAllowlist }
+        storage.withLock { state in
+            enabledBaselineAllowlist(disabledSigningIDs: state.managedDisabledBaselineSigningIDs)
+                + state.xprotectEntries + state.managedAllowlist + state.userAllowlist
+        }
     }
 
     func mergedQuietList() -> [QuietListEntry] {
         storage.withLock { baselineQuietList + $0.managedQuietList + $0.userQuietList }
+    }
+
+    func managedDisabledBaselineSigningIDs() -> Set<String> {
+        storage.withLock { $0.managedDisabledBaselineSigningIDs }
     }
 
     func managedQuietList() -> [QuietListEntry] {

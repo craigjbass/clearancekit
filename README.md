@@ -274,6 +274,25 @@ Delivered as an array under the `GlobalAllowlist` preference key. Each entry add
 | `PlatformBinary` | bool | No | If `true`, the process must carry an empty Team ID (Apple platform binary). |
 | `TeamID` | string | No | Additional Team ID constraint when `PlatformBinary` is `false`. |
 
+### DisabledBaselineAllowlist — remove built-in allowlist entries
+
+ClearanceKit has a built-in (baseline) global allowlist of Apple system processes. Some of these processes take requests from other programs. For example, any program with Automation permission can tell Finder to copy a protected file to an unprotected path.
+
+Deliver an array of signing IDs under the `DisabledBaselineAllowlist` preference key to remove baseline entries. Each removed process gets the normal FAAPolicy checks.
+
+| Type | Description |
+|------|-------------|
+| array of string | Signing IDs of the baseline entries to remove, for example `com.apple.finder`. |
+
+**Caution:** a removed process is denied on every protected path that no rule allows it. Add `apple:<signingID>` to the rules where the process needs access.
+
+```xml
+<key>DisabledBaselineAllowlist</key>
+<array>
+    <string>com.apple.finder</string>
+</array>
+```
+
 ### GlobalAncestorAllowlist — ancestor process bypass list
 
 Ancestor allowlist entries bypass all FAAPolicy rules when **any process in the calling chain** — parent, grandparent, and so on — matches the entry. The immediate process identity is irrelevant; what matters is whether an ancestor was trusted.

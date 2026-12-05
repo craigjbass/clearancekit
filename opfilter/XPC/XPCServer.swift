@@ -411,13 +411,16 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 .resolved(keeping: context.policyRepository.managedQuietList())
             let reloadedJailRules = ManagedJailRuleLoader.loadWithSync()
             let reloadedXProtect = enumerateXProtectEntries()
+            let reloadedDisabledBaseline = ManagedDisabledBaselineAllowlistLoader.loadWithSync()
+                .resolved(keeping: context.policyRepository.managedDisabledBaselineSigningIDs())
 
             context.policyRepository.resync(
                 managedRules: reloadedRules,
                 managedAllowlist: reloadedAllowlist,
                 managedQuietList: reloadedQuietList,
                 managedJailRules: reloadedJailRules,
-                xprotectEntries: reloadedXProtect
+                xprotectEntries: reloadedXProtect,
+                managedDisabledBaselineSigningIDs: reloadedDisabledBaseline
             )
 
             applyPolicyToFilter()

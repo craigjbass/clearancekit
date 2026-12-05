@@ -166,6 +166,10 @@ public let baselineAllowlist: [AllowlistEntry] = [
     signingEntry(n: 36, signingID: "com.apple.intents.intents-helper"),
 ]
 
+public func enabledBaselineAllowlist(disabledSigningIDs: Set<String>) -> [AllowlistEntry] {
+    baselineAllowlist.filter { !disabledSigningIDs.contains($0.signingID) }
+}
+
 // MARK: - XProtect enumeration
 
 /// Scans the XProtect bundle's MacOS directory at runtime and returns one

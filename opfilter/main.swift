@@ -73,13 +73,15 @@ let managedAllowlist = ManagedAllowlistLoader.load()
 let managedQuietList = ManagedQuietListLoader.load().resolved(keeping: [])
 let managedJailRules = ManagedJailRuleLoader.load()
 let xprotectEntries = enumerateXProtectEntries()
+let managedDisabledBaselineSigningIDs = ManagedDisabledBaselineAllowlistLoader.load().resolved(keeping: [])
 let policyRepository = PolicyRepository(
     database: database,
     managedRules: managedRules,
     managedAllowlist: managedAllowlist,
     managedQuietList: managedQuietList,
     managedJailRules: managedJailRules,
-    xprotectEntries: xprotectEntries
+    xprotectEntries: xprotectEntries,
+    managedDisabledBaselineSigningIDs: managedDisabledBaselineSigningIDs
 )
 
 let postRespondHandler = PostRespondHandler(

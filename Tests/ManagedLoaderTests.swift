@@ -482,3 +482,61 @@ struct ManagedQuietListPreferenceTests {
         #expect(ManagedQuietListPreference.malformed.resolved(keeping: previous) == previous)
     }
 }
+
+@Suite("parseManagedDisabledBaselineAllowlist")
+struct ManagedDisabledBaselineAllowlistParserTests {
+    @Test("a missing preference is absent")
+    func missingPreferenceIsAbsent() {
+        #expect(parseManagedDisabledBaselineAllowlist(nil) == .absent)
+    }
+
+    @Test("an array of signing IDs gives those signing IDs")
+    func arrayGivesSigningIDs() {
+        let preference = parseManagedDisabledBaselineAllowlist(["com.apple.finder", "com.apple.lsd"])
+        #expect(preference == .signingIDs(["com.apple.finder", "com.apple.lsd"]))
+    }
+
+    @Test("array items that are not strings or are empty are dropped")
+    func nonStringItemsAreDropped() {
+        let preference = parseManagedDisabledBaselineAllowlist(["com.apple.finder", 5, ""] as [Any])
+        #expect(preference == .signingIDs(["com.apple.finder"]))
+    }
+
+    @Test("a value that is not an array is malformed")
+    func nonArrayIsMalformed() {
+        #expect(parseManagedDisabledBaselineAllowlist("com.apple.finder") == .malformed)
+    }
+}
+
+@Suite("ManagedDisabledBaselineAllowlistPreference.resolved")
+struct ManagedDisabledBaselineAllowlistPreferenceTests {
+    @Test("absent resolves to no signing IDs")
+    func absentResolvesToEmpty() {
+        #expect(ManagedDisabledBaselineAllowlistPreference.absent.resolved(keeping: ["com.apple.finder"]).isEmpty)
+    }
+
+    @Test("malformed keeps the previous signing IDs")
+    func malformedKeepsPrevious() {
+        #expect(ManagedDisabledBaselineAllowlistPreference.malformed.resolved(keeping: ["com.apple.finder"]) == ["com.apple.finder"])
+    }
+
+    @Test("signing IDs resolve to themselves")
+    func signingIDsResolveToThemselves() {
+        #expect(ManagedDisabledBaselineAllowlistPreference.signingIDs(["com.apple.lsd"]).resolved(keeping: ["com.apple.finder"]) == ["com.apple.lsd"])
+    }
+}
+
+@Suite("enabledBaselineAllowlist")
+struct EnabledBaselineAllowlistTests {
+    @Test("no disabled signing IDs gives the full baseline allowlist")
+    func noDisabledGivesFullBaseline() {
+        #expect(enabledBaselineAllowlist(disabledSigningIDs: []).map(\.id) == baselineAllowlist.map(\.id))
+    }
+
+    @Test("a disabled signing ID removes that baseline entry only")
+    func disabledSigningIDRemovesEntry() {
+        let enabled = enabledBaselineAllowlist(disabledSigningIDs: ["com.apple.finder"])
+        #expect(!enabled.contains { $0.signingID == "com.apple.finder" })
+        #expect(enabled.count == baselineAllowlist.count - 1)
+    }
+}

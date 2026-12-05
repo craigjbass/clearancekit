@@ -162,6 +162,38 @@ struct PolicyRepositoryTests {
         #expect(merged[builtinCount + 1].id == user.id)
     }
 
+    @Test("mergedAllowlist leaves out baseline entries that the managed preference disables")
+    func mergedAllowlistLeavesOutManagedDisabledBaseline() {
+        let repo = PolicyRepository(
+            database: FakeDatabase(),
+            managedDisabledBaselineSigningIDs: ["com.apple.finder"]
+        )
+
+        #expect(!repo.mergedAllowlist().contains { $0.signingID == "com.apple.finder" })
+    }
+
+    @Test("resync replaces the managed disabled baseline signing IDs")
+    func resyncReplacesManagedDisabledBaseline() {
+        let repo = PolicyRepository(
+            database: FakeDatabase(),
+            managedDisabledBaselineSigningIDs: ["com.apple.finder"]
+        )
+
+        repo.resync(
+            managedRules: [],
+            managedAllowlist: [],
+            managedQuietList: [],
+            managedJailRules: [],
+            xprotectEntries: [],
+            managedDisabledBaselineSigningIDs: ["com.apple.lsd"]
+        )
+
+        let signingIDs = repo.mergedAllowlist().map(\.signingID)
+        #expect(signingIDs.contains("com.apple.finder"))
+        #expect(!signingIDs.contains("com.apple.lsd"))
+        #expect(repo.managedDisabledBaselineSigningIDs() == ["com.apple.lsd"])
+    }
+
     @Test("mergedAllowlist prepends baseline before xprotect then managed then user")
     func mergedAllowlistOrder() {
         let xprotect = makeEntry(signingID: "xprotect.entry")
@@ -394,7 +426,7 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: FakeDatabase(), managedRules: [initial])
         let replacement = makeRule(prefix: "/after", source: .mdm)
 
-        repo.resync(managedRules: [replacement], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [])
+        repo.resync(managedRules: [replacement], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [])
 
         let merged = repo.mergedRules()
         #expect(!merged.contains { $0.id == initial.id })
@@ -407,7 +439,7 @@ struct PolicyRepositoryTests {
         let replacement = makeQuietEntry(signingID: "after.noisy")
         let repo = PolicyRepository(database: FakeDatabase(), managedQuietList: [initial])
 
-        repo.resync(managedRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [])
+        repo.resync(managedRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [])
 
         #expect(repo.managedQuietList() == [replacement])
     }
