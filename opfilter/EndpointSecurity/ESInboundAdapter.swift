@@ -35,7 +35,8 @@ final class ESInboundAdapter {
             permanentSelection: Self.permanentMuteSelection,
             listDirectory: listDirectoryEntries,
             scheduleRefresh: { expansionRefreshQueue.async(execute: $0) },
-            scheduleDeferredRefresh: { expansionRefreshQueue.asyncAfter(deadline: .now() + Self.deferredExpansionRefreshDelay, execute: $0) }
+            scheduleDeferredRefresh: { expansionRefreshQueue.asyncAfter(deadline: .now() + Self.deferredExpansionRefreshDelay, execute: $0) },
+            currentTime: mach_absolute_time
         )
     }
 
@@ -165,9 +166,20 @@ final class ESInboundAdapter {
     // appear without namespace events.
     private static func recordNamespaceChange(from message: UnsafePointer<es_message_t>, in pathMuteController: PathMuteController) {
         guard let path = newEntryPath(of: message) else { return }
-        let outcome = pathMuteController.recordNamespaceChange(at: path)
+        let outcome = pathMuteController.recordNamespaceChange(at: path, completesBy: completionDeadline(of: message))
         guard outcome == .expansionsAdded else { return }
         pathMuteController.requestDeferredRefresh()
+    }
+
+    // An AUTH operation completes at the latest when ES answers it at the message
+    // deadline. A NOTIFY event reports an operation that is already complete.
+    private static func completionDeadline(of message: UnsafePointer<es_message_t>) -> UInt64 {
+        switch message.pointee.action_type {
+        case ES_ACTION_TYPE_AUTH:
+            return message.pointee.deadline + MachTime.operationSettleMachUnits
+        default:
+            return mach_absolute_time() + MachTime.operationSettleMachUnits
+        }
     }
 
     private static func newEntryPath(of message: UnsafePointer<es_message_t>) -> String? {

@@ -121,6 +121,14 @@ enum MachTime {
         safetyMarginNanoseconds * UInt64(timebase.denom) / UInt64(timebase.numer)
     }()
 
+    /// Time the kernel can take to complete an operation after its AUTH response.
+    static let operationSettleNanoseconds: UInt64 = 1_000_000_000 // 1 s
+
+    /// Mach-unit equivalent of `operationSettleNanoseconds`.
+    static let operationSettleMachUnits: UInt64 = {
+        operationSettleNanoseconds * UInt64(timebase.denom) / UInt64(timebase.numer)
+    }()
+
     static func cutoff(for deadline: UInt64) -> UInt64 {
         guard deadline >= safetyMarginMachUnits else { return 0 }
         return deadline - safetyMarginMachUnits

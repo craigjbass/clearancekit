@@ -78,6 +78,8 @@ func broadMuteSelection(for rules: [FAARule]) -> MuteSelection {
 }
 
 /// Mutes each expansion of each rule, and watches each wildcard directory for namespace changes.
+/// The literal parents of each wildcard directory stay muted even when the rule has no
+/// expansion, so a rename that creates a missing parent still generates an event.
 func expandedMuteSelection(for rules: [FAARule], listDirectory: (String) -> DirectoryListing) -> MuteSelection {
     let patterns = rules.map(\.protectedPathPrefix)
     let expandedPatterns = patterns.flatMap { expandWildcardPattern($0, listDirectory: listDirectory) }
@@ -85,6 +87,9 @@ func expandedMuteSelection(for rules: [FAARule], listDirectory: (String) -> Dire
         .compactMap(wildcardWatchDirectory(for:))
         .reduce(into: MuteSelection()) { selection, directory in
             selection[MuteTarget(path: directory, kind: .prefix)] = MutedEventTypes.namespaceChanges
+            for parent in literalParents(of: directory) {
+                selection[MuteTarget(path: parent, kind: .literal)] = MutedEventTypes.policyFileEvents
+            }
         }
     return merged([policyEventSelection(for: expandedPatterns), watchSelection])
 }

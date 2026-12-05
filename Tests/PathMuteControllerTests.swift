@@ -12,6 +12,8 @@ struct PathMuteControllerTests {
     private let policyEvents = MutedEventTypes.policyFileEvents
     private let namespaceEvents = MutedEventTypes.namespaceChanges
     private let deferredScheduler = FakeDeferredScheduler()
+    private let clock = FakeClock()
+    private let completesLater: UInt64 = 1_000
 
     private func makeController(
         listings: [String: DirectoryListing],
@@ -24,7 +26,8 @@ struct PathMuteControllerTests {
             permanentSelection: permanentSelection,
             listDirectory: fileSystem.list,
             scheduleRefresh: { refresh in refresh() },
-            scheduleDeferredRefresh: deferredScheduler.schedule
+            scheduleDeferredRefresh: deferredScheduler.schedule,
+            currentTime: clock.read
         )
         return (api, fileSystem, controller)
     }
@@ -58,7 +61,7 @@ struct PathMuteControllerTests {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
         controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
 
-        let outcome = controller.recordNamespaceChange(at: "/Users/carol")
+        let outcome = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
 
         #expect(outcome == .expansionsAdded)
         #expect(api.mutedEvents(prefix: "/Users/carol/Library/Mail") == policyEvents)
@@ -70,7 +73,7 @@ struct PathMuteControllerTests {
         controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
         let callCountBefore = api.calls.count
 
-        let outcome = controller.recordNamespaceChange(at: "/Users/alice/Documents/report.txt")
+        let outcome = controller.recordNamespaceChange(at: "/Users/alice/Documents/report.txt", completesBy: completesLater)
 
         #expect(outcome == .expansionsUnchanged)
         #expect(api.calls.count == callCountBefore)
@@ -82,7 +85,7 @@ struct PathMuteControllerTests {
         controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
         fileSystem.onList = { _ in
             fileSystem.onList = nil
-            _ = controller.recordNamespaceChange(at: "/Users/carol")
+            _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
         }
 
         controller.refreshExpansions()
@@ -90,11 +93,12 @@ struct PathMuteControllerTests {
         #expect(api.mutedEvents(prefix: "/Users/carol/Library/Mail") == policyEvents)
     }
 
-    @Test("refresh removes an expansion recorded before the listing that the listing does not confirm")
+    @Test("refresh removes an expansion whose operation completed before the listing and that the listing does not confirm")
     func refreshRemovesUnconfirmedEarlierExpansion() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
         controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
-        _ = controller.recordNamespaceChange(at: "/Users/carol")
+        _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
+        clock.now = completesLater + 1
 
         controller.refreshExpansions()
 
@@ -160,6 +164,58 @@ struct PathMuteControllerTests {
     }
 }
 
+
+extension PathMuteControllerTests {
+    @Test("refresh keeps an expansion whose operation can still complete after the listing starts")
+    func refreshKeepsExpansionOfOperationNotYetComplete() {
+        let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
+        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
+        clock.now = completesLater - 1
+
+        controller.refreshExpansions()
+
+        #expect(api.mutedEvents(prefix: "/Users/carol/Library/Mail") == policyEvents)
+    }
+
+    @Test("refresh that keeps an expansion schedules another deferred refresh")
+    func refreshKeepingExpansionSchedulesAnotherRefresh() {
+        let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
+        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
+        clock.now = completesLater - 1
+
+        controller.refreshExpansions()
+
+        #expect(deferredScheduler.scheduled.count == 1)
+    }
+
+    @Test("a second change for a recorded entry keeps the expansion until the later operation completes")
+    func secondChangeExtendsRecordedExpansion() {
+        let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
+        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
+        let outcome = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater * 2)
+        clock.now = completesLater + 1
+
+        controller.refreshExpansions()
+
+        #expect(outcome == .expansionsUnchanged)
+        #expect(api.mutedEvents(prefix: "/Users/carol/Library/Mail") == policyEvents)
+    }
+
+    @Test("a missing directory above the wildcard keeps its literal parents muted")
+    func missingDirectoryAboveWildcardKeepsLiteralParents() {
+        let (api, _, controller) = makeController(listings: [:])
+
+        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/a/b/*/c")])
+
+        #expect(api.mutedEvents(literal: "/a") == policyEvents)
+        #expect(api.mutedEvents(literal: "/") == policyEvents)
+        #expect(api.mutedEvents(prefix: "/a/b") == namespaceEvents)
+    }
+}
+
 extension PathMuteControllerTests {
     @Test("deferred refresh requests made before the refresh runs schedule one refresh")
     func deferredRefreshRequestsCoalesce() {
@@ -176,8 +232,9 @@ extension PathMuteControllerTests {
     func deferredRefreshNarrowsRecordedExpansions() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
         controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
-        _ = controller.recordNamespaceChange(at: "/Users/carol")
+        _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
         controller.requestDeferredRefresh()
+        clock.now = completesLater + 1
 
         deferredScheduler.runAll()
 
@@ -209,7 +266,8 @@ struct PathMuteControllerFailedCallTests {
             permanentSelection: [:],
             listDirectory: { _ in .missing },
             scheduleRefresh: { refresh in refresh() },
-            scheduleDeferredRefresh: { _ in }
+            scheduleDeferredRefresh: { _ in },
+            currentTime: { 0 }
         )
     }
 
@@ -268,6 +326,19 @@ struct ExpandedMuteSelectionTests {
         ])
     }
 
+    @Test("a pattern with no expansion keeps the literal parents of its wildcard directory")
+    func noExpansionKeepsLiteralParentsOfWildcardDirectory() {
+        let policyEvents = MutedEventTypes.policyFileEvents
+
+        let selection = expandedMuteSelection(for: [FAARule(protectedPathPrefix: "/a/b/*/c")]) { _ in .missing }
+
+        #expect(selection == [
+            MuteTarget(path: "/a", kind: .literal): policyEvents,
+            MuteTarget(path: "/", kind: .literal): policyEvents,
+            MuteTarget(path: "/a/b", kind: .prefix): MutedEventTypes.namespaceChanges,
+        ])
+    }
+
     @Test("double star pattern keeps the prefix mute up to the double star")
     func doubleStarKeepsPrefix() {
         let selection = expandedMuteSelection(for: [FAARule(protectedPathPrefix: "/a/**/file.txt")]) { _ in .missing }
@@ -280,6 +351,12 @@ struct ExpandedMuteSelectionTests {
 }
 
 // MARK: - Fakes
+
+private final class FakeClock {
+    var now: UInt64 = 0
+
+    func read() -> UInt64 { now }
+}
 
 private final class FakeDeferredScheduler {
     private(set) var scheduled: [() -> Void] = []
