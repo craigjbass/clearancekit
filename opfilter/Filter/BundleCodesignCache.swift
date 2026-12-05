@@ -20,16 +20,19 @@ struct BundleSignatures {
 
 final class BundleCodesignCache: @unchecked Sendable {
     private let ttl: TimeInterval
+    private let currentTime: () -> Date
     private let executableEnumerator: (String) -> [String]
     private let signatureReader: (String) -> String?
     private let storage: OSAllocatedUnfairLock<[String: BundleSignatures]>
 
     init(
         ttl: TimeInterval = 60,
-        executableEnumerator: @escaping (String) -> [String] = BundleCodesignCache.enumerateExecutables(in:),
-        signatureReader: @escaping (String) -> String? = BundleCodesignCache.readTeamID(at:)
+        currentTime: @escaping () -> Date,
+        executableEnumerator: @escaping (String) -> [String],
+        signatureReader: @escaping (String) -> String?
     ) {
         self.ttl = ttl
+        self.currentTime = currentTime
         self.executableEnumerator = executableEnumerator
         self.signatureReader = signatureReader
         self.storage = OSAllocatedUnfairLock(initialState: [:])
@@ -37,7 +40,7 @@ final class BundleCodesignCache: @unchecked Sendable {
 
     /// Returns nil if bundle is unsigned (no signed executables found).
     func signatures(forBundlePath bundlePath: String) -> BundleSignatures? {
-        let now = Date()
+        let now = currentTime()
         if let cached = storage.withLock({ $0[bundlePath] }), cached.expiry > now {
             return cached
         }
@@ -67,12 +70,10 @@ final class BundleCodesignCache: @unchecked Sendable {
     // MARK: - Real implementations (defaults)
 
     static func enumerateExecutables(in bundlePath: String) -> [String] {
-        let manager = FileManager.default
         var paths: [String] = []
 
         func addContents(of dir: String) {
-            guard let entries = try? manager.contentsOfDirectory(atPath: dir) else { return }
-            paths += entries.map { dir + "/" + $0 }
+            paths += directoryEntries(at: dir).map { dir + "/" + $0 }
         }
 
         func addMacOSContents(of containerPath: String) {
@@ -82,22 +83,32 @@ final class BundleCodesignCache: @unchecked Sendable {
         addMacOSContents(of: bundlePath)
 
         let xpcServices = bundlePath + "/Contents/XPCServices"
-        if let services = try? manager.contentsOfDirectory(atPath: xpcServices) {
-            for service in services {
-                addMacOSContents(of: xpcServices + "/" + service)
-            }
+        for service in directoryEntries(at: xpcServices) {
+            addMacOSContents(of: xpcServices + "/" + service)
         }
 
         addContents(of: bundlePath + "/Contents/Helpers")
 
         let loginItems = bundlePath + "/Contents/Library/LoginItems"
-        if let items = try? manager.contentsOfDirectory(atPath: loginItems) {
-            for item in items {
-                addMacOSContents(of: loginItems + "/" + item)
-            }
+        for item in directoryEntries(at: loginItems) {
+            addMacOSContents(of: loginItems + "/" + item)
         }
 
         return paths
+    }
+
+    // Most bundles have no XPCServices, Helpers or LoginItems folder, so a
+    // missing folder has no entries. Any other failure is logged, because the
+    // bundle can then look unsigned and get no bundle protection.
+    private static func directoryEntries(at path: String) -> [String] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: path)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        } catch {
+            logger.error("Cannot list bundle folder \(path, privacy: .private): \(String(describing: error), privacy: .private)")
+            return []
+        }
     }
 
     static func readTeamID(at executablePath: String) -> String? {

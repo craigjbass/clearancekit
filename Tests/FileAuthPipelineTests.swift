@@ -653,6 +653,7 @@ struct FileAuthPipelineTests {
     private func makeBundleEvaluator(allowExternalUpdater: Bool) -> BundleProtectionEvaluator {
         let cache = BundleCodesignCache(
             ttl: 60,
+            currentTime: { Date(timeIntervalSince1970: 0) },
             executableEnumerator: { _ in ["/Applications/Foo.app/Contents/MacOS/Foo"] },
             signatureReader: { _ in "BUNDLE_TEAM" }
         )

@@ -8,6 +8,7 @@ import Foundation
 
 @Suite("BundleCodesignCache")
 struct BundleCodesignCacheTests {
+    private let clock = FakeClock()
 
     private final class FakeBundleFileSystem {
         let executablesByBundle: [String: [String]]
@@ -44,6 +45,7 @@ struct BundleCodesignCacheTests {
     private func makeCache(ttl: TimeInterval = 60, fileSystem: FakeBundleFileSystem) -> BundleCodesignCache {
         BundleCodesignCache(
             ttl: ttl,
+            currentTime: clock.read,
             executableEnumerator: fileSystem.executables(inBundle:),
             signatureReader: fileSystem.teamID(atExecutable:)
         )
@@ -78,11 +80,21 @@ struct BundleCodesignCacheTests {
     @Test("call after TTL expiry re-reads")
     func ttlExpiryTriggersReRead() {
         let fileSystem = makeFileSystem()
-        let cache = makeCache(ttl: 0.01, fileSystem: fileSystem)
+        let cache = makeCache(ttl: 60, fileSystem: fileSystem)
         _ = cache.signatures(forBundlePath: Self.appBundle)
-        Thread.sleep(forTimeInterval: 0.05)
+        clock.now = clock.now.addingTimeInterval(60)
         _ = cache.signatures(forBundlePath: Self.appBundle)
         #expect(fileSystem.readPaths == [Self.appExecutable, Self.appExecutable])
+    }
+
+    @Test("call one second before TTL expiry uses cache")
+    func callBeforeTTLExpiryUsesCache() {
+        let fileSystem = makeFileSystem()
+        let cache = makeCache(ttl: 60, fileSystem: fileSystem)
+        _ = cache.signatures(forBundlePath: Self.appBundle)
+        clock.now = clock.now.addingTimeInterval(59)
+        _ = cache.signatures(forBundlePath: Self.appBundle)
+        #expect(fileSystem.readPaths == [Self.appExecutable])
     }
 
     @Test("invalidate forces re-read on next call")
@@ -154,4 +166,10 @@ struct BundleCodesignCacheTests {
         #expect(result?.teamID == "TEAM123")
         #expect(fileSystem.readPaths == [unsigned, Self.appExecutable])
     }
+}
+
+private final class FakeClock {
+    var now = Date(timeIntervalSince1970: 1_000_000)
+
+    func read() -> Date { now }
 }

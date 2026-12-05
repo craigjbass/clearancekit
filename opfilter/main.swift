@@ -110,7 +110,11 @@ let postRespondHandler = PostRespondHandler(
 let allowlistState = AllowlistState()
 let authorizationGate = AuthorizationGate(now: Date.init)
 
-let bundleCodesignCache = BundleCodesignCache()
+let bundleCodesignCache = BundleCodesignCache(
+    currentTime: Date.init,
+    executableEnumerator: BundleCodesignCache.enumerateExecutables(in:),
+    signatureReader: BundleCodesignCache.readTeamID(at:)
+)
 let bundleProtectionEvaluator = BundleProtectionEvaluator(
     cache: bundleCodesignCache,
     updaterSignaturesProvider: { policyRepository.bundleUpdaterSignatures() },

@@ -12,6 +12,7 @@ struct BundleProtectionEvaluatorTests {
     private func makeCache(teamID: String = "TEAM123") -> BundleCodesignCache {
         BundleCodesignCache(
             ttl: 60,
+            currentTime: { Date(timeIntervalSince1970: 0) },
             executableEnumerator: { _ in ["/fake/App.app/Contents/MacOS/App"] },
             signatureReader: { _ in teamID }
         )
@@ -76,6 +77,7 @@ struct BundleProtectionEvaluatorTests {
     func unsignedBundleReturnsNil() {
         let cache = BundleCodesignCache(
             ttl: 60,
+            currentTime: { Date(timeIntervalSince1970: 0) },
             executableEnumerator: { _ in [] },
             signatureReader: { _ in nil }
         )
