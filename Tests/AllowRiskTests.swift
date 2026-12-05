@@ -290,3 +290,56 @@ struct AllowRiskTests {
         #expect(allowRisk(for: rule) == .spotlightIndexer)
     }
 }
+
+@Suite("allowRisk signing ID from any team")
+struct SigningIDFromAnyTeamRiskTests {
+    private let anyTeamTool = ProcessSignature(teamID: "*", signingID: "com.example.tool")
+
+    @Test("a signature with a wildcard team and a specific signing ID is a risk")
+    func wildcardTeamSignatureIsRisk() {
+        #expect(allowRisk(for: anyTeamTool) == .signingIDFromAnyTeam)
+    }
+
+    @Test("a rule that allows a wildcard-team signature is a risk")
+    func ruleAllowingWildcardTeamIsRisk() {
+        let rule = FAARule(protectedPathPrefix: "/Users/*/Secrets", allowedSignatures: [anyTeamTool])
+        #expect(allowRisk(for: rule) == .signingIDFromAnyTeam)
+    }
+
+    @Test("a rule that requires a valid signature is not a risk for its allowed signatures")
+    func ruleRequiringValidSigningIsNotRisk() {
+        let rule = FAARule(protectedPathPrefix: "/Users/*/Secrets", allowedSignatures: [anyTeamTool], requireValidSigning: true)
+        #expect(allowRisk(for: rule) == .noKnownRisk)
+    }
+
+    @Test("a wildcard-team ancestor signature is a risk even when the rule requires a valid signature")
+    func ancestorWildcardTeamIsRiskWithValidSigning() {
+        let rule = FAARule(protectedPathPrefix: "/Users/*/Secrets", allowedAncestorSignatures: [anyTeamTool], requireValidSigning: true)
+        #expect(allowRisk(for: rule) == .signingIDFromAnyTeam)
+    }
+
+    @Test("an allowlist entry with a signing ID and no team is a risk")
+    func allowlistEntryWithoutTeamIsRisk() {
+        #expect(allowRisk(for: AllowlistEntry(signingID: "com.example.tool")) == .signingIDFromAnyTeam)
+    }
+
+    @Test("an ancestor allowlist entry with a signing ID and no team is a risk")
+    func ancestorAllowlistEntryWithoutTeamIsRisk() {
+        #expect(allowRisk(for: AncestorAllowlistEntry(signingID: "com.example.tool")) == .signingIDFromAnyTeam)
+    }
+
+    @Test("an allowlist entry with a signing ID and a team is not a risk")
+    func allowlistEntryWithTeamIsNotRisk() {
+        #expect(allowRisk(for: AllowlistEntry(signingID: "com.example.tool", teamID: "TEAM123")) == .noKnownRisk)
+    }
+
+    @Test("a platform binary allowlist entry is not this risk")
+    func platformBinaryEntryIsNotRisk() {
+        #expect(allowRisk(for: AllowlistEntry(signingID: "com.apple.lsd", platformBinary: true)) == .noKnownRisk)
+    }
+
+    @Test("a path-only allowlist entry is not a risk")
+    func pathOnlyEntryIsNotRisk() {
+        #expect(allowRisk(for: AllowlistEntry(processPath: "/usr/local/bin/tool")) == .noKnownRisk)
+    }
+}

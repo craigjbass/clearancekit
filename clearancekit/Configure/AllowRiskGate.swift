@@ -17,6 +17,7 @@ enum AllowRiskCopy {
         case .webKitService: return "Allow a WebKit service?"
         case .responsibleProcessAllow: return "Allow an app and the processes it starts?"
         case .broadResponsibleProcessCheck: return "Check other processes as their responsible app?"
+        case .signingIDFromAnyTeam: return "Allow this signing ID from any developer?"
         }
     }
 
@@ -27,6 +28,7 @@ enum AllowRiskCopy {
         case .webKitService: return "Any app that shows web content can use WebKit services to read files this entry allows."
         case .responsibleProcessAllow: return "A WebKit service opened this file for this app. If you allow this app, the rule also allows web content loaded by any process the app starts."
         case .broadResponsibleProcessCheck: return "This rule checks processes other than Apple's WebKit services as the app responsible for them. Any process that app starts can then use this rule's access."
+        case .signingIDFromAnyTeam: return "This entry matches the signing ID without a team ID. Anyone can sign a program with any signing ID, so any program can use this access. Add the team ID, or turn on \"Require valid code signature\" for the rule."
         }
     }
 }

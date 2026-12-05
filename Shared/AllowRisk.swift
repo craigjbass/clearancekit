@@ -11,6 +11,7 @@ public enum AllowRisk: Hashable {
     case webKitService
     case responsibleProcessAllow
     case broadResponsibleProcessCheck
+    case signingIDFromAnyTeam
 }
 
 public extension AllowRisk {
@@ -21,6 +22,7 @@ public extension AllowRisk {
         case .webKitService: return "a WebKit service"
         case .responsibleProcessAllow: return "an app that is the responsible process for WebKit services"
         case .broadResponsibleProcessCheck: return "the processes that an app starts, through a responsible process check outside Apple's WebKit services"
+        case .signingIDFromAnyTeam: return "any program that uses this signing ID, including a program that a local user signs ad hoc"
         }
     }
 }
@@ -28,7 +30,8 @@ public extension AllowRisk {
 public func allowRisk(for signature: ProcessSignature) -> AllowRisk {
     let indexerRisk = riskWhenAnyIndexerMatches { signature.matches(resolvedTeamID: appleTeamID, signingID: $0) }
     guard indexerRisk == .noKnownRisk else { return indexerRisk }
-    return signatureMatchesWebKitService(signature) ? .webKitService : .noKnownRisk
+    if signatureMatchesWebKitService(signature) { return .webKitService }
+    return signature.matchesSigningIDFromAnyTeam ? .signingIDFromAnyTeam : .noKnownRisk
 }
 
 public func allowRisk(for entry: AllowlistEntry) -> AllowRisk {
@@ -51,7 +54,31 @@ public func allowRisk(for rule: FAARule) -> AllowRisk {
         return allowedBySignature || allowedByPath
     }
     if allowsUncheckedWebKitService { return .webKitService }
-    return rule.responsibleProcessChecks.contains(where: isBroadResponsibleProcessCheck) ? .broadResponsibleProcessCheck : .noKnownRisk
+    if rule.responsibleProcessChecks.contains(where: isBroadResponsibleProcessCheck) { return .broadResponsibleProcessCheck }
+    return rule.signaturesThatAcceptAnySigner.contains(where: \.matchesSigningIDFromAnyTeam) ? .signingIDFromAnyTeam : .noKnownRisk
+}
+
+private extension FAARule {
+    // requireValidSigning denies the process itself when it has no team ID.
+    // It does not check ancestors, so ancestor signatures stay in the list.
+    var signaturesThatAcceptAnySigner: [ProcessSignature] {
+        switch requireValidSigning {
+        case true: return allowedAncestorSignatures
+        case false: return allowedSignatures + allowedAncestorSignatures + authorizedSignatures
+        }
+    }
+}
+
+private extension ProcessSignature {
+    var matchesSigningIDFromAnyTeam: Bool {
+        teamID == "*" && signingID != "*"
+    }
+}
+
+private extension ProcessMatchCriteria {
+    var matchesSigningIDFromAnyTeam: Bool {
+        !platformBinary && teamID.isEmpty && !signingID.isEmpty && signingID != "*"
+    }
 }
 
 private func isBroadResponsibleProcessCheck(_ check: ProcessSignature) -> Bool {
@@ -80,7 +107,8 @@ private func riskOfMatchCriteria(_ criteria: ProcessMatchCriteria) -> AllowRisk 
         isWebKitServicePath(criteria.processPath, of: $0)
             || criteria.matches(processPath: "", signingID: $0.signingID, teamID: $0.teamID)
     }
-    return allowsWebKitService ? .webKitService : .noKnownRisk
+    if allowsWebKitService { return .webKitService }
+    return criteria.matchesSigningIDFromAnyTeam ? .signingIDFromAnyTeam : .noKnownRisk
 }
 
 private func riskWhenAnyIndexerMatches(_ matchesIndexer: (String) -> Bool) -> AllowRisk {
