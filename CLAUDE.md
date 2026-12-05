@@ -156,6 +156,16 @@ ClearanceKit uses hexagonal architecture. Three distinct layers must stay separa
 
 **Rule**: domain code never imports `EndpointSecurity`, `AppKit`, `SwiftUI`, `SQLite`, or any other infrastructure framework. Adapters own those imports.
 
+## Architecture rules (MANDATORY)
+
+`docs/architecture-rules.md` holds rules `AR-01` to `AR-56`, adapted from DecentWebArchitecture. Every rule in that file is mandatory.
+
+- Read `docs/architecture-rules.md` before you plan or write a change to `Shared/`, `opfilter/`, `clearancekit/`, `Tests/` or `.github/workflows/`.
+- Before you report a change as done, check the diff against every AR rule for the areas the change touches.
+- Cite the rule ID (for example `AR-14`) in review findings and in PR bodies.
+- When a rule and this file disagree, this file wins. Change `docs/architecture-rules.md` in the same PR so the conflict is removed.
+- Do not break an AR rule to finish a task. If a rule blocks the task, stop and ask the user.
+
 ## Build and Test
 
 ```bash
