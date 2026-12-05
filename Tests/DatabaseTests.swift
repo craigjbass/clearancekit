@@ -12,15 +12,20 @@ import SQLite3
 
 private final class FakeSigningKey: PolicySigningKey, @unchecked Sendable {
     private let lock = NSLock()
-    private var signingFails = false
+    private var successfulSignaturesLeft = Int.max
 
     func failSigning() {
-        lock.withLock { signingFails = true }
+        failSigning(afterSuccessfulSignatures: 0)
+    }
+
+    func failSigning(afterSuccessfulSignatures count: Int) {
+        lock.withLock { successfulSignaturesLeft = count }
     }
 
     func sign(_ payload: Data) throws -> Data {
         try lock.withLock {
-            guard !signingFails else { throw FakeSigningFailure.refused }
+            guard successfulSignaturesLeft > 0 else { throw FakeSigningFailure.refused }
+            successfulSignaturesLeft -= 1
             return Data(payload.reversed())
         }
     }
@@ -280,5 +285,23 @@ struct DatabaseTests {
         database.execute("UPDATE feature_flags SET enabled = 1")
 
         #expect(isSuspect(database.loadFeatureFlagsResult()))
+    }
+
+    @Test("a signing failure on the allowlist also rolls back the rules saved with it")
+    func combinedSaveRollsBackBothTables() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let originalRules = [makeRule(prefix: "/original")]
+        database.saveUserRules(originalRules)
+
+        fixture.signingKey.failSigning(afterSuccessfulSignatures: 1)
+        database.saveUserRulesAndAllowlist(
+            [makeRule(prefix: "/replacement")],
+            [AllowlistEntry(id: UUID(), signingID: "com.example.a", processPath: "", platformBinary: false, teamID: "TEAM123456")]
+        )
+
+        #expect(loadedRows(database.loadUserRulesResult()) == originalRules)
+        #expect(loadedRows(database.loadUserAllowlistResult()).isEmpty)
     }
 }

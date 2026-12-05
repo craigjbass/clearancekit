@@ -24,6 +24,8 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     private(set) var savedFeatureFlags: [FeatureFlag] = []
     private(set) var savedQuietList: [QuietListEntry] = []
     private(set) var savedUserDisabledBaseline: [String] = []
+    var beforeUserRulesSave: (() -> Void)?
+    private(set) var savedRulesAndAllowlistTogether: [(rules: [FAARule], allowlist: [AllowlistEntry])] = []
 
     func loadUserRulesResult() -> DatabaseLoadResult<FAARule> { userRulesResult }
     func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry> { userAllowlistResult }
@@ -32,7 +34,13 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { featureFlagsResult }
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { .ok([]) }
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { userQuietListResult }
-    func saveUserRules(_ rules: [FAARule]) { requireUniqueIDs(rules.map(\.id), table: "user_rules"); savedRules = rules }
+    func saveUserRules(_ rules: [FAARule]) {
+        requireUniqueIDs(rules.map(\.id), table: "user_rules")
+        let hook = beforeUserRulesSave
+        beforeUserRulesSave = nil
+        hook?()
+        savedRules = rules
+    }
     func saveUserAllowlist(_ entries: [AllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_allowlist"); savedAllowlist = entries }
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
     func saveUserJailRules(_ rules: [JailRule]) { requireUniqueIDs(rules.map(\.id), table: "user_jail_rules"); savedJailRules = rules }
@@ -45,6 +53,11 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     private func requireUniqueIDs(_ ids: [UUID], table: String) {
         guard Set(ids).count != ids.count else { return }
         Issue.record("FakeDatabase: duplicate id saved to \(table)")
+    }
+    func saveUserRulesAndAllowlist(_ rules: [FAARule], _ entries: [AllowlistEntry]) {
+        savedRulesAndAllowlistTogether.append((rules, entries))
+        savedRules = rules
+        savedAllowlist = entries
     }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
@@ -649,6 +662,30 @@ struct PolicyRepositoryTests {
         #expect(!changed)
     }
 
+    // MARK: - Persistence order
+
+    @Test("a rule change that starts during another save leaves the newest rule list on disk")
+    func overlappingRuleChangesPersistNewestList() {
+        let db = FakeDatabase()
+        let repo = PolicyRepository(database: db)
+        let first = makeRule(prefix: "/first")
+        let second = makeRule(prefix: "/second")
+        let secondChange = DispatchGroup()
+        db.beforeUserRulesSave = {
+            secondChange.enter()
+            DispatchQueue.global().async {
+                _ = repo.addRule(second)
+                secondChange.leave()
+            }
+            _ = secondChange.wait(timeout: .now() + .milliseconds(200))
+        }
+
+        _ = repo.addRule(first)
+        secondChange.wait()
+
+        #expect(db.savedRules.map(\.id) == [first.id, second.id])
+    }
+
     // MARK: - Signature issue resolution
 
     @Test("resolveSignatureIssue approved restores suspect rules")
@@ -677,6 +714,22 @@ struct PolicyRepositoryTests {
         #expect(!repo.mergedRules().contains { $0.id == suspect.id })
         #expect(!repo.hasPendingSignatureIssue)
         #expect(db.savedRules.isEmpty)
+    }
+
+    @Test("resolveSignatureIssue writes the rules and the allowlist in one save")
+    func resolveSignatureIssueWritesBothTablesInOneSave() {
+        let suspectRule = makeRule()
+        let suspectEntry = makeEntry()
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([suspectRule])
+        db.userAllowlistResult = .suspect([suspectEntry])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(approved: true)
+
+        #expect(db.savedRulesAndAllowlistTogether.count == 1)
+        #expect(db.savedRulesAndAllowlistTogether.first?.rules == [suspectRule])
+        #expect(db.savedRulesAndAllowlistTogether.first?.allowlist.map(\.id) == [suspectEntry.id])
     }
 
     @Test("resolveSignatureIssue approved restores suspect allowlist")

@@ -327,6 +327,13 @@ final class Database {
         replace(.userAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAllowlistEntry) }
     }
 
+    func saveUserRulesAndAllowlist(_ rules: [FAARule], _ entries: [AllowlistEntry]) {
+        inTransaction { () throws(SignedWriteFailure) in
+            try replaceRows(of: .userRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertRule) }
+            try replaceRows(of: .userAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAllowlistEntry) }
+        }
+    }
+
     private func readUserAllowlist() -> [AllowlistEntry] {
         var entries: [AllowlistEntry] = []
         query("""

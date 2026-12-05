@@ -30,6 +30,7 @@ protocol PolicyDatabaseProtocol: AnyObject {
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry>
     func saveUserRules(_ rules: [FAARule])
     func saveUserAllowlist(_ entries: [AllowlistEntry])
+    func saveUserRulesAndAllowlist(_ rules: [FAARule], _ entries: [AllowlistEntry])
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry])
     func saveUserJailRules(_ rules: [JailRule])
     func saveFeatureFlags(_ flags: [FeatureFlag])
@@ -83,6 +84,11 @@ final class PolicyRepository: @unchecked Sendable {
 
     private let storage: OSAllocatedUnfairLock<State>
     private let database: PolicyDatabaseProtocol
+    /// Each mutation holds this lock from its state change until its save
+    /// returns, so the saves reach the database in the order of the state
+    /// changes. It is a separate NSLock because a save does SQLite and
+    /// keychain I/O, and `storage` must not be held across blocking work.
+    private let persistenceLock = NSLock()
 
     init(
         database: PolicyDatabaseProtocol,
@@ -245,6 +251,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setUserDisabledBaselineSigningIDs(_ signingIDs: Set<String>) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         storage.withLock { $0.userDisabledBaselineSigningIDs = signingIDs }
         database.saveUserDisabledBaselineSigningIDs(signingIDs.sorted())
     }
@@ -280,6 +288,8 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Rule mutations
 
     func addRule(_ rule: FAARule) -> UserEntryAddOutcome {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let rules: [FAARule]? = storage.withLock { state in
             guard !state.userRules.contains(where: { $0.id == rule.id }) else { return nil }
             state.userRules.append(rule)
@@ -294,6 +304,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func updateRule(_ rule: FAARule) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let rules: [FAARule]? = storage.withLock { state in
             guard let index = state.userRules.firstIndex(where: { $0.id == rule.id }) else { return nil }
             state.userRules[index] = rule
@@ -307,6 +319,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func removeRule(ruleID: UUID) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let rules = storage.withLock { state -> [FAARule] in
             state.userRules.removeAll { $0.id == ruleID }
             return state.userRules
@@ -317,6 +331,8 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Allowlist mutations
 
     func addAllowlistEntry(_ entry: AllowlistEntry) -> UserEntryAddOutcome {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let entries: [AllowlistEntry]? = storage.withLock { state in
             guard !state.userAllowlist.contains(where: { $0.id == entry.id }) else { return nil }
             state.userAllowlist.append(entry)
@@ -331,6 +347,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func removeAllowlistEntry(entryID: UUID) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let entries = storage.withLock { state -> [AllowlistEntry] in
             state.userAllowlist.removeAll { $0.id == entryID }
             return state.userAllowlist
@@ -341,6 +359,8 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Ancestor allowlist mutations
 
     func addAncestorAllowlistEntry(_ entry: AncestorAllowlistEntry) -> UserEntryAddOutcome {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let entries: [AncestorAllowlistEntry]? = storage.withLock { state in
             guard !state.userAncestorAllowlist.contains(where: { $0.id == entry.id }) else { return nil }
             state.userAncestorAllowlist.append(entry)
@@ -355,6 +375,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func removeAncestorAllowlistEntry(entryID: UUID) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let entries = storage.withLock { state -> [AncestorAllowlistEntry] in
             state.userAncestorAllowlist.removeAll { $0.id == entryID }
             return state.userAncestorAllowlist
@@ -365,6 +387,8 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Quiet list mutations
 
     func addQuietListEntry(_ entry: QuietListEntry) -> UserEntryAddOutcome {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let entries: [QuietListEntry]? = storage.withLock { state in
             guard !state.userQuietList.contains(where: { $0.id == entry.id }) else { return nil }
             state.userQuietList.append(entry)
@@ -379,6 +403,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func removeQuietListEntry(entryID: UUID) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let entries = storage.withLock { state -> [QuietListEntry] in
             state.userQuietList.removeAll { $0.id == entryID }
             return state.userQuietList
@@ -389,6 +415,8 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Jail rule mutations
 
     func addJailRule(_ rule: JailRule) -> UserEntryAddOutcome {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let rules: [JailRule]? = storage.withLock { state in
             guard !state.userJailRules.contains(where: { $0.id == rule.id }) else { return nil }
             state.userJailRules.append(rule)
@@ -403,6 +431,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func updateJailRule(_ rule: JailRule) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let rules: [JailRule]? = storage.withLock { state in
             guard let index = state.userJailRules.firstIndex(where: { $0.id == rule.id }) else { return nil }
             state.userJailRules[index] = rule
@@ -416,6 +446,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func removeJailRule(ruleID: UUID) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let rules = storage.withLock { state -> [JailRule] in
             state.userJailRules.removeAll { $0.id == ruleID }
             return state.userJailRules
@@ -430,6 +462,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setMCPEnabled(_ enabled: Bool) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let flags = storage.withLock { state -> [FeatureFlag] in
             state.mcpEnabled = enabled
             if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.mcpServerEnabled }) {
@@ -447,6 +481,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setBundleProtectionEnabled(_ enabled: Bool) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let flags = storage.withLock { state -> [FeatureFlag] in
             state.bundleProtectionEnabled = enabled
             if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.bundleProtectionEnabled }) {
@@ -464,6 +500,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setAdvancedModeEnabled(_ enabled: Bool) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let flags = storage.withLock { state -> [FeatureFlag] in
             state.advancedModeEnabled = enabled
             if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.advancedModeEnabled }) {
@@ -518,6 +556,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         storage.withLock { $0.bundleUpdaterSignatures = signatures }
         database.saveBundleUpdaterSignatures(signatures)
     }
@@ -559,6 +599,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func resolveSignatureIssue(approved: Bool) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
         let (rules, allowlist): ([FAARule], [AllowlistEntry]) = storage.withLock { state in
             let rules = approved ? (state.pendingSuspectUserRules ?? []) : []
             let allowlist = approved ? (state.pendingSuspectUserAllowlist ?? []) : []
@@ -568,8 +610,7 @@ final class PolicyRepository: @unchecked Sendable {
             state.userAllowlist = allowlist
             return (rules, allowlist)
         }
-        database.saveUserRules(rules)
-        database.saveUserAllowlist(allowlist)
+        database.saveUserRulesAndAllowlist(rules, allowlist)
     }
 
     // MARK: - Encoded views for broadcasting
