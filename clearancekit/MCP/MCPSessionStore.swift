@@ -8,8 +8,6 @@ import Combine
 
 @MainActor
 final class MCPSessionStore: ObservableObject {
-    static let shared = MCPSessionStore()
-
     struct MCPSession: Identifiable {
         let id: UUID
         let clientName: String

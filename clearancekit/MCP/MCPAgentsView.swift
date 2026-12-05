@@ -6,7 +6,7 @@
 import SwiftUI
 
 struct MCPAgentsView: View {
-    @ObservedObject private var store = MCPSessionStore.shared
+    @EnvironmentObject private var store: MCPSessionStore
     @ObservedObject private var xpcClient = XPCClient.shared
 
     var body: some View {
@@ -103,7 +103,7 @@ private struct MCPSecurityWarningView: View {
 
 private struct MCPAgentRow: View {
     let session: MCPSessionStore.MCPSession
-    @ObservedObject private var store = MCPSessionStore.shared
+    @EnvironmentObject private var store: MCPSessionStore
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {

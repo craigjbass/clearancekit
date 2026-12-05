@@ -30,9 +30,19 @@ struct MCPDispatchOutcome {
     let runPendingCommit: Bool
 }
 
-enum MCPDispatcher {
+struct MCPDispatcher {
+    let sessionStore: MCPSessionStore
+    private let policyStore: PolicyStore
+    private let xpcClient: XPCClient
+
+    init(sessionStore: MCPSessionStore, policyStore: PolicyStore, xpcClient: XPCClient) {
+        self.sessionStore = sessionStore
+        self.policyStore = policyStore
+        self.xpcClient = xpcClient
+    }
+
     @MainActor
-    static func dispatch(
+    func dispatch(
         _ request: MCPRequest,
         sessionID: UUID?,
         hasPendingCommit: Bool,
@@ -64,7 +74,7 @@ enum MCPDispatcher {
             )
 
         case "tools/list":
-            guard let id = sessionID, MCPSessionStore.shared.isValid(id) else {
+            guard let id = sessionID, sessionStore.isValid(id) else {
                 return MCPDispatchOutcome(
                     response: unauthorizedResponse(id: request.id),
                     newSessionID: nil,
@@ -80,7 +90,7 @@ enum MCPDispatcher {
             )
 
         case "tools/call":
-            guard let id = sessionID, MCPSessionStore.shared.isValid(id) else {
+            guard let id = sessionID, sessionStore.isValid(id) else {
                 return MCPDispatchOutcome(
                     response: unauthorizedResponse(id: request.id),
                     newSessionID: nil,
@@ -129,7 +139,7 @@ enum MCPDispatcher {
     // MARK: - Initialize
 
     @MainActor
-    private static func handleInitialize(
+    private func handleInitialize(
         _ request: MCPRequest,
         isStillConnected: @escaping @Sendable () -> Bool,
         closeFn: @escaping @Sendable () -> Void
@@ -148,12 +158,12 @@ enum MCPDispatcher {
         }
 
         do {
-            let sessionID = try await MCPSessionStore.shared.issueSession(
+            let sessionID = try await sessionStore.issueSession(
                 clientName: client.name,
                 isStillConnected: isStillConnected
             )
             let commit: MCPSessionCommit = {
-                MCPSessionStore.shared.commitSession(
+                sessionStore.commitSession(
                     id: sessionID,
                     clientName: client.name,
                     clientVersion: client.version,
@@ -177,7 +187,7 @@ enum MCPDispatcher {
         }
     }
 
-    private static func initializeRefused(_ request: MCPRequest, message: String) -> MCPDispatchOutcome {
+    private func initializeRefused(_ request: MCPRequest, message: String) -> MCPDispatchOutcome {
         MCPDispatchOutcome(
             response: MCPResponse(error: MCPRPCError(code: -32600, message: message), id: request.id),
             newSessionID: nil,
@@ -189,13 +199,13 @@ enum MCPDispatcher {
     // MARK: - Tool dispatch
 
     @MainActor
-    private static func callTool(
+    private func callTool(
         name: String,
         arguments: MCPArguments,
         sessionID: UUID,
         requestID: JSONValue?
     ) async -> MCPResponse {
-        MCPSessionStore.shared.recordToolCall(sessionID: sessionID, tool: name)
+        sessionStore.recordToolCall(sessionID: sessionID, tool: name)
         guard let tool = MCPToolName(rawValue: name) else {
             return MCPResponse(error: MCPRPCError(code: -32601, message: "Unknown tool: \(name)"), id: requestID)
         }
@@ -215,7 +225,7 @@ enum MCPDispatcher {
     }
 
     @MainActor
-    private static func run(_ tool: MCPToolName, arguments: MCPArguments) async throws -> JSONValue {
+    private func run(_ tool: MCPToolName, arguments: MCPArguments) async throws -> JSONValue {
         switch tool {
         case .listEvents:  return try listEvents(arguments)
         case .listRules:   return listRules()
@@ -229,7 +239,7 @@ enum MCPDispatcher {
     // MARK: - list_events
 
     @MainActor
-    private static func listEvents(_ arguments: MCPArguments) throws -> JSONValue {
+    private func listEvents(_ arguments: MCPArguments) throws -> JSONValue {
         let pathPrefix = try arguments.optionalString(.pathPrefix)
         let limit: Int
         switch MCPListLimit.resolve(requested: try arguments.optionalInt(.limit)) {
@@ -239,7 +249,7 @@ enum MCPDispatcher {
             throw MCPToolFailure.limitOutOfRange(requested: requested)
         }
 
-        let allEvents = XPCClient.shared.events
+        let allEvents = xpcClient.events
         let events: [FolderOpenEvent]
         if let prefix = pathPrefix {
             events = allEvents.filter { matchesPathPattern($0.path, pattern: prefix) }
@@ -258,8 +268,8 @@ enum MCPDispatcher {
     // MARK: - list_rules
 
     @MainActor
-    private static func listRules() -> JSONValue {
-        let store = PolicyStore.shared
+    private func listRules() -> JSONValue {
+        let store = policyStore
         var lines: [String] = []
         if !store.baselineRules.isEmpty {
             lines.append("=== Baseline Rules (\(store.baselineRules.count)) ===")
@@ -279,9 +289,9 @@ enum MCPDispatcher {
     // MARK: - add_rule
 
     @MainActor
-    private static func addRule(_ arguments: MCPArguments) async throws -> JSONValue {
+    private func addRule(_ arguments: MCPArguments) async throws -> JSONValue {
         let rule = try mcpRuleToAdd(arguments)
-        try await PolicyStore.shared.add(rule)
+        try await policyStore.add(rule)
         var lines = ["Rule added:", "  ID: \(rule.id.uuidString)", "  Path: \(rule.protectedPathPrefix)"]
         if !rule.allowedSignatures.isEmpty { lines.append("  Signatures: \(rule.allowedSignatures.map(\.description).joined(separator: ", "))") }
         if rule.enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
@@ -293,9 +303,9 @@ enum MCPDispatcher {
     // MARK: - update_rule
 
     @MainActor
-    private static func updateRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let updated = try mcpRuleToUpdate(arguments, userRules: PolicyStore.shared.userRules)
-        switch try await PolicyStore.shared.update(updated) {
+    private func updateRule(_ arguments: MCPArguments) async throws -> JSONValue {
+        let updated = try mcpRuleToUpdate(arguments, userRules: policyStore.userRules)
+        switch try await policyStore.update(updated) {
         case .updated:
             break
         case .ruleNotFound:
@@ -316,17 +326,17 @@ enum MCPDispatcher {
     // MARK: - remove_rule
 
     @MainActor
-    private static func removeRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let rule = try mcpRuleToRemove(arguments, userRules: PolicyStore.shared.userRules)
-        try await PolicyStore.shared.remove(rule)
+    private func removeRule(_ arguments: MCPArguments) async throws -> JSONValue {
+        let rule = try mcpRuleToRemove(arguments, userRules: policyStore.userRules)
+        try await policyStore.remove(rule)
         return MCPToolResult.text("Rule removed: \(rule.id.uuidString) (\(rule.protectedPathPrefix))")
     }
 
     // MARK: - list_presets
 
     @MainActor
-    private static func listPresets() -> JSONValue {
-        let userRules = PolicyStore.shared.userRules
+    private func listPresets() -> JSONValue {
+        let userRules = policyStore.userRules
         var lines: [String] = ["App Protection Presets:"]
         for preset in builtInPresets {
             let state = preset.enabledState(in: userRules)
@@ -352,7 +362,7 @@ enum MCPDispatcher {
 
     // MARK: - Helpers
 
-    private static func doubleStarParentMatchingLines(for rule: FAARule) -> [String] {
+    private func doubleStarParentMatchingLines(for rule: FAARule) -> [String] {
         guard patternContainsDoubleStarComponent(rule.protectedPathPrefix) else { return [] }
         guard rule.usesDoubleStarCompatibilityMode else { return ["  Parent directories: all nested directories"] }
         return [
@@ -361,23 +371,23 @@ enum MCPDispatcher {
         ]
     }
 
-    private static func responsibleProcessChecksLines(for rule: FAARule) -> [String] {
+    private func responsibleProcessChecksLines(for rule: FAARule) -> [String] {
         guard rule.responsibleProcessChecks != defaultResponsibleProcessChecks else { return [] }
         guard !rule.responsibleProcessChecks.isEmpty else { return ["  Responsible process checks: none"] }
         return ["  Responsible process checks: \(rule.responsibleProcessChecks.map(\.description).joined(separator: ", "))"]
     }
 
-    private static func doubleStarCompatibilityTag(for rule: FAARule) -> String {
+    private func doubleStarCompatibilityTag(for rule: FAARule) -> String {
         rule.usesDoubleStarCompatibilityMode ? " [** compatibility]" : ""
     }
 
-    private static func responsibleProcessChecksParameterDescription(omittedMeans: String) -> String {
+    private func responsibleProcessChecksParameterDescription(omittedMeans: String) -> String {
         "Signatures as [\"teamID:signingID\"]. A process that matches an entry is checked against this rule as its responsible process, not as itself. Pass [] to check every process as itself. Wildcard entries (\"*\" as team ID or signing ID) are refused. An entry outside the default list needs acknowledge_allow_risk. Omit for \(omittedMeans)."
     }
 
-    private static let allowRiskParameterDescription = "Set to true only when the user accepts the risk of this rule. The risk is a Spotlight indexer (com.apple.mdworker, com.apple.mdworker_shared, com.apple.mds, com.apple.mdsync, or a wildcard that covers them), which lets any account read the protected files with mdimport, or a WebKit service (com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU and the com.apple.WebKit.WebContent variants) allowed without a responsible process check, which lets any app that shows web content read the protected files, or a responsible_process_checks entry outside the default list, which lets any process that the responsible app starts use this rule's access. Without this flag such a rule is refused and not saved."
+    private let allowRiskParameterDescription = "Set to true only when the user accepts the risk of this rule. The risk is a Spotlight indexer (com.apple.mdworker, com.apple.mdworker_shared, com.apple.mds, com.apple.mdsync, or a wildcard that covers them), which lets any account read the protected files with mdimport, or a WebKit service (com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU and the com.apple.WebKit.WebContent variants) allowed without a responsible process check, which lets any app that shows web content read the protected files, or a responsible_process_checks entry outside the default list, which lets any process that the responsible app starts use this rule's access. Without this flag such a rule is refused and not saved."
 
-    private static func matchesPathPattern(_ path: String, pattern: String) -> Bool {
+    private func matchesPathPattern(_ path: String, pattern: String) -> Bool {
         guard pattern.contains("*") else { return path.hasPrefix(pattern) }
         let escaped = NSRegularExpression.escapedPattern(for: pattern)
             .replacingOccurrences(of: "\\*", with: "[^/]+")
@@ -387,7 +397,7 @@ enum MCPDispatcher {
         return regex.firstMatch(in: path, range: NSRange(path.startIndex..., in: path)) != nil
     }
 
-    private static func formatRule(_ rule: FAARule) -> String {
+    private func formatRule(_ rule: FAARule) -> String {
         let writesOnlyTag = rule.enforceOnWriteOnly ? " [writes only]" : ""
         var lines = ["  [\(rule.id.uuidString)] \(rule.protectedPathPrefix)\(writesOnlyTag)\(doubleStarCompatibilityTag(for: rule))"]
         if !rule.allowedSignatures.isEmpty {
@@ -397,11 +407,11 @@ enum MCPDispatcher {
         return lines.joined(separator: "\n")
     }
 
-    private static func unauthorizedResponse(id: JSONValue?) -> MCPResponse {
+    private func unauthorizedResponse(id: JSONValue?) -> MCPResponse {
         MCPResponse(error: MCPRPCError(code: -32600, message: "Unauthorized: connection not authenticated. Send initialize first."), id: id)
     }
 
-    private static var initializeResult: JSONValue {
+    private var initializeResult: JSONValue {
         .object([
             "protocolVersion": .string("2024-11-05"),
             "capabilities": .object(["tools": .object([:])]),
@@ -411,11 +421,11 @@ enum MCPDispatcher {
 
     // MARK: - Tool definitions
 
-    private static var toolDefinitions: [JSONValue] {
+    private var toolDefinitions: [JSONValue] {
         MCPToolName.allCases.map(toolDefinition(for:))
     }
 
-    private static func toolDefinition(for tool: MCPToolName) -> JSONValue {
+    private func toolDefinition(for tool: MCPToolName) -> JSONValue {
         switch tool {
         case .listEvents:
             return toolDef(
@@ -476,7 +486,7 @@ enum MCPDispatcher {
         }
     }
 
-    private static func toolDef(
+    private func toolDef(
         name: MCPToolName,
         description: String,
         params: [String: (type: String, description: String, required: Bool)]

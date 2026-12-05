@@ -16,11 +16,19 @@ final class AppComposition {
     let navigation: NavigationState
     let xpcClient: XPCClient
     let systemExtensionManager: SystemExtensionManager
+    let mcpSessionStore: MCPSessionStore
+    let mcpQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mcp", qos: .utility)
+    let mcpServer: MCPServer
 
     init() {
         navigation = NavigationState()
         xpcClient = XPCClient.shared
         systemExtensionManager = SystemExtensionManager(xpcClient: xpcClient)
+        mcpSessionStore = MCPSessionStore()
+        mcpServer = MCPServer(
+            queue: mcpQueue,
+            dispatcher: MCPDispatcher(sessionStore: mcpSessionStore, policyStore: PolicyStore.shared, xpcClient: xpcClient)
+        )
     }
 }
 
@@ -30,13 +38,12 @@ extension View {
             .environmentObject(composition.navigation)
             .environmentObject(composition.xpcClient)
             .environmentObject(composition.systemExtensionManager)
+            .environmentObject(composition.mcpSessionStore)
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let composition = AppComposition()
-    private let mcpQueue = DispatchQueue(label: "uk.craigbass.clearancekit.mcp", qos: .utility)
-    private lazy var mcpServer = MCPServer(queue: mcpQueue)
     private var mcpEnabledCancellable: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -58,13 +65,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         xpcClient.shouldResumeMetricsStream = { navigation.isMetricsScreenActive }
         xpcClient.connect()
 
+        let mcpServer = composition.mcpServer
         mcpEnabledCancellable = xpcClient.$mcpEnabled
-            .receive(on: mcpQueue)
-            .sink { [weak self] enabled in
+            .receive(on: composition.mcpQueue)
+            .sink { enabled in
                 if enabled {
-                    self?.mcpServer.start()
+                    mcpServer.start()
                 } else {
-                    self?.mcpServer.stop()
+                    mcpServer.stop()
                 }
             }
     }

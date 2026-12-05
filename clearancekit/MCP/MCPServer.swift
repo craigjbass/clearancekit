@@ -60,12 +60,14 @@ final class MCPServer: @unchecked Sendable {
     }()
 
     private let queue: DispatchQueue
+    private let dispatcher: MCPDispatcher
     private var serverFd: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var activeConnections: [Int32: MCPSocketConnection] = [:]
 
-    init(queue: DispatchQueue) {
+    init(queue: DispatchQueue, dispatcher: MCPDispatcher) {
         self.queue = queue
+        self.dispatcher = dispatcher
     }
 
     func start() {
@@ -182,7 +184,7 @@ final class MCPServer: @unchecked Sendable {
             return
         }
         logger.debug("MCPServer: New connection fd=\(clientFd)")
-        let conn = MCPSocketConnection(fd: clientFd, queue: queue) { [weak self] closedFd in
+        let conn = MCPSocketConnection(fd: clientFd, queue: queue, dispatcher: dispatcher) { [weak self] closedFd in
             self?.queue.async { self?.activeConnections.removeValue(forKey: closedFd) }
         }
         activeConnections[clientFd] = conn
@@ -195,15 +197,17 @@ final class MCPServer: @unchecked Sendable {
 private final class MCPSocketConnection: @unchecked Sendable {
     private let fd: Int32
     private let queue: DispatchQueue
+    private let dispatcher: MCPDispatcher
     private var sessionID: UUID?
     private var pendingCommit: MCPSessionCommit?
     private let closeLock = OSAllocatedUnfairLock(initialState: false)
     private let aliveLock = OSAllocatedUnfairLock(initialState: true)
     private let onClosed: @Sendable (Int32) -> Void
 
-    init(fd: Int32, queue: DispatchQueue, onClosed: @escaping @Sendable (Int32) -> Void) {
+    init(fd: Int32, queue: DispatchQueue, dispatcher: MCPDispatcher, onClosed: @escaping @Sendable (Int32) -> Void) {
         self.fd = fd
         self.queue = queue
+        self.dispatcher = dispatcher
         self.onClosed = onClosed
     }
 
@@ -248,7 +252,7 @@ private final class MCPSocketConnection: @unchecked Sendable {
         }
 
         if let id = sessionID {
-            await MCPSessionStore.shared.connectionClosed(id)
+            await dispatcher.sessionStore.connectionClosed(id)
         }
         closeOnce()
     }
@@ -294,7 +298,7 @@ private final class MCPSocketConnection: @unchecked Sendable {
             return
         }
 
-        let outcome = await MCPDispatcher.dispatch(
+        let outcome = await dispatcher.dispatch(
             request,
             sessionID: sessionID,
             hasPendingCommit: pendingCommit != nil,
