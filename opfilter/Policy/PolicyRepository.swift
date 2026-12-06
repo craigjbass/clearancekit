@@ -129,6 +129,7 @@ final class PolicyRepository: @unchecked Sendable {
         var mcpEnabled: Bool = false
         var bundleProtectionEnabled: Bool = true
         var advancedModeEnabled: Bool = false
+        var celShadowModeEnabled: Bool = false
         var managedAuditLogSensitiveFields: AuditLogSensitiveFields?
         var userAuditLogSensitiveFields: AuditLogSensitiveFields = .redacted
         var managedAuditLogAllowDecisions: AuditLogAllowDecisions?
@@ -214,6 +215,7 @@ final class PolicyRepository: @unchecked Sendable {
             initialState.mcpEnabled = flags.first(where: { $0.id == FeatureFlagID.mcpServerEnabled })?.enabled ?? false
             initialState.bundleProtectionEnabled = flags.first(where: { $0.id == FeatureFlagID.bundleProtectionEnabled })?.enabled ?? true
             initialState.advancedModeEnabled = flags.first(where: { $0.id == FeatureFlagID.advancedModeEnabled })?.enabled ?? false
+            initialState.celShadowModeEnabled = flags.first(where: { $0.id == FeatureFlagID.celShadowModeEnabled })?.enabled ?? false
             initialState.userAuditLogSensitiveFields = auditLogSensitiveFields(from: flags)
             initialState.userAuditLogAllowDecisions = auditLogAllowDecisions(from: flags)
         case .suspect:
@@ -228,10 +230,12 @@ final class PolicyRepository: @unchecked Sendable {
                 FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: false),
                 FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: true),
                 FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: false),
+                FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: false),
             ]
             initialState.mcpEnabled = false
             initialState.bundleProtectionEnabled = true
             initialState.advancedModeEnabled = false
+            initialState.celShadowModeEnabled = false
         }
 
         switch database.loadUserDisabledBaselineSigningIDsResult() {
@@ -553,6 +557,25 @@ final class PolicyRepository: @unchecked Sendable {
                 state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: enabled)
             } else {
                 state.featureFlags.append(FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: enabled))
+            }
+            return state.featureFlags
+        }
+        database.saveFeatureFlags(flags)
+    }
+
+    var celShadowModeEnabled: Bool {
+        storage.withLock { $0.celShadowModeEnabled }
+    }
+
+    func setCELShadowModeEnabled(_ enabled: Bool) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let flags = storage.withLock { state -> [FeatureFlag] in
+            state.celShadowModeEnabled = enabled
+            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.celShadowModeEnabled }) {
+                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: enabled)
+            } else {
+                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: enabled))
             }
             return state.featureFlags
         }

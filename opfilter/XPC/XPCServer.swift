@@ -191,6 +191,13 @@ final class XPCServer: NSObject, @unchecked Sendable {
         return .applied
     }
 
+    fileprivate func setCELShadowModeEnabled(_ enabled: Bool) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("setCELShadowModeEnabled") }
+        context.policyRepository.setCELShadowModeEnabled(enabled)
+        broadcaster.broadcastToAllClients { $0.celShadowModeEnabledUpdated(enabled) }
+        return .applied
+    }
+
     fileprivate func setAdvancedModeEnabled(_ enabled: Bool) -> ServerMutationOutcome {
         guard let context else { return notConfigured("setAdvancedModeEnabled") }
         context.policyRepository.setAdvancedModeEnabled(enabled)
@@ -586,6 +593,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.mcpEnabledUpdated(context.policyRepository.mcpEnabled)
         proxy.bundleProtectionEnabledUpdated(context.policyRepository.bundleProtectionEnabled)
         proxy.advancedModeEnabledUpdated(context.policyRepository.advancedModeEnabled)
+        proxy.celShadowModeEnabledUpdated(context.policyRepository.celShadowModeEnabled)
         proxy.bundleUpdaterSignaturesUpdated(context.policyRepository.encodedBundleUpdaterSignatures())
         proxy.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist())
         proxy.auditLogPrivacyUpdated(context.policyRepository.encodedAuditLogPrivacySetting())
@@ -1023,6 +1031,14 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.setAdvancedModeEnabled(enabled)
+            reply(outcome == .applied)
+        }
+    }
+
+    func setCELShadowModeEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
+        guard let server else { reply(false); return }
+        server.serverQueue.async {
+            let outcome = server.setCELShadowModeEnabled(enabled)
             reply(outcome == .applied)
         }
     }

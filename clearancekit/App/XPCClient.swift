@@ -26,6 +26,7 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var mcpEnabled = false
     @Published private(set) var bundleProtectionEnabled = true
     @Published private(set) var advancedModeEnabled = false
+    @Published private(set) var celShadowModeEnabled = false
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
     private(set) lazy var activeJailedProcessesStore = ActiveJailedProcessesStore(
@@ -494,6 +495,10 @@ final class XPCClient: NSObject, ObservableObject {
         try await sendWrite("setAdvancedModeEnabled") { $0.setAdvancedModeEnabled(enabled, withReply: $1) }
     }
 
+    func setCELShadowModeEnabled(_ enabled: Bool) async throws {
+        try await sendWrite("setCELShadowModeEnabled") { $0.setCELShadowModeEnabled(enabled, withReply: $1) }
+    }
+
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws {
         let data = try encodeForWrite(signatures, operation: "saveBundleUpdaterSignatures")
         try await sendWrite("saveBundleUpdaterSignatures") { $0.saveBundleUpdaterSignatures(data, withReply: $1) }
@@ -939,6 +944,12 @@ extension XPCClient: ClientProtocol {
     nonisolated func bundleProtectionEnabledUpdated(_ enabled: Bool) {
         Task { @MainActor in
             self.bundleProtectionEnabled = enabled
+        }
+    }
+
+    nonisolated func celShadowModeEnabledUpdated(_ enabled: Bool) {
+        Task { @MainActor in
+            self.celShadowModeEnabled = enabled
         }
     }
 

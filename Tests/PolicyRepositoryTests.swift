@@ -1205,3 +1205,47 @@ struct PolicyRepositoryAuditLogAllowDecisionsTests {
         #expect(repo.auditLogAllowDecisionsSetting().managedAllowDecisions == nil)
     }
 }
+
+// MARK: - CEL shadow mode
+
+@Suite("PolicyRepository CEL shadow mode")
+struct PolicyRepositoryCELShadowModeTests {
+    @Test("shadow mode is disabled when the database has no flag")
+    func disabledWithoutFlag() {
+        let repo = PolicyRepository(database: FakeDatabase())
+
+        #expect(repo.celShadowModeEnabled == false)
+    }
+
+    @Test("shadow mode reads the stored flag")
+    func readsStoredFlag() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .ok([FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: true)])
+
+        #expect(PolicyRepository(database: db).celShadowModeEnabled)
+    }
+
+    @Test("shadow mode is disabled when the flags table is suspect")
+    func disabledWhenSuspect() {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .suspect([FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: true)])
+
+        #expect(PolicyRepository(database: db).celShadowModeEnabled == false)
+    }
+
+    @Test("setting shadow mode updates the value and saves the flag with the other flags")
+    func setterSavesFlag() {
+        let db = FakeDatabase()
+        let advancedMode = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
+        db.featureFlagsResult = .ok([advancedMode])
+        let repo = PolicyRepository(database: db)
+
+        repo.setCELShadowModeEnabled(true)
+
+        #expect(repo.celShadowModeEnabled)
+        #expect(db.savedFeatureFlags == [
+            advancedMode,
+            FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: true),
+        ])
+    }
+}

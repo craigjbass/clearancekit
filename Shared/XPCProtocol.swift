@@ -488,6 +488,11 @@ public protocol ServiceProtocol {
     // the GUI hides power-user sidebar entries. Defaults to disabled.
     func setAdvancedModeEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void)
 
+    // CEL shadow-mode toggle. Persisted in the feature_flags table. When on,
+    // opfilter evaluates CEL policy alongside the existing policy for comparison.
+    // Defaults to disabled, including when the feature_flags signature check fails.
+    func setCELShadowModeEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void)
+
     // Returns a snapshot of recent tamper attempt events.
     func fetchRecentTamperEvents(withReply reply: @escaping ([TamperAttemptEvent]) -> Void)
 
@@ -536,6 +541,9 @@ public protocol ClientProtocol {
     // Opfilter pushes the current advanced-mode feature flag on connect and
     // whenever it changes. The GUI uses this to show/hide power-user sidebar items.
     func advancedModeEnabledUpdated(_ enabled: Bool)
+    // Opfilter pushes the current CEL shadow-mode feature flag on connect and
+    // whenever it changes.
+    func celShadowModeEnabledUpdated(_ enabled: Bool)
     // Opfilter calls this when it loads data that cannot be verified. The GUI
     // must present the issue to the user and call approveSignatureIssue or
     // rejectSignatureIssue.
