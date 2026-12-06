@@ -1,5 +1,5 @@
 struct CELLexer {
-    static let maximumSourceLength = 16_384
+    static let maximumSourceLength = 262_144
 
     static func tokens(of source: String) -> Result<[CELToken], CELError> {
         guard source.unicodeScalars.count <= maximumSourceLength else {

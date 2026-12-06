@@ -26,7 +26,7 @@ struct CELLexerTests {
     @Test("rejects source above the maximum length")
     func rejectsLongSource() {
         let source = String(repeating: "a", count: CELLexer.maximumSourceLength + 1)
-        #expect(CELLexer.tokens(of: source) == .failure(.sourceTooLong(limit: 16_384)))
+        #expect(CELLexer.tokens(of: source) == .failure(.sourceTooLong(limit: 262_144)))
     }
 
     @Test("reports line and column of an unexpected character")
