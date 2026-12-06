@@ -91,4 +91,28 @@ struct CELParserTests {
         #expect(shape(try parse("-x")) == "negate(x)")
         #expect(shape(try parse("!!a == -2")) == "equal(not(not(a)),negate(int(2)))")
     }
+
+    @Test("rejects a long || chain taller than the expression height limit")
+    func rejectsTallOrChain() {
+        let source = String(repeating: "a||", count: 5_000) + "a"
+        guard case .failure(.expressionTooTall(256, _)) = CELParser.parse(source) else {
+            Issue.record("expected expressionTooTall")
+            return
+        }
+    }
+
+    @Test("rejects a long member chain taller than the expression height limit")
+    func rejectsTallMemberChain() {
+        let source = "a" + String(repeating: ".b", count: 5_000)
+        guard case .failure(.expressionTooTall(256, _)) = CELParser.parse(source) else {
+            Issue.record("expected expressionTooTall")
+            return
+        }
+    }
+
+    @Test("accepts a 200-term || chain")
+    func acceptsModerateOrChain() throws {
+        let source = Array(repeating: "a", count: 200).joined(separator: "||")
+        _ = try parse(source)
+    }
 }

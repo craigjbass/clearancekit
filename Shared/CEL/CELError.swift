@@ -6,4 +6,5 @@ enum CELError: Error, Equatable, Sendable {
     case integerOverflow(CELSourceLocation)
     case unexpectedToken(CELTokenKind, CELSourceLocation)
     case nestingTooDeep(limit: Int, CELSourceLocation)
+    case expressionTooTall(limit: Int, CELSourceLocation)
 }

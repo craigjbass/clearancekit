@@ -1,5 +1,6 @@
 struct CELParser {
     static let maximumNestingDepth = 64
+    static let maximumExpressionHeight = 256
 
     static func parse(_ source: String) -> Result<CELSyntax, CELError> {
         switch CELLexer.tokens(of: source) {
@@ -7,12 +8,10 @@ struct CELParser {
             return .failure(error)
         case .success(let tokens):
             var state = CELParserState(tokens: tokens)
-            do {
+            do throws(CELError) {
                 return .success(try state.parseDocument())
-            } catch let error as CELError {
-                return .failure(error)
             } catch {
-                preconditionFailure("CELParserState only throws CELError: \(error)")
+                return .failure(error)
             }
         }
     }
@@ -22,12 +21,13 @@ private struct CELParserState {
     private let tokens: [CELToken]
     private var position = 0
     private var depth = 0
+    private var finishedHeight = 0
 
     init(tokens: [CELToken]) {
         self.tokens = tokens
     }
 
-    mutating func parseDocument() throws -> CELSyntax {
+    mutating func parseDocument() throws(CELError) -> CELSyntax {
         let syntax = try parseConditional()
         let trailing = current
         guard trailing.kind == .end else {
@@ -49,7 +49,7 @@ private struct CELParserState {
         return token
     }
 
-    private mutating func expect(_ kind: CELTokenKind) throws {
+    private mutating func expect(_ kind: CELTokenKind) throws(CELError) {
         let token = current
         guard token.kind == kind else {
             throw CELError.unexpectedToken(token.kind, token.location)
@@ -57,72 +57,72 @@ private struct CELParserState {
         advance()
     }
 
-    private mutating func descend<Result>(_ parse: (inout CELParserState) throws -> Result) throws -> Result {
+    // Each parse method returns the syntax and leaves its tree height in finishedHeight.
+    // Returning the height in a struct doubles the stack frame size of every method
+    // and overflows the 512 KB stack of a Swift Testing worker thread at the nesting limit.
+    private mutating func finish(_ syntax: CELSyntax, aboveHeight childHeight: Int, at location: CELSourceLocation) throws(CELError) -> CELSyntax {
+        let height = childHeight + 1
+        guard height <= CELParser.maximumExpressionHeight else {
+            throw CELError.expressionTooTall(limit: CELParser.maximumExpressionHeight, location)
+        }
+        finishedHeight = height
+        return syntax
+    }
+
+    private mutating func enterNesting() throws(CELError) {
         guard depth < CELParser.maximumNestingDepth else {
             throw CELError.nestingTooDeep(limit: CELParser.maximumNestingDepth, current.location)
         }
         depth += 1
+    }
+
+    private mutating func parseConditional() throws(CELError) -> CELSyntax {
+        try enterNesting()
         defer { depth -= 1 }
-        return try parse(&self)
+        let condition = try parseBinary(minimumPrecedence: Self.lowestPrecedence)
+        let conditionHeight = finishedHeight
+        let question = current
+        guard question.kind == .question else { return condition }
+        advance()
+        let whenTrue = try parseBinary(minimumPrecedence: Self.lowestPrecedence)
+        let whenTrueHeight = finishedHeight
+        try expect(.colon)
+        let whenFalse = try parseConditional()
+        let childHeight = max(conditionHeight, whenTrueHeight, finishedHeight)
+        let syntax = CELSyntax.conditional(condition, whenTrue, whenFalse, question.location)
+        return try finish(syntax, aboveHeight: childHeight, at: question.location)
     }
 
-    private mutating func parseConditional() throws -> CELSyntax {
-        try descend { state in
-            let condition = try state.parseOr()
-            let question = state.current
-            guard question.kind == .question else { return condition }
-            state.advance()
-            let whenTrue = try state.parseOr()
-            try state.expect(.colon)
-            let whenFalse = try state.parseConditional()
-            return .conditional(condition, whenTrue, whenFalse, question.location)
-        }
-    }
+    private static let lowestPrecedence = 1
 
-    private mutating func parseOr() throws -> CELSyntax {
-        var left = try parseAnd()
-        while current.kind == .or {
-            let operatorToken = advance()
-            let right = try parseAnd()
-            left = .binary(.or, left, right, operatorToken.location)
-        }
-        return left
-    }
-
-    private mutating func parseAnd() throws -> CELSyntax {
-        var left = try parseRelation()
-        while current.kind == .and {
-            let operatorToken = advance()
-            let right = try parseRelation()
-            left = .binary(.and, left, right, operatorToken.location)
-        }
-        return left
-    }
-
-    private mutating func parseRelation() throws -> CELSyntax {
+    private mutating func parseBinary(minimumPrecedence: Int) throws(CELError) -> CELSyntax {
         var left = try parseUnary()
-        while let binaryOperator = Self.relationOperator(for: current.kind) {
+        while let binary = Self.binaryOperator(for: current.kind), binary.precedence >= minimumPrecedence {
+            let leftHeight = finishedHeight
             let operatorToken = advance()
-            let right = try parseUnary()
-            left = .binary(binaryOperator, left, right, operatorToken.location)
+            let right = try parseBinary(minimumPrecedence: binary.precedence + 1)
+            let syntax = CELSyntax.binary(binary.kind, left, right, operatorToken.location)
+            left = try finish(syntax, aboveHeight: max(leftHeight, finishedHeight), at: operatorToken.location)
         }
         return left
     }
 
-    private static func relationOperator(for kind: CELTokenKind) -> CELBinaryOperator? {
+    private static func binaryOperator(for kind: CELTokenKind) -> (kind: CELBinaryOperator, precedence: Int)? {
         switch kind {
-        case .equal: return .equal
-        case .notEqual: return .notEqual
-        case .less: return .less
-        case .lessOrEqual: return .lessOrEqual
-        case .greater: return .greater
-        case .greaterOrEqual: return .greaterOrEqual
-        case .inKeyword: return .in
+        case .or: return (.or, 1)
+        case .and: return (.and, 2)
+        case .equal: return (.equal, 3)
+        case .notEqual: return (.notEqual, 3)
+        case .less: return (.less, 3)
+        case .lessOrEqual: return (.lessOrEqual, 3)
+        case .greater: return (.greater, 3)
+        case .greaterOrEqual: return (.greaterOrEqual, 3)
+        case .inKeyword: return (.in, 3)
         default: return nil
         }
     }
 
-    private mutating func parseUnary() throws -> CELSyntax {
+    private mutating func parseUnary() throws(CELError) -> CELSyntax {
         let token = current
         let unaryOperator: CELUnaryOperator
         switch token.kind {
@@ -131,72 +131,96 @@ private struct CELParserState {
         default: return try parseMember()
         }
         advance()
-        let operand = try descend { state in try state.parseUnary() }
-        return .unary(unaryOperator, operand, token.location)
+        try enterNesting()
+        defer { depth -= 1 }
+        let operand = try parseUnary()
+        return try finish(.unary(unaryOperator, operand, token.location), aboveHeight: finishedHeight, at: token.location)
     }
 
-    private mutating func parseMember() throws -> CELSyntax {
+    private mutating func parseMember() throws(CELError) -> CELSyntax {
         var target = try parsePrimary()
         while current.kind == .dot {
-            let dot = advance()
-            let nameToken = advance()
-            guard case .identifier(let name) = nameToken.kind else {
-                throw CELError.unexpectedToken(nameToken.kind, nameToken.location)
-            }
-            guard current.kind == .leftParen else {
-                target = .select(target, field: name, dot.location)
-                continue
-            }
-            let arguments = try parseArguments()
-            target = .call(target: target, function: name, arguments: arguments, nameToken.location)
+            target = try parseMemberSuffix(of: target, targetHeight: finishedHeight)
         }
         return target
     }
 
-    private mutating func parseArguments() throws -> [CELSyntax] {
-        try expect(.leftParen)
-        return try parseSequence(closedBy: .rightParen)
+    private mutating func parseMemberSuffix(of target: CELSyntax, targetHeight: Int) throws(CELError) -> CELSyntax {
+        let dot = advance()
+        let name = try parseMemberName()
+        guard current.kind == .leftParen else {
+            return try finish(.select(target, field: name.text, dot.location), aboveHeight: targetHeight, at: dot.location)
+        }
+        advance()
+        let arguments = try parseSequence(closedBy: .rightParen)
+        let syntax = CELSyntax.call(target: target, function: name.text, arguments: arguments, name.location)
+        return try finish(syntax, aboveHeight: max(targetHeight, finishedHeight), at: name.location)
     }
 
-    private mutating func parseSequence(closedBy closing: CELTokenKind) throws -> [CELSyntax] {
+    private mutating func parseMemberName() throws(CELError) -> (text: String, location: CELSourceLocation) {
+        let token = advance()
+        guard case .identifier(let text) = token.kind else {
+            throw CELError.unexpectedToken(token.kind, token.location)
+        }
+        return (text, token.location)
+    }
+
+    // Leaves the tallest item height in finishedHeight (0 when the sequence is empty).
+    private mutating func parseSequence(closedBy closing: CELTokenKind) throws(CELError) -> [CELSyntax] {
         var items: [CELSyntax] = []
+        var tallest = 0
         if current.kind == closing {
             advance()
+            finishedHeight = tallest
             return items
         }
         while true {
             items.append(try parseConditional())
+            tallest = max(tallest, finishedHeight)
             guard current.kind == .comma else { break }
             advance()
         }
         try expect(closing)
+        finishedHeight = tallest
         return items
     }
 
-    private mutating func parsePrimary() throws -> CELSyntax {
+    private mutating func parsePrimary() throws(CELError) -> CELSyntax {
         let token = advance()
         switch token.kind {
-        case .intLiteral(let value): return .literal(.int(value), token.location)
-        case .stringLiteral(let value): return .literal(.string(value), token.location)
-        case .trueLiteral: return .literal(.bool(true), token.location)
-        case .falseLiteral: return .literal(.bool(false), token.location)
-        case .nullLiteral: return .literal(.null, token.location)
+        case .intLiteral, .stringLiteral, .trueLiteral, .falseLiteral, .nullLiteral: return try parseLiteral(token)
         case .identifier(let name): return try parseIdentifier(name, at: token.location)
         case .leftParen: return try parseParenthesised()
-        case .leftBracket: return .list(try parseSequence(closedBy: .rightBracket), token.location)
+        case .leftBracket:
+            let items = try parseSequence(closedBy: .rightBracket)
+            return try finish(.list(items, token.location), aboveHeight: finishedHeight, at: token.location)
         default: throw CELError.unexpectedToken(token.kind, token.location)
         }
     }
 
-    private mutating func parseIdentifier(_ name: String, at location: CELSourceLocation) throws -> CELSyntax {
-        guard current.kind == .leftParen else {
-            return .identifier(name, location)
+    private mutating func parseLiteral(_ token: CELToken) throws(CELError) -> CELSyntax {
+        let literal: CELLiteral
+        switch token.kind {
+        case .intLiteral(let value): literal = .int(value)
+        case .stringLiteral(let value): literal = .string(value)
+        case .trueLiteral: literal = .bool(true)
+        case .falseLiteral: literal = .bool(false)
+        default: literal = .null
         }
-        let arguments = try parseArguments()
-        return .call(target: nil, function: name, arguments: arguments, location)
+        return try finish(.literal(literal, token.location), aboveHeight: 0, at: token.location)
     }
 
-    private mutating func parseParenthesised() throws -> CELSyntax {
+    private mutating func parseIdentifier(_ name: String, at location: CELSourceLocation) throws(CELError) -> CELSyntax {
+        guard current.kind == .leftParen else {
+            return try finish(.identifier(name, location), aboveHeight: 0, at: location)
+        }
+        advance()
+        let arguments = try parseSequence(closedBy: .rightParen)
+        let syntax = CELSyntax.call(target: nil, function: name, arguments: arguments, location)
+        return try finish(syntax, aboveHeight: finishedHeight, at: location)
+    }
+
+    private mutating func parseParenthesised() throws(CELError) -> CELSyntax {
         let inner = try parseConditional()
         try expect(.rightParen)
         return inner
