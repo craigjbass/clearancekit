@@ -151,6 +151,34 @@ struct CELTypeCheckerTests {
         }
     }
 
+    @Test("rejects field access on responsible outside a narrowing conditional branch", arguments: [
+        #"(responsible == null ? DENY : ALLOW) == ALLOW && responsible.path == "x""#,
+        #"(responsible != null ? true : false) ? responsible.path == "x" : false"#,
+        #"responsible != null && responsible.path == "x""#
+    ])
+    func rejectsNullableOutsideNarrowedBranch(source: String) throws {
+        let error = try checkError(source)
+        guard case .typeMismatch(expected: .process, found: .nullable(.process), _) = error else {
+            Issue.record("expected typeMismatch, got \(String(describing: error))")
+            return
+        }
+    }
+
+    @Test("gives nested macros their own slots")
+    func nestedMacroSlots() throws {
+        let typed = try check("process.ancestors.exists(a, process.ancestors.all(b, a.path == b.path))")
+        #expect(shape(typed.root) == "exists(process.ancestors,0,all(process.ancestors,1,equal(loop(0).path,loop(1).path)))")
+        #expect(typed.loopSlotCount == 2)
+    }
+
+    @Test("names types in error text without module prefixes")
+    func errorTextNamesTypes() throws {
+        #expect(try checkError("process == process") == .unsupportedFeature("equality on process", CELSourceLocation(offset: 0, line: 1, column: 1)))
+        #expect(try checkError("path.exists(a, true)") == .unsupportedFeature("exists on string: the target must be a list", CELSourceLocation(offset: 0, line: 1, column: 1)))
+        #expect(CELType.nullable(.process).description == "nullable(process)")
+        #expect(CELType.list(.string).description == "list(string)")
+    }
+
     @Test("rejects matches, map and filter as unsupported")
     func rejectsUnsupportedFunctions() throws {
         #expect(try checkError(#"path.matches("x")"#) == .unsupportedFeature("matches", CELSourceLocation(offset: 5, line: 1, column: 6)))

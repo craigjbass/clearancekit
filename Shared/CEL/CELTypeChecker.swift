@@ -23,6 +23,10 @@ private enum CELUnsupportedFeature {
     static func equality(on type: CELType) -> String {
         "equality on \(type)"
     }
+
+    static func macroTarget(_ function: String, on type: CELType) -> String {
+        "\(function) on \(type): the target must be a list"
+    }
 }
 
 private enum CELFunctionName {
@@ -42,6 +46,11 @@ private enum CELMacro {
 private enum CELLogicalOperator {
     case and
     case or
+}
+
+private enum CELListLiteralItems {
+    case allStringLiterals([String])
+    case mixed
 }
 
 private enum CELNullCheckOperand {
@@ -83,7 +92,7 @@ private enum CELCheckStep {
     case requireListOfOperandType(CELSourceLocation)
     case enterNarrowing(CELVariable)
     case exitNarrowing(CELVariable)
-    case enterLoop(variable: String, CELSourceLocation)
+    case enterLoop(CELMacro, variable: String, CELSourceLocation)
     case exitLoop(CELMacro, variable: String)
     case buildSelect(field: String, CELSourceLocation)
     case buildStringFunction(CELStringFunction)
@@ -163,7 +172,7 @@ private struct CELTypeCheckerState {
         case .requireListOfOperandType(let location): try requireType(.list(belowTopType), at: location)
         case .enterNarrowing(let variable): narrowedVariables.insert(variable)
         case .exitNarrowing(let variable): narrowedVariables.remove(variable)
-        case .enterLoop(let name, let location): try enterLoop(variable: name, at: location)
+        case .enterLoop(let macro, let name, let location): try enterLoop(macro, variable: name, at: location)
         case .exitLoop(let macro, let name): exitLoop(macro, variable: name)
         case .buildSelect(let field, let location): try buildSelect(field: field, at: location)
         case .buildStringFunction(let function): buildStringFunction(function)
@@ -346,17 +355,17 @@ private struct CELTypeCheckerState {
         let body = arguments[1]
         schedule([
             .lower(target),
-            .enterLoop(variable: name, Self.location(of: target)),
+            .enterLoop(macro, variable: name, Self.location(of: target)),
             .lower(body),
             .requireType(.bool, Self.location(of: body)),
             .exitLoop(macro, variable: name)
         ])
     }
 
-    private mutating func enterLoop(variable name: String, at location: CELSourceLocation) throws(CELError) {
+    private mutating func enterLoop(_ macro: CELMacro, variable name: String, at location: CELSourceLocation) throws(CELError) {
         let list = popValue()
         guard case .list(let elementType) = list.type else {
-            throw CELError.typeMismatch(expected: .list(list.type), found: list.type, location)
+            throw CELError.unsupportedFeature(CELUnsupportedFeature.macroTarget("\(macro)", on: list.type), location)
         }
         let slot = loopSlotCount
         loopSlotCount += 1
@@ -519,7 +528,7 @@ private struct CELTypeCheckerState {
     }
 
     private mutating func scheduleMembership(_ left: CELSyntax, _ right: CELSyntax) {
-        if case .list(let items, _) = right, let strings = Self.stringLiterals(items) {
+        if case .list(let items, _) = right, case .allStringLiterals(let strings) = Self.classify(items) {
             schedule([.lower(left), .requireType(.string, Self.location(of: left)), .buildStringSetMembership(Set(strings))])
             return
         }
@@ -543,13 +552,13 @@ private struct CELTypeCheckerState {
         push(.inList(operand.ir, list.ir), .bool)
     }
 
-    private static func stringLiterals(_ items: [CELSyntax]) -> [String]? {
+    private static func classify(_ items: [CELSyntax]) -> CELListLiteralItems {
         var strings: [String] = []
         for item in items {
-            guard case .literal(.string(let text), _) = item else { return nil }
+            guard case .literal(.string(let text), _) = item else { return .mixed }
             strings.append(text)
         }
-        return strings
+        return .allStringLiterals(strings)
     }
 
     private static func isNullLiteral(_ syntax: CELSyntax) -> Bool {
