@@ -19,6 +19,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     case processes   = "Processes"
     case processTree = "Process Tree"
     case metrics     = "Metrics"
+    case celShadow   = "CEL Differences"
     case setup       = "Setup"
     case mcpAgents   = "MCP Agents"
     case exportSanta         = "Santa"
@@ -38,6 +39,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .processes:   return "cpu"
         case .processTree: return "list.bullet.indent"
         case .metrics:     return "chart.xyaxis.line"
+        case .celShadow:   return "arrow.left.arrow.right"
         case .setup:              return "gearshape"
         case .mcpAgents:          return "person.badge.key"
         case .exportSanta:        return "square.and.arrow.up"
@@ -148,6 +150,7 @@ struct ContentView: View {
                 case .processes:   ProcessesView()
                 case .processTree: ProcessTreeView()
                 case .metrics:     MetricsView()
+                case .celShadow:   Text(SidebarItem.celShadow.rawValue)
                 case .setup:       SetupView()
                 case .mcpAgents:   MCPAgentsView()
                 case .exportSanta:        SantaExportView()

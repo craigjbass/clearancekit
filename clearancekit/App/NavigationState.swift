@@ -29,4 +29,8 @@ final class NavigationState: ObservableObject {
     var isMetricsScreenActive: Bool {
         windowVisible && selection == .metrics
     }
+
+    var isCELShadowScreenActive: Bool {
+        windowVisible && selection == .celShadow
+    }
 }

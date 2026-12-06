@@ -453,6 +453,14 @@ public protocol ServiceProtocol {
     func beginMetricsEventStream(withReply reply: @escaping (Bool) -> Void)
     func endMetricsEventStream(withReply reply: @escaping (Bool) -> Void)
 
+    // CEL shadow stream: the GUI subscribes when the differences screen is visible
+    // and replies with the buffered mismatches and the current compile failures.
+    // The app calls this only when opfilter has the same build as the app (ADR-A11),
+    // because an older opfilter invalidates the connection on a selector that it
+    // does not know. The counters reach the GUI in the metrics snapshot.
+    func beginCELShadowStream(withReply reply: @escaping (CELShadowStreamState) -> Void)
+    func endCELShadowStream(withReply reply: @escaping (Bool) -> Void)
+
     // Database signature issue resolution. The GUI calls one of these after it
     // presents the issue to the user and obtains Touch ID authorisation.
     // approveSignatureIssue: opfilter re-signs each suspect table and loads it.
@@ -551,6 +559,11 @@ public protocol ClientProtocol {
     // Opfilter pushes a cumulative metrics snapshot once per second so the GUI
     // can compute per-second rates and render a live throughput graph.
     func metricsUpdated(_ snapshot: PipelineMetricsSnapshot)
+    // Opfilter pushes each new CEL shadow mismatch, and the current list of CEL
+    // compile failures when it changes, only to clients that called
+    // beginCELShadowStream (ADR-A11).
+    func celShadowMismatchRecorded(_ mismatch: CELShadowMismatch)
+    func celShadowCompileFailuresUpdated(_ failures: [CELShadowCompileFailure])
     // Opfilter calls this when a tamper attempt against the opfilter process is denied.
     func tamperAttemptDenied(_ event: TamperAttemptEvent)
     // Opfilter pushes the complete list of active jailed processes after a process

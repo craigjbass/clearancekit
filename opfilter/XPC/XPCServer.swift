@@ -47,6 +47,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     private var listener: NSXPCListener?
     private let broadcaster: EventBroadcaster
     private let metricsBroadcaster: MetricsBroadcaster
+    private let celShadowBroadcaster: CELShadowMismatchBroadcaster
     fileprivate let serverQueue: DispatchQueue
     /// Protected by contextLock so it can be read from main.swift after configure()
     /// without waiting for the serverQueue dispatch to complete.
@@ -59,10 +60,12 @@ final class XPCServer: NSObject, @unchecked Sendable {
     init(
         broadcaster: EventBroadcaster,
         metricsBroadcaster: MetricsBroadcaster,
+        celShadowBroadcaster: CELShadowMismatchBroadcaster,
         serverQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.xpc-server", qos: .userInitiated)
     ) {
         self.broadcaster = broadcaster
         self.metricsBroadcaster = metricsBroadcaster
+        self.celShadowBroadcaster = celShadowBroadcaster
         self.serverQueue = serverQueue
         super.init()
     }
@@ -241,6 +244,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     fileprivate func addGUIClient(_ connection: NSXPCConnection) {
         _ = broadcaster.addClient(connection)
         _ = metricsBroadcaster.addClient(connection)
+        celShadowBroadcaster.addClient(connection)
         guard let context else {
             connection.clientProxy(for: "serviceReady")?.serviceReady(false)
             return
@@ -256,6 +260,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     fileprivate func removeClient(_ connection: NSXPCConnection) {
         _ = broadcaster.removeClient(connection)
         _ = metricsBroadcaster.removeClient(connection)
+        celShadowBroadcaster.removeClient(connection)
     }
 
     fileprivate func beginAllowStream(for connection: NSXPCConnection) {
@@ -280,6 +285,14 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func endMetricsStream(for connection: NSXPCConnection) {
         metricsBroadcaster.endStream(for: connection)
+    }
+
+    fileprivate func beginCELShadowStream(for connection: NSXPCConnection) -> CELShadowStreamState {
+        celShadowBroadcaster.beginStream(for: connection)
+    }
+
+    fileprivate func endCELShadowStream(for connection: NSXPCConnection) {
+        celShadowBroadcaster.endStream(for: connection)
     }
 
     fileprivate func recentEvents(for connection: NSXPCConnection) -> [FolderOpenEvent] {
@@ -655,6 +668,12 @@ extension XPCServer: NSXPCListenerDelegate {
             argumentIndex: 0,
             ofReply: true
         )
+        exportedInterface.setClasses(
+            CELShadowXPCClasses.streamState,
+            for: #selector(ServiceProtocol.beginCELShadowStream(withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
         newConnection.exportedInterface = exportedInterface
         newConnection.exportedObject = ConnectionHandler(server: self, connection: newConnection)
 
@@ -674,6 +693,18 @@ extension XPCServer: NSXPCListenerDelegate {
         remoteInterface.setClasses(
             NSSet(array: [PipelineMetricsSnapshot.self]) as! Set<AnyHashable>,
             for: #selector(ClientProtocol.metricsUpdated(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        remoteInterface.setClasses(
+            CELShadowXPCClasses.mismatch,
+            for: #selector(ClientProtocol.celShadowMismatchRecorded(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        remoteInterface.setClasses(
+            CELShadowXPCClasses.compileFailures,
+            for: #selector(ClientProtocol.celShadowCompileFailuresUpdated(_:)),
             argumentIndex: 0,
             ofReply: false
         )
@@ -948,6 +979,24 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let conn = connection, let server else { reply(false); return }
         server.serverQueue.async {
             server.endMetricsStream(for: conn)
+            reply(true)
+        }
+    }
+
+    func beginCELShadowStream(withReply reply: @escaping (CELShadowStreamState) -> Void) {
+        guard let conn = connection, let server else {
+            reply(CELShadowStreamState(mismatches: [], compileFailures: []))
+            return
+        }
+        server.serverQueue.async {
+            reply(server.beginCELShadowStream(for: conn))
+        }
+    }
+
+    func endCELShadowStream(withReply reply: @escaping (Bool) -> Void) {
+        guard let conn = connection, let server else { reply(false); return }
+        server.serverQueue.async {
+            server.endCELShadowStream(for: conn)
             reply(true)
         }
     }

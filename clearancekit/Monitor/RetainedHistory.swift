@@ -15,6 +15,8 @@ enum RetainedHistory {
     static let maximumTamperEvents = 1_000
     /// One snapshot each second for one minute, plus the current snapshot.
     static let maximumMetricsSnapshots = 61
+    /// The size of the buffer that opfilter keeps and replays on begin.
+    static let maximumCELShadowMismatches = 500
 
     static func keepingNewest<Item>(_ items: [Item], ordered order: Order, limit: Int) -> [Item] {
         switch order {

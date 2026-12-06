@@ -99,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         xpcClient.shouldResumeAllowEventStream = { navigation.isEventsScreenActive }
         xpcClient.shouldResumeQuietEventStream = { navigation.isQuietEventStreamWanted }
         xpcClient.shouldResumeMetricsStream = { navigation.isMetricsScreenActive }
+        xpcClient.shouldResumeCELShadowStream = { navigation.isCELShadowScreenActive }
         xpcClient.connect()
 
         let mcpServer = composition.mcpServer
@@ -268,6 +269,7 @@ private struct ClearanceKitScenes: Scene {
         xpcClient.endAllowEventStream()
         xpcClient.endQuietEventStream()
         xpcClient.endMetricsEventStream()
+        xpcClient.endCELShadowStream()
         NSApp.keyWindow?.orderOut(nil)
         DispatchQueue.main.async {
             NSApp.setActivationPolicy(.accessory)

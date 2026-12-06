@@ -86,7 +86,22 @@ let metricsTimer = DispatchSourceMetricsTimer(queue: metricsQueue) {
 }
 let metricsBroadcaster = MetricsBroadcaster(timerController: metricsTimer)
 
-let server = XPCServer(broadcaster: broadcaster, metricsBroadcaster: metricsBroadcaster, serverQueue: xpcServerQueue)
+// The shadow evaluator is built after the server, and a GUI client can begin the
+// shadow stream while start-up runs. The stream reads the compile failures through
+// this lock and sees none until the evaluator is set.
+let celShadowEvaluatorReference = OSAllocatedUnfairLock<CELShadowEvaluator?>(initialState: nil)
+let celShadowMismatchBuffer = CELShadowMismatchBuffer()
+let celShadowBroadcaster = CELShadowMismatchBroadcaster(
+    mismatchSnapshot: { celShadowMismatchBuffer.snapshot() },
+    compileFailureSnapshot: { celShadowEvaluatorReference.withLock { $0 }?.compileFailures() ?? [] }
+)
+
+let server = XPCServer(
+    broadcaster: broadcaster,
+    metricsBroadcaster: metricsBroadcaster,
+    celShadowBroadcaster: celShadowBroadcaster,
+    serverQueue: xpcServerQueue
+)
 serverHolder.server = server
 server.start()
 
@@ -145,10 +160,14 @@ let bundleProtectionEvaluator = BundleProtectionEvaluator(
     enabledProvider: { policyRepository.bundleProtectionEnabled }
 )
 
-func reportCELShadowMismatch(_ mismatch: CELShadowMismatch) {}
-func reportCELShadowCompileFailures(_ failures: [CELShadowCompileFailure]) {}
+func reportCELShadowMismatch(_ mismatch: CELShadowMismatch) {
+    celShadowBroadcaster.broadcast(mismatch)
+}
 
-let celShadowMismatchBuffer = CELShadowMismatchBuffer()
+func reportCELShadowCompileFailures(_ failures: [CELShadowCompileFailure]) {
+    celShadowBroadcaster.broadcast(compileFailures: failures)
+}
+
 let celShadowEvaluator = CELShadowEvaluator(
     processTree: processTree,
     enabledProvider: { policyRepository.celShadowModeEnabled },
@@ -156,6 +175,7 @@ let celShadowEvaluator = CELShadowEvaluator(
     onMismatch: { reportCELShadowMismatch($0) },
     onCompileFailures: { reportCELShadowCompileFailures($0) }
 )
+celShadowEvaluatorReference.withLock { $0 = celShadowEvaluator }
 
 let faaInteractorRef = WeakBox<FAAFilterInteractor>()
 let policyGeneration = PolicyGeneration()

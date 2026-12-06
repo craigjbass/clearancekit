@@ -23,6 +23,8 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var tamperEvents: [TamperAttemptEvent] = []
     @Published private(set) var pendingSignatureIssue: PendingSignatureIssue? = nil
     @Published private(set) var metricsHistory: [PipelineMetricsSnapshot] = []
+    @Published private(set) var celShadowMismatches: [CELShadowMismatch] = []
+    @Published private(set) var celShadowCompileFailures: [CELShadowCompileFailure] = []
     @Published private(set) var mcpEnabled = false
     @Published private(set) var bundleProtectionEnabled = true
     @Published private(set) var advancedModeEnabled = false
@@ -41,6 +43,13 @@ final class XPCClient: NSObject, ObservableObject {
     var shouldResumeAllowEventStream: @MainActor () -> Bool = { false }
     var shouldResumeQuietEventStream: @MainActor () -> Bool = { false }
     var shouldResumeMetricsStream: @MainActor () -> Bool = { false }
+    var shouldResumeCELShadowStream: @MainActor () -> Bool = { false }
+
+    private(set) lazy var celShadowStreamSession = CELShadowStreamSession(
+        shouldResume: { [unowned self] in self.shouldResumeCELShadowStream() },
+        sendBegin: { [unowned self] in self.sendBeginCELShadowStream() },
+        sendEnd: { [unowned self] in self.sendEndCELShadowStream() }
+    )
 
     private var pushReceivers: XPCPushReceivers?
     private var connection: NSXPCConnection?
@@ -149,6 +158,12 @@ final class XPCClient: NSObject, ObservableObject {
             argumentIndex: 0,
             ofReply: true
         )
+        remoteInterface.setClasses(
+            CELShadowXPCClasses.streamState,
+            for: #selector(ServiceProtocol.beginCELShadowStream(withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
         conn.remoteObjectInterface = remoteInterface
 
         conn.exportedInterface = NSXPCInterface(with: ClientProtocol.self)
@@ -169,6 +184,18 @@ final class XPCClient: NSObject, ObservableObject {
         conn.exportedInterface?.setClasses(
             NSSet(array: [PipelineMetricsSnapshot.self]) as! Set<AnyHashable>,
             for: #selector(ClientProtocol.metricsUpdated(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        conn.exportedInterface?.setClasses(
+            CELShadowXPCClasses.mismatch,
+            for: #selector(ClientProtocol.celShadowMismatchRecorded(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        conn.exportedInterface?.setClasses(
+            CELShadowXPCClasses.compileFailures,
+            for: #selector(ClientProtocol.celShadowCompileFailuresUpdated(_:)),
             argumentIndex: 0,
             ofReply: false
         )
@@ -232,6 +259,7 @@ final class XPCClient: NSObject, ObservableObject {
                     self?.hasServiceVersionMismatch = false
                     self?.stopReconnectTimer()
                     self?.resetReconnectBackoff()
+                    self?.celShadowStreamSession.connectionStarted()
                     self?.fetchVersionInfo()
                     self?.requestResync()
                     self?.fetchPendingSignatureIssueAfterConnect()
@@ -342,6 +370,7 @@ final class XPCClient: NSObject, ObservableObject {
                 guard let self else { return }
                 self.serviceVersion = version as String
                 logger.info("XPCClient: service v\(version as String, privacy: .public)")
+                self.celShadowStreamSession.serviceBuildReported(serviceBuild: version as String, appBuild: BuildInfo.gitHash)
                 let source = ActiveJailedProcessSource(serviceBuild: version as String, appBuild: BuildInfo.gitHash)
                 await self.activeJailedProcessesStore.load(from: source)
             }
@@ -692,6 +721,41 @@ final class XPCClient: NSObject, ObservableObject {
         }
     }
 
+    // MARK: - CEL shadow stream
+
+    func beginCELShadowStream() {
+        celShadowStreamSession.begin()
+    }
+
+    func endCELShadowStream() {
+        celShadowStreamSession.end()
+    }
+
+    private func sendBeginCELShadowStream() {
+        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
+            logger.error("XPCClient: beginCELShadowStream error: \(error.localizedDescription, privacy: .public)")
+        }) as? ServiceProtocol else { return }
+        service.beginCELShadowStream { state in
+            Task { @MainActor in
+                self.celShadowMismatches = RetainedHistory.keepingNewest(
+                    state.mismatches,
+                    ordered: .oldestFirst,
+                    limit: RetainedHistory.maximumCELShadowMismatches
+                )
+                self.celShadowCompileFailures = state.compileFailures
+            }
+        }
+    }
+
+    private func sendEndCELShadowStream() {
+        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
+            logger.error("XPCClient: endCELShadowStream error: \(error.localizedDescription, privacy: .public)")
+        }) as? ServiceProtocol else { return }
+        service.endCELShadowStream { success in
+            if !success { logger.error("XPCClient: endCELShadowStream rejected by service") }
+        }
+    }
+
     // MARK: - Signature issue resolution
 
     /// Polls opfilter for any current signature-issue notification and surfaces
@@ -966,6 +1030,22 @@ extension XPCClient: ClientProtocol {
                 ordered: .oldestFirst,
                 limit: RetainedHistory.maximumMetricsSnapshots
             )
+        }
+    }
+
+    nonisolated func celShadowMismatchRecorded(_ mismatch: CELShadowMismatch) {
+        Task { @MainActor in
+            celShadowMismatches = RetainedHistory.keepingNewest(
+                celShadowMismatches + [mismatch],
+                ordered: .oldestFirst,
+                limit: RetainedHistory.maximumCELShadowMismatches
+            )
+        }
+    }
+
+    nonisolated func celShadowCompileFailuresUpdated(_ failures: [CELShadowCompileFailure]) {
+        Task { @MainActor in
+            celShadowCompileFailures = failures
         }
     }
 

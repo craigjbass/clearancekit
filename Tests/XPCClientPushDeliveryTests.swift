@@ -55,4 +55,53 @@ struct XPCClientPushDeliveryTests {
 
         #expect(receivers.jailStore.isEnabled)
     }
+
+    @Test("a pushed mismatch is kept and the list drops the oldest past the limit")
+    func pushedMismatchesKeepNewest() async {
+        let total = RetainedHistory.maximumCELShadowMismatches + 1
+        for index in 0..<total {
+            client.celShadowMismatchRecorded(Self.makeMismatch(path: "/\(index)"))
+        }
+        await yieldUntil { client.celShadowMismatches.count == RetainedHistory.maximumCELShadowMismatches
+            && client.celShadowMismatches.last?.path == "/\(total - 1)" }
+
+        #expect(client.celShadowMismatches.count == RetainedHistory.maximumCELShadowMismatches)
+        #expect(client.celShadowMismatches.first?.path == "/1")
+        #expect(client.celShadowMismatches.last?.path == "/\(total - 1)")
+    }
+
+    @Test("a compile failures push replaces the list")
+    func compileFailuresPushReplacesList() async {
+        let first = CELShadowCompileFailure(ruleID: UUID(), rulePath: "/a", stage: .typeCheck, errorText: "bad")
+        let second = CELShadowCompileFailure(ruleID: UUID(), rulePath: "/b", stage: .typeCheck, errorText: "bad")
+
+        client.celShadowCompileFailuresUpdated([first])
+        client.celShadowCompileFailuresUpdated([second])
+        await yieldUntil { client.celShadowCompileFailures.map(\.rulePath) == ["/b"] }
+
+        #expect(client.celShadowCompileFailures.map(\.rulePath) == ["/b"])
+    }
+
+    private static func makeMismatch(path: String) -> CELShadowMismatch {
+        CELShadowMismatch(
+            timestamp: Date(timeIntervalSince1970: 0),
+            correlationID: UUID(),
+            ruleID: UUID(),
+            rulePathPattern: "/**",
+            ruleSource: "user",
+            currentDecisionKind: .allowed,
+            celDecisionKind: .denied,
+            celError: nil,
+            operation: "open",
+            accessKind: "read",
+            path: path,
+            secondaryPath: nil,
+            processPath: "/bin/cat",
+            processSignature: "",
+            responsibleProcessPath: "unknown",
+            responsibleProcessSignature: "unknown",
+            celAppliesSource: nil,
+            celEvaluationSource: "DENY"
+        )
+    }
 }
