@@ -222,46 +222,31 @@ final class PolicyRepository: @unchecked Sendable {
         // A suspect table stays out of the filter until the GUI resolves the
         // signature issue. Ancestor allowlist entries bypass all policy rules,
         // so they never become active without that approval.
-        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.userRules, suspect: \.pendingSuspectUserRules, into: &initialState)
-        Self.loadSignedTable(database.loadUserAllowlistResult(), table: "user_allowlist", active: \.userAllowlist, suspect: \.pendingSuspectUserAllowlist, into: &initialState)
-        Self.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, suspect: \.pendingSuspectUserAncestorAllowlist, into: &initialState)
-        Self.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, suspect: \.pendingSuspectUserQuietList, into: &initialState)
-        Self.loadSignedTable(database.loadUserJailRulesResult(), table: "user_jail_rules", active: \.userJailRules, suspect: \.pendingSuspectUserJailRules, into: &initialState)
-        Self.loadSignedTable(database.loadFeatureFlagsResult(), table: "feature_flags", active: \.featureFlags, suspect: \.pendingSuspectFeatureFlags, into: &initialState)
-        Self.loadSignedTable(database.loadUserDisabledBaselineSigningIDsResult(), table: "user_disabled_baseline_allowlist", active: \.userDisabledBaselineSigningIDs, suspect: \.pendingSuspectUserDisabledBaselineSigningIDs, into: &initialState)
-        Self.loadSignedTable(database.loadBundleUpdaterSignaturesResult(), table: "bundle_updater_signatures", active: \.bundleUpdaterSignatures, suspect: \.pendingSuspectBundleUpdaterSignatures, into: &initialState)
+        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.userRules, activeValue: { $0 }, suspect: \.pendingSuspectUserRules, into: &initialState)
+        Self.loadSignedTable(database.loadUserAllowlistResult(), table: "user_allowlist", active: \.userAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAllowlist, into: &initialState)
+        Self.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAncestorAllowlist, into: &initialState)
+        Self.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, activeValue: { $0 }, suspect: \.pendingSuspectUserQuietList, into: &initialState)
+        Self.loadSignedTable(database.loadUserJailRulesResult(), table: "user_jail_rules", active: \.userJailRules, activeValue: { $0 }, suspect: \.pendingSuspectUserJailRules, into: &initialState)
+        Self.loadSignedTable(database.loadFeatureFlagsResult(), table: "feature_flags", active: \.featureFlags, activeValue: { $0 }, suspect: \.pendingSuspectFeatureFlags, into: &initialState)
+        Self.loadSignedTable(database.loadUserDisabledBaselineSigningIDsResult(), table: "user_disabled_baseline_allowlist", active: \.userDisabledBaselineSigningIDs, activeValue: { Set($0) }, suspect: \.pendingSuspectUserDisabledBaselineSigningIDs, into: &initialState)
+        Self.loadSignedTable(database.loadBundleUpdaterSignaturesResult(), table: "bundle_updater_signatures", active: \.bundleUpdaterSignatures, activeValue: { $0 }, suspect: \.pendingSuspectBundleUpdaterSignatures, into: &initialState)
         initialState.applyFailClosedValuesForSuspectTables()
 
         self.storage = OSAllocatedUnfairLock(initialState: initialState)
         self.database = database
     }
 
-    private static func loadSignedTable<Row>(
+    private static func loadSignedTable<Row, ActiveValue>(
         _ result: DatabaseLoadResult<Row>,
         table: String,
-        active: WritableKeyPath<State, [Row]>,
+        active: WritableKeyPath<State, ActiveValue>,
+        activeValue: ([Row]) -> ActiveValue,
         suspect: WritableKeyPath<State, [Row]?>,
         into state: inout State
     ) {
         switch result {
         case .ok(let rows):
-            state[keyPath: active] = rows
-        case .suspect(let rows):
-            state[keyPath: suspect] = rows
-            logger.warning("PolicyRepository: Signature issue for \(table, privacy: .public) — \(rows.count, privacy: .public) suspect row(s), awaiting GUI resolution")
-        }
-    }
-
-    private static func loadSignedTable<Row: Hashable>(
-        _ result: DatabaseLoadResult<Row>,
-        table: String,
-        active: WritableKeyPath<State, Set<Row>>,
-        suspect: WritableKeyPath<State, [Row]?>,
-        into state: inout State
-    ) {
-        switch result {
-        case .ok(let rows):
-            state[keyPath: active] = Set(rows)
+            state[keyPath: active] = activeValue(rows)
         case .suspect(let rows):
             state[keyPath: suspect] = rows
             logger.warning("PolicyRepository: Signature issue for \(table, privacy: .public) — \(rows.count, privacy: .public) suspect row(s), awaiting GUI resolution")
