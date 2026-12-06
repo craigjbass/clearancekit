@@ -64,17 +64,26 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     }
     func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
         savedResolutions.append(resolution)
-        if case .replace(let rules) = resolution.userRules { savedRules = rules }
-        if case .replace(let entries) = resolution.userAllowlist { savedAllowlist = entries }
-        if case .replace(let entries) = resolution.userAncestorAllowlist { savedAncestorAllowlist = entries }
-        if case .replace(let entries) = resolution.userQuietList { savedQuietList = entries }
-        if case .replace(let rules) = resolution.userJailRules { savedJailRules = rules }
-        if case .replace(let signatures) = resolution.bundleUpdaterSignatures { savedBundleUpdaterSignatures = signatures }
-        if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs { savedUserDisabledBaseline = signingIDs }
-        if case .replace(let flags) = resolution.featureFlags { savedFeatureFlags = flags }
+        savedRules = resolution.userRules.rows(replacing: savedRules)
+        savedAllowlist = resolution.userAllowlist.rows(replacing: savedAllowlist)
+        savedAncestorAllowlist = resolution.userAncestorAllowlist.rows(replacing: savedAncestorAllowlist)
+        savedQuietList = resolution.userQuietList.rows(replacing: savedQuietList)
+        savedJailRules = resolution.userJailRules.rows(replacing: savedJailRules)
+        savedBundleUpdaterSignatures = resolution.bundleUpdaterSignatures.rows(replacing: savedBundleUpdaterSignatures)
+        savedUserDisabledBaseline = resolution.userDisabledBaselineSigningIDs.rows(replacing: savedUserDisabledBaseline)
+        savedFeatureFlags = resolution.featureFlags.rows(replacing: savedFeatureFlags)
     }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
+}
+
+private extension TableReplacement {
+    func rows(replacing currentRows: [Row]) -> [Row] {
+        switch self {
+        case .keep: currentRows
+        case .replace(let rows): rows
+        }
+    }
 }
 
 // MARK: - Factories
@@ -127,6 +136,55 @@ private func makeLeastProtectiveFeatureFlags() -> [FeatureFlag] {
         FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: true),
         FeatureFlag(id: FeatureFlagID.auditLogAllowDecisionsLogged, name: "audit_log_allow_decisions_logged", enabled: true),
     ]
+}
+
+/// A repository whose feature flag table loads as suspect with the least
+/// protective value of every flag.
+private struct SuspectFeatureFlagsFixture {
+    let suspectFlags = makeLeastProtectiveFeatureFlags()
+    let database = FakeDatabase()
+    let repository: PolicyRepository
+
+    init() {
+        database.featureFlagsResult = .suspect(suspectFlags)
+        repository = PolicyRepository(database: database)
+    }
+}
+
+private struct FeatureFlagValues: Equatable {
+    let mcpEnabled: Bool
+    let bundleProtectionEnabled: Bool
+    let advancedModeEnabled: Bool
+    let sensitiveFields: AuditLogSensitiveFields
+    let allowDecisions: AuditLogAllowDecisions
+
+    static let protective = FeatureFlagValues(
+        mcpEnabled: false,
+        bundleProtectionEnabled: true,
+        advancedModeEnabled: false,
+        sensitiveFields: .redacted,
+        allowDecisions: .omitted
+    )
+
+    static let leastProtective = FeatureFlagValues(
+        mcpEnabled: true,
+        bundleProtectionEnabled: false,
+        advancedModeEnabled: true,
+        sensitiveFields: .visible,
+        allowDecisions: .logged
+    )
+}
+
+private extension FeatureFlagValues {
+    init(of repository: PolicyRepository) {
+        self.init(
+            mcpEnabled: repository.mcpEnabled,
+            bundleProtectionEnabled: repository.bundleProtectionEnabled,
+            advancedModeEnabled: repository.advancedModeEnabled,
+            sensitiveFields: repository.auditLogPrivacySetting().userSensitiveFields,
+            allowDecisions: repository.auditLogAllowDecisionsSetting().userAllowDecisions
+        )
+    }
 }
 
 // MARK: - PolicyRepositoryTests
@@ -1001,52 +1059,32 @@ struct PolicyRepositoryTests {
 
     @Test("a suspect feature flag table sets the pending issue and uses the protective values")
     func suspectFeatureFlagsSetPendingIssue() {
-        let db = FakeDatabase()
-        db.featureFlagsResult = .suspect(makeLeastProtectiveFeatureFlags())
+        let fixture = SuspectFeatureFlagsFixture()
 
-        let repo = PolicyRepository(database: db)
-
-        #expect(repo.hasPendingSignatureIssue)
-        #expect(repo.mcpEnabled == false)
-        #expect(repo.bundleProtectionEnabled == true)
-        #expect(repo.advancedModeEnabled == false)
-        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .redacted)
-        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .omitted)
+        #expect(fixture.repository.hasPendingSignatureIssue)
+        #expect(FeatureFlagValues(of: fixture.repository) == .protective)
     }
 
     @Test("approve of suspect feature flags re-signs them and applies them")
     func approveOfSuspectFeatureFlagsAppliesThem() {
-        let suspect = makeLeastProtectiveFeatureFlags()
-        let db = FakeDatabase()
-        db.featureFlagsResult = .suspect(suspect)
-        let repo = PolicyRepository(database: db)
+        let fixture = SuspectFeatureFlagsFixture()
 
-        repo.resolveSignatureIssue(.approve)
+        fixture.repository.resolveSignatureIssue(.approve)
 
-        #expect(repo.hasPendingSignatureIssue == false)
-        #expect(db.savedResolutions.first?.featureFlags == .replace(suspect))
-        #expect(repo.mcpEnabled == true)
-        #expect(repo.bundleProtectionEnabled == false)
-        #expect(repo.advancedModeEnabled == true)
-        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .visible)
-        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .logged)
+        #expect(fixture.repository.hasPendingSignatureIssue == false)
+        #expect(fixture.database.savedResolutions.first?.featureFlags == .replace(fixture.suspectFlags))
+        #expect(FeatureFlagValues(of: fixture.repository) == .leastProtective)
     }
 
     @Test("reject of suspect feature flags writes an empty table and keeps the protective values")
     func rejectOfSuspectFeatureFlagsWritesEmptyTable() {
-        let db = FakeDatabase()
-        db.featureFlagsResult = .suspect(makeLeastProtectiveFeatureFlags())
-        let repo = PolicyRepository(database: db)
+        let fixture = SuspectFeatureFlagsFixture()
 
-        repo.resolveSignatureIssue(.reject)
+        fixture.repository.resolveSignatureIssue(.reject)
 
-        #expect(repo.hasPendingSignatureIssue == false)
-        #expect(db.savedResolutions.first?.featureFlags == .replace([]))
-        #expect(repo.mcpEnabled == false)
-        #expect(repo.bundleProtectionEnabled == true)
-        #expect(repo.advancedModeEnabled == false)
-        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .redacted)
-        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .omitted)
+        #expect(fixture.repository.hasPendingSignatureIssue == false)
+        #expect(fixture.database.savedResolutions.first?.featureFlags == .replace([]))
+        #expect(FeatureFlagValues(of: fixture.repository) == .protective)
     }
 
     @Test("a resolution of another suspect table keeps the verified feature flags")

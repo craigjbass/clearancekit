@@ -90,36 +90,19 @@ struct SignatureIssueNotificationCodingTests {
         #expect(try JSONDecoder().decode([FAARule].self, from: try #require(decoded.rulesData) as Data) == [rule])
     }
 
-    @Test("suspect data that does not decode throws a decoding error")
-    func malformedSuspectDataThrows() {
-        let notification = SignatureIssueNotification(
-            suspectRulesData: nil,
-            suspectAllowlistData: nil,
-            suspectAncestorAllowlistData: nil,
-            suspectQuietListData: nil,
-            suspectJailRulesData: Data("not json".utf8) as NSData,
-            suspectBundleUpdaterSignaturesData: nil,
-            suspectDisabledBaselineSigningIDsData: nil,
-            suspectFeatureFlagsData: nil
-        )
+    @Test("suspect data that does not decode throws a decoding error", arguments: [
+        "suspectJailRulesData",
+        "suspectFeatureFlagsData",
+    ])
+    func malformedSuspectDataThrows(coderKey: String) throws {
+        let archiver = NSKeyedArchiver(requiringSecureCoding: true)
+        archiver.setClassName("SignatureIssueNotification", for: MalformedFieldNotification.self)
+        archiver.encode(MalformedFieldNotification(coderKey: coderKey), forKey: NSKeyedArchiveRootObjectKey)
+        archiver.finishEncoding()
 
-        #expect(throws: DecodingError.self) { try PendingSignatureIssue(decoding: notification) }
-    }
+        let decoded = try #require(try NSKeyedUnarchiver.unarchivedObject(ofClasses: notificationClasses, from: archiver.encodedData) as? SignatureIssueNotification)
 
-    @Test("suspect feature flags that do not decode throw a decoding error")
-    func malformedSuspectFeatureFlagsThrow() {
-        let notification = SignatureIssueNotification(
-            suspectRulesData: nil,
-            suspectAllowlistData: nil,
-            suspectAncestorAllowlistData: nil,
-            suspectQuietListData: nil,
-            suspectJailRulesData: nil,
-            suspectBundleUpdaterSignaturesData: nil,
-            suspectDisabledBaselineSigningIDsData: nil,
-            suspectFeatureFlagsData: Data("not json".utf8) as NSData
-        )
-
-        #expect(throws: DecodingError.self) { try PendingSignatureIssue(decoding: notification) }
+        #expect(throws: DecodingError.self) { try PendingSignatureIssue(decoding: decoded) }
     }
 
     @Test("the suspect feature flags use the coder key suspectFeatureFlagsData")
@@ -169,6 +152,28 @@ private final class OlderOpfilterSignatureIssueNotification: NSObject, NSSecureC
     func encode(with coder: NSCoder) {
         coder.encode(rulesData, forKey: "suspectRulesData")
         coder.encode(allowlistData, forKey: "suspectAllowlistData")
+    }
+}
+
+/// Archives a SignatureIssueNotification that holds data that is not JSON
+/// under one coder key and no data under every other key.
+@objc(MalformedFieldNotification)
+private final class MalformedFieldNotification: NSObject, NSSecureCoding {
+    static var supportsSecureCoding: Bool { true }
+
+    let coderKey: String
+
+    init(coderKey: String) {
+        self.coderKey = coderKey
+        super.init()
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    func encode(with coder: NSCoder) {
+        coder.encode(Data("not json".utf8) as NSData, forKey: coderKey)
     }
 }
 
