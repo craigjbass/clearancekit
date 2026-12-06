@@ -26,7 +26,8 @@ enum MCPToolName: Hashable {
 }
 
 enum MCPEventToolName: String, CaseIterable {
-    case listEvents = "list_events"
+    case listEvents   = "list_events"
+    case listEventLog = "list_event_log"
 }
 
 enum MCPRuleToolName: String, CaseIterable {

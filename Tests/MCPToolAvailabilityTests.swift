@@ -11,21 +11,21 @@ struct MCPToolAvailabilityTests {
     @Test("tools/list leaves out the quiet list tools when the Setup toggle is off")
     func listedToolsWhenDisabled() {
         #expect(MCPToolName.listed(quietListTools: .disabled) == [
-            .events(.listEvents), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
+            .events(.listEvents), .events(.listEventLog), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
         ])
     }
 
     @Test("tools/list leaves out the quiet list tools before opfilter pushes the setting")
     func listedToolsBeforePush() {
         #expect(MCPToolName.listed(quietListTools: nil) == [
-            .events(.listEvents), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
+            .events(.listEvents), .events(.listEventLog), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
         ])
     }
 
     @Test("tools/list has every tool when the Setup toggle is on")
     func listedToolsWhenEnabled() {
         #expect(MCPToolName.listed(quietListTools: .enabled) == [
-            .events(.listEvents), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
+            .events(.listEvents), .events(.listEventLog), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
             .quietList(.listQuietEntries), .quietList(.addQuietEntry), .quietList(.removeQuietEntry),
         ])
     }
@@ -46,7 +46,7 @@ struct MCPToolAvailabilityTests {
     }
 
     @Test("a rule tool call does not depend on the Setup toggle", arguments: [
-        MCPToolName.events(.listEvents), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
+        MCPToolName.events(.listEvents), .events(.listEventLog), .rules(.listRules), .rules(.addRule), .rules(.updateRule), .rules(.removeRule), .presets(.listPresets),
     ])
     func ruleToolAlwaysAvailable(tool: MCPToolName) {
         #expect(tool.availability(quietListTools: .disabled) == .available)
