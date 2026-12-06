@@ -13,6 +13,9 @@ struct CELBenchmarkTests {
     private static let nanosecondsPerSecond = 1_000_000_000.0
     private static let nanosecondsPerMicrosecond = 1_000.0
     private static let percentile99 = 0.99
+    private static let attosecondsPerNanosecond = 1_000_000_000.0
+    private static let batchSize = 1_000
+    private static let batchSampleCount = 200
 
     private struct Sample {
         let nanoseconds: Double
@@ -68,27 +71,9 @@ struct CELBenchmarkTests {
     }
 
     private static func time(name: String, matchedRuleCounts: [Int], call: (Int) -> Void) -> Summary {
-        for index in 0..<warmUpCallCount { call(index % matchedRuleCounts.count) }
-        let clock = ContinuousClock()
-        let samples = matchedRuleCounts.indices.map { index -> Sample in
-            let elapsed = clock.measure { call(index) }
-            let nanoseconds = Double(elapsed.components.seconds) * nanosecondsPerSecond + Double(elapsed.components.attoseconds) / 1_000_000_000
-            return Sample(nanoseconds: nanoseconds, matchedRuleCount: matchedRuleCounts[index])
-        }
+        let nanoseconds = timeEach(count: matchedRuleCounts.count, call: call)
+        let samples = zip(nanoseconds, matchedRuleCounts).map { Sample(nanoseconds: $0, matchedRuleCount: $1) }
         return Summary(name: name, samples: samples)
-    }
-
-    private static func stressRule() -> FAARule {
-        let count = 500
-        let signatures = (0..<count).map { ProcessSignature(teamID: "TEAM\($0)", signingID: "com.example.app\($0)") }
-        let ancestorPaths = (0..<count).map { "/Applications/Example\($0).app/Contents/MacOS/Example\($0)" }
-        return FAARule(
-            protectedPathPrefix: "/protected",
-            allowedSignatures: signatures,
-            allowedAncestorProcessPaths: ancestorPaths,
-            allowedAncestorSignatures: signatures,
-            authorizedSignatures: signatures
-        )
     }
 
     private struct EvaluationJob {
@@ -113,8 +98,32 @@ struct CELBenchmarkTests {
         let clock = ContinuousClock()
         return (0..<count).map { index in
             let elapsed = clock.measure { call(index) }
-            return Double(elapsed.components.seconds) * nanosecondsPerSecond + Double(elapsed.components.attoseconds) / 1_000_000_000
+            return nanoseconds(of: elapsed)
         }
+    }
+
+    private static func nanoseconds(of duration: Duration) -> Double {
+        Double(duration.components.seconds) * nanosecondsPerSecond + Double(duration.components.attoseconds) / attosecondsPerNanosecond
+    }
+
+    // One clock reading covers batchSize calls, so a sub-microsecond call is not
+    // lost in the timer resolution. Each sample is the per-call mean of its batch.
+    private static func timeBatched(caseCount: Int, call: (Int) -> Void) -> [Double] {
+        for index in 0..<warmUpCallCount { call(index % caseCount) }
+        let clock = ContinuousClock()
+        return (0..<batchSampleCount).map { sampleIndex in
+            let elapsed = clock.measure {
+                for offset in 0..<batchSize { call((sampleIndex * batchSize + offset) % caseCount) }
+            }
+            return nanoseconds(of: elapsed) / Double(batchSize)
+        }
+    }
+
+    private static func describeBatched(_ name: String, _ nanoseconds: [Double], subtracting baseline: [Double] = []) -> String {
+        let baselineMean = baseline.isEmpty ? 0 : baseline.reduce(0, +) / Double(baseline.count)
+        let adjusted = nanoseconds.map { $0 - baselineMean }
+        let mean = adjusted.reduce(0, +) / Double(adjusted.count)
+        return "\(name): \(adjusted.count) batches of \(batchSize), per call mean \(mean / nanosecondsPerMicrosecond) us, p99 of batch means \(percentile(adjusted) / nanosecondsPerMicrosecond) us, baseline \(baselineMean / nanosecondsPerMicrosecond) us"
     }
 
     private static func describe(_ name: String, _ nanoseconds: [Double]) -> String {
@@ -132,24 +141,42 @@ struct CELBenchmarkTests {
             if let appliesCondition = job.rule.appliesCondition, case .success = appliesCondition.expression.evaluate(job.context) { sink += 1 }
             if case .success = job.rule.evaluation.expression.evaluate(job.context) { sink += 1 }
         }
-        let contextTimes = timeEach(count: requests.count) { index in
-            if makeContext(requests[index]).path.isEmpty { sink += 1 }
+        let baselineTimes = timeBatched(caseCount: requests.count) { index in
+            sink &+= index
         }
+        let contextTimes = timeBatched(caseCount: requests.count) { index in
+            sink &+= ObjectIdentifier(makeContext(requests[index])).hashValue
+        }
+        // The sampled paths mostly do not match these patterns, so both calls mostly exit early.
         let literalPattern = "/Library/Application Support/clearancekit"
         let globPattern = "/eq/all-nested/**/secret"
-        let literalTimes = timeEach(count: requests.count) { index in
+        let literalTimes = timeBatched(caseCount: requests.count) { index in
             if pathIsProtected(requests[index].path, by: literalPattern) { sink += 1 }
         }
-        let globTimes = timeEach(count: requests.count) { index in
+        let globTimes = timeBatched(caseCount: requests.count) { index in
             if pathIsProtected(requests[index].path, by: globPattern) { sink += 1 }
         }
         return [
             describe("expression evaluation per matched rule (applies + evaluation, primary path)", evaluationTimes),
-            describe("CELEvaluationContext construction", contextTimes),
-            describe("pathIsProtected literal prefix", literalTimes),
-            describe("pathIsProtected glob", globTimes),
+            describeBatched("empty-closure baseline", baselineTimes),
+            describeBatched("CELEvaluationContext construction (batch minus baseline)", contextTimes, subtracting: baselineTimes),
+            describeBatched("pathIsProtected literal prefix (batch minus baseline)", literalTimes, subtracting: baselineTimes),
+            describeBatched("pathIsProtected glob (batch minus baseline)", globTimes, subtracting: baselineTimes),
             "breakdown sink \(sink)",
         ]
+    }
+
+    private static func stressRule() -> FAARule {
+        let count = 500
+        let signatures = (0..<count).map { ProcessSignature(teamID: "TEAM\($0)", signingID: "com.example.app\($0)") }
+        let ancestorPaths = (0..<count).map { "/Applications/Example\($0).app/Contents/MacOS/Example\($0)" }
+        return FAARule(
+            protectedPathPrefix: "/protected",
+            allowedSignatures: signatures,
+            allowedAncestorProcessPaths: ancestorPaths,
+            allowedAncestorSignatures: signatures,
+            authorizedSignatures: signatures
+        )
     }
 
     @Test("times CELPolicy.decide and checkFAAPolicy on generated requests")
