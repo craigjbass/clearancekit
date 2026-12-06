@@ -1537,6 +1537,8 @@ struct FileAuthPipelineTests {
         #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
     }
 
+    private let stopLoopsReturnTimeoutSeconds = 30
+
     @Test("after stop, the loops return and a submitted event is not processed")
     func stopReturnsLoopsAndLeavesSubmittedEventUnprocessed() {
         let hotPathQueue = DispatchQueue(label: "test.pipeline.hot")
@@ -1563,7 +1565,10 @@ struct FileAuthPipelineTests {
         hotPathQueue.async { loopsReturned.leave() }
         loopsReturned.enter()
         slowWorkerQueue.async(flags: .barrier) { loopsReturned.leave() }
-        guard loopsReturned.wait(timeout: .now() + .seconds(2)) == .success else {
+        // A CI runner with few cores can take seconds to schedule the loop blocks
+        // while other suites run in parallel; the bound only stops a fault from
+        // leaving the run with no output.
+        guard loopsReturned.wait(timeout: .now() + .seconds(stopLoopsReturnTimeoutSeconds)) == .success else {
             Issue.record("the pipeline loops did not return after stop")
             return
         }
