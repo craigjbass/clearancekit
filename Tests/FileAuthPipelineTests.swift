@@ -32,6 +32,30 @@ private final class FakePipelineProcessTree: @unchecked Sendable, ProcessTreePro
     func allRecords() -> [ProcessRecord] { [] }
 }
 
+// MARK: - FakeShadowSink
+
+private final class FakeShadowSink: @unchecked Sendable {
+    private static let submissionTimeout: DispatchTimeInterval = .seconds(2)
+
+    private let submissionsStorage = OSAllocatedUnfairLock(initialState: [CELShadowSubmission]())
+    private let submitted = DispatchSemaphore(value: 0)
+
+    var submit: @Sendable (CELShadowSubmission) -> Void {
+        { [self] submission in
+            submissionsStorage.withLock { $0.append(submission) }
+            submitted.signal()
+        }
+    }
+
+    var submissions: [CELShadowSubmission] {
+        submissionsStorage.withLock { $0 }
+    }
+
+    func waitForSubmission() -> DispatchTimeoutResult {
+        submitted.wait(timeout: .now() + Self.submissionTimeout)
+    }
+}
+
 // MARK: - Helpers
 
 private func identity(pid: pid_t = 100, version: UInt32 = 1) -> ProcessIdentity {
@@ -146,6 +170,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -187,6 +212,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -224,6 +250,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -275,6 +302,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -316,6 +344,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -352,6 +381,7 @@ struct FileAuthPipelineTests {
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             eventBufferCapacity: 1,
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
 
@@ -391,6 +421,7 @@ struct FileAuthPipelineTests {
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             slowQueueCapacity: 1,
             slowWorkerSemaphore: DispatchSemaphore(value: 0),
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -475,6 +506,7 @@ struct FileAuthPipelineTests {
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             slowQueueCapacity: 1,
             slowWorkerSemaphore: DispatchSemaphore(value: 0),
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -512,6 +544,7 @@ struct FileAuthPipelineTests {
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             eventBufferCapacity: 1,
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: bundleProtectionEvaluator
         )
 
@@ -542,6 +575,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             policyGeneration: policyGeneration
         )
@@ -568,6 +602,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             policyGeneration: PolicyGeneration()
         )
@@ -602,6 +637,7 @@ struct FileAuthPipelineTests {
                 if done { allDone.signal() }
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -636,6 +672,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -713,6 +750,7 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -756,6 +794,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -797,6 +836,7 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -833,6 +873,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -872,6 +913,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in authorizationRequestCount.withLock { $0 += 1 } },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -915,6 +957,7 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -957,6 +1000,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
@@ -1011,6 +1055,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: makeBundleEvaluator(allowExternalUpdater: false)
         )
         pipeline.start()
@@ -1046,6 +1091,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1076,6 +1122,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1105,6 +1152,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1138,6 +1186,7 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1170,6 +1219,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1198,6 +1248,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1227,6 +1278,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1256,6 +1308,7 @@ struct FileAuthPipelineTests {
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -1270,6 +1323,152 @@ struct FileAuthPipelineTests {
 
         #expect(result.withLock { $0.allowed } == true)
         #expect(result.withLock { $0.cache } == true)
+    }
+
+    // MARK: - CEL shadow submission
+
+    private func shadowPipeline(
+        processTree: FakePipelineProcessTree = FakePipelineProcessTree(),
+        rules: [FAARule],
+        allowlist: [AllowlistEntry] = [],
+        sink: FakeShadowSink,
+        authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in Issue.record("unexpected authorization request") },
+        eventBufferCapacity: Int = 1024
+    ) -> FileAuthPipeline {
+        FileAuthPipeline(
+            processTree: processTree,
+            rulesProvider: { rules },
+            allowlistProvider: { allowlist },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            authorizationHandler: authorizationHandler,
+            eventBufferCapacity: eventBufferCapacity,
+            shadowSubmit: sink.submit,
+            bundleProtectionEvaluator: disabledBundleProtection()
+        )
+    }
+
+    @Test("a hot-path rule event submits to shadow after respond")
+    func hotPathRuleEventSubmitsToShadowAfterRespond() {
+        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]
+        let sink = FakeShadowSink()
+        let respondedBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
+        let pipeline = shadowPipeline(rules: rules, sink: sink)
+        pipeline.start()
+
+        let event = fileAuthEvent(path: "/protected/file") { _, _ in
+            respondedBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
+        }
+        pipeline.submit(event)
+
+        #expect(sink.waitForSubmission() == .success)
+        #expect(respondedBeforeSubmission.withLock { $0 } == true)
+        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
+        #expect(sink.submissions.map(\.rules) == [rules])
+    }
+
+    @Test("a slow-path rule event submits to shadow after respond")
+    func slowPathRuleEventSubmitsToShadowAfterRespond() {
+        let processTree = FakePipelineProcessTree()
+        processTree.ancestorsByIdentity = [identity(): [AncestorInfo(path: "/usr/bin/parent", teamID: "", signingID: "")]]
+        let rules = [FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/usr/bin/parent"])]
+        let sink = FakeShadowSink()
+        let respondedBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
+        let pipeline = shadowPipeline(processTree: processTree, rules: rules, sink: sink)
+        pipeline.start()
+
+        let event = fileAuthEvent(path: "/protected/file") { _, _ in
+            respondedBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
+        }
+        pipeline.submit(event)
+
+        #expect(sink.waitForSubmission() == .success)
+        #expect(respondedBeforeSubmission.withLock { $0 } == true)
+        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
+        #expect(sink.submissions.map(\.rules) == [rules])
+        #expect(pipeline.metrics().slowPathProcessedCount == 1)
+    }
+
+    @Test("a requiresAuthorization event submits to shadow")
+    func requiresAuthorizationEventSubmitsToShadow() {
+        let rules = [FAARule(protectedPathPrefix: "/protected", requiresAuthorization: true)]
+        let sink = FakeShadowSink()
+        let handedToAuthorizationBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
+        let pipeline = shadowPipeline(rules: rules, sink: sink, authorizationHandler: { _, _, _ in
+            handedToAuthorizationBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
+        })
+        pipeline.start()
+
+        let event = fileAuthEvent(path: "/protected/file", teamID: "ABCDE12345", signingID: "com.example.app") { _, _ in
+            Issue.record("the pipeline responded instead of asking for authorization")
+        }
+        pipeline.submit(event)
+
+        #expect(sink.waitForSubmission() == .success)
+        #expect(handedToAuthorizationBeforeSubmission.withLock { $0 } == true)
+        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
+        #expect(sink.submissions.map(\.rules) == [rules])
+    }
+
+    @Test("a noRuleApplies event does not submit")
+    func noRuleAppliesEventDoesNotSubmit() {
+        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]
+        let sink = FakeShadowSink()
+        let pipeline = shadowPipeline(rules: rules, sink: sink)
+        pipeline.start()
+
+        pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, _ in })
+        let ruleEvent = fileAuthEvent(path: "/protected/file") { _, _ in }
+        pipeline.submit(ruleEvent)
+
+        #expect(sink.waitForSubmission() == .success)
+        #expect(sink.submissions.map(\.event.correlationID) == [ruleEvent.correlationID])
+    }
+
+    @Test("a dropped event does not submit")
+    func droppedEventDoesNotSubmit() {
+        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]
+        let sink = FakeShadowSink()
+        let pipeline = shadowPipeline(rules: rules, sink: sink, eventBufferCapacity: 1)
+
+        let queuedEvent = fileAuthEvent(path: "/protected/first") { _, _ in }
+        pipeline.submit(queuedEvent)
+        pipeline.submit(fileAuthEvent(path: "/protected/second") { _, _ in })
+        pipeline.start()
+
+        #expect(sink.waitForSubmission() == .success)
+        #expect(sink.submissions.map(\.event.correlationID) == [queuedEvent.correlationID])
+        #expect(pipeline.metrics().eventBufferDropCount == 1)
+    }
+
+    @Test("a globally allowed event whose path matches a rule submits")
+    func globallyAllowedRuleEventSubmits() {
+        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
+        let sink = FakeShadowSink()
+        let pipeline = shadowPipeline(rules: rules, allowlist: [AllowlistEntry(processPath: "/usr/bin/test")], sink: sink)
+        pipeline.start()
+
+        let event = fileAuthEvent(path: "/protected/file") { _, _ in }
+        pipeline.submit(event)
+
+        #expect(sink.waitForSubmission() == .success)
+        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
+        #expect(sink.submissions.map(\.rules) == [rules])
+    }
+
+    @Test("a globally allowed event whose path matches no rule does not submit")
+    func globallyAllowedNoRuleEventDoesNotSubmit() {
+        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
+        let sink = FakeShadowSink()
+        let pipeline = shadowPipeline(rules: rules, allowlist: [AllowlistEntry(processPath: "/usr/bin/test")], sink: sink)
+        pipeline.start()
+
+        pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, _ in })
+        let ruleEvent = fileAuthEvent(path: "/protected/file") { _, _ in }
+        pipeline.submit(ruleEvent)
+
+        #expect(sink.waitForSubmission() == .success)
+        #expect(sink.submissions.map(\.event.correlationID) == [ruleEvent.correlationID])
     }
 }
 
@@ -1325,6 +1524,7 @@ private func runPipeline(
             postRespondCalled.signal()
         },
         authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+        shadowSubmit: { _ in },
         bundleProtectionEvaluator: disabledBundleProtection()
     )
     pipeline.start()

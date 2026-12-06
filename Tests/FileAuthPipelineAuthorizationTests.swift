@@ -101,6 +101,7 @@ struct FileAuthPipelineAuthorizationTests {
                 requested.withLock { $0 = sessions }
                 handlerCalled.signal()
             },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -129,6 +130,7 @@ struct FileAuthPipelineAuthorizationTests {
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
             authorizationHandler: { _, _, _ in handlerCalled.withLock { $0 = true } },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -164,6 +166,7 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
             },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -201,6 +204,7 @@ struct FileAuthPipelineAuthorizationTests {
                 capturedDuration.withLock { $0 = sessions.first?.sessionDuration ?? 0 }
                 handlerCalled.signal()
             },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -233,6 +237,7 @@ struct FileAuthPipelineAuthorizationTests {
                 capturedSubject.withLock { $0 = subject }
                 handlerCalled.signal()
             },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -272,6 +277,7 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
             },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
@@ -305,6 +311,7 @@ struct FileAuthPipelineAuthorizationTests {
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
             authorizationHandler: { _, _, _ in handlerCalled.signal() },
+            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()

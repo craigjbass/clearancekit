@@ -35,6 +35,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         let policyRepository: PolicyRepository
         let faaInteractor: FAAFilterInteractor
         let jailInteractor: JailFilterInteractor
+        let celShadowEvaluator: CELShadowEvaluator
         let adapter: ESInboundAdapter
         let jailAdapter: ESJailAdapter
         let managedAuditLogSensitiveFieldsLoader: ManagedAuditLogSensitiveFieldsLoader
@@ -200,6 +201,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     fileprivate func setCELShadowModeEnabled(_ enabled: Bool) -> ServerMutationOutcome {
         guard let context else { return notConfigured("setCELShadowModeEnabled") }
         context.policyRepository.setCELShadowModeEnabled(enabled)
+        context.celShadowEvaluator.policyChanged(context.faaInteractor.currentRules())
         broadcaster.broadcastToAllClients { $0.celShadowModeEnabledUpdated(enabled) }
         return .applied
     }
@@ -216,6 +218,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     func applyPolicyToFilter() {
         guard let context else { return logNotConfigured("applyPolicyToFilter") }
         context.adapter.updatePolicy(context.policyRepository.mergedRules())
+        context.celShadowEvaluator.policyChanged(context.faaInteractor.currentRules())
     }
 
     func applyAllowlistToFilter() {

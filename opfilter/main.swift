@@ -52,6 +52,7 @@ let serverHolder = MetricsServerHolder()
 struct MetricsSources: Sendable {
     let pipeline: FileAuthPipeline
     let jailInteractor: JailFilterInteractor
+    let celShadowEvaluator: CELShadowEvaluator
 }
 let metricsSources = OSAllocatedUnfairLock<MetricsSources?>(initialState: nil)
 
@@ -63,8 +64,9 @@ let metricsTimer = DispatchSourceMetricsTimer(queue: metricsQueue) {
     }
     let m = sources.pipeline.metrics()
     let jm = sources.jailInteractor.jailMetrics()
+    let shadowMetrics = sources.celShadowEvaluator.shadowMetrics()
     if let server = serverHolder.server {
-        server.pushMetrics(m, jail: jm, shadow: .zero, timestamp: sampleDate)
+        server.pushMetrics(m, jail: jm, shadow: shadowMetrics, timestamp: sampleDate)
     } else {
         metricsLogger.error("pipeline_metrics sample not sent — the XPC server is not set in the holder yet")
     }
@@ -143,6 +145,18 @@ let bundleProtectionEvaluator = BundleProtectionEvaluator(
     enabledProvider: { policyRepository.bundleProtectionEnabled }
 )
 
+func reportCELShadowMismatch(_ mismatch: CELShadowMismatch) {}
+func reportCELShadowCompileFailures(_ failures: [CELShadowCompileFailure]) {}
+
+let celShadowMismatchBuffer = CELShadowMismatchBuffer()
+let celShadowEvaluator = CELShadowEvaluator(
+    processTree: processTree,
+    enabledProvider: { policyRepository.celShadowModeEnabled },
+    buffer: celShadowMismatchBuffer,
+    onMismatch: { reportCELShadowMismatch($0) },
+    onCompileFailures: { reportCELShadowCompileFailures($0) }
+)
+
 let faaInteractorRef = WeakBox<FAAFilterInteractor>()
 let policyGeneration = PolicyGeneration()
 let pipeline: FileAuthPipeline = FileAuthPipeline(
@@ -177,6 +191,7 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     slowWorkerSemaphore: slowWorkerSemaphore,
     eventSignal: eventSignal,
     slowSignal: slowSignal,
+    shadowSubmit: { celShadowEvaluator.submit($0) },
     bundleProtectionEvaluator: bundleProtectionEvaluator,
     policyGeneration: policyGeneration
 )
@@ -197,7 +212,7 @@ let jailInteractor = JailFilterInteractor(
     processTree: processTree,
     postRespondHandler: postRespondHandler
 )
-metricsSources.withLock { $0 = MetricsSources(pipeline: pipeline, jailInteractor: jailInteractor) }
+metricsSources.withLock { $0 = MetricsSources(pipeline: pipeline, jailInteractor: jailInteractor, celShadowEvaluator: celShadowEvaluator) }
 
 let tamperResistanceAdapter = ESTamperResistanceAdapter(
     esAPI: LiveEndpointSecurityAPI(),
@@ -235,6 +250,7 @@ server.configure(XPCServer.ServerContext(
     policyRepository: policyRepository,
     faaInteractor: faaInteractor,
     jailInteractor: jailInteractor,
+    celShadowEvaluator: celShadowEvaluator,
     adapter: adapter,
     jailAdapter: jailAdapter,
     managedAuditLogSensitiveFieldsLoader: managedAuditLogSensitiveFieldsLoader,

@@ -67,6 +67,7 @@ private func makeFAAInteractor(
         ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
         postRespond: { _, _, _, _ in },
         authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+        shadowSubmit: { _ in },
         bundleProtectionEvaluator: disabledBundleProtection(),
         policyGeneration: policyGeneration
     )

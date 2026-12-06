@@ -33,6 +33,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let postRespondHandler: @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void
     private let authorizationGate: AuthorizationGate
     private let authorizationHandler: @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void
+    private let shadowSubmit: @Sendable (CELShadowSubmission) -> Void
     private let hotPathQueue: DispatchQueue
     private let slowWorkerQueue: DispatchQueue
     private let slowWorkerSemaphore: DispatchSemaphore
@@ -58,6 +59,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         slowWorkerSemaphore: DispatchSemaphore = DispatchSemaphore(value: 2),
         eventSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
         slowSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
+        shadowSubmit: @escaping @Sendable (CELShadowSubmission) -> Void,
         bundleProtectionEvaluator: BundleProtectionEvaluator,
         policyGeneration: PolicyGeneration = PolicyGeneration()
     ) {
@@ -70,6 +72,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.postRespondHandler = postRespond
         self.authorizationGate = authorizationGate
         self.authorizationHandler = authorizationHandler
+        self.shadowSubmit = shadowSubmit
         self.hotPathQueue = hotPathQueue
         self.slowWorkerQueue = slowWorkerQueue
         self.slowWorkerSemaphore = slowWorkerSemaphore
@@ -179,6 +182,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             let ancestors = processTree.ancestors(of: event.processIdentity)
             postRespondHandler(event, .globallyAllowed, ancestors, 0)
+            submitToShadowIfRuleApplies(event, rules: rules)
             return
         }
 
@@ -212,11 +216,13 @@ final class FileAuthPipeline: @unchecked Sendable {
             let hotAncestors = processTree.ancestors(of: event.processIdentity)
             if handleDecisionWithAuthorization(decision, event: event, ancestors: hotAncestors, dwellNanoseconds: 0) {
                 metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
+                submitToShadow(event, rules: rules)
                 return
             }
             event.respond(decision.isAllowed, false)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             postRespondHandler(event, decision, hotAncestors, 0)
+            submitToShadow(event, rules: rules)
 
         case .processLevelOnly, .ancestryRequired:
             enqueueForSlowPath(SlowWorkItem(
@@ -290,10 +296,28 @@ final class FileAuthPipeline: @unchecked Sendable {
 
         let logAncestors = processTree.ancestors(of: event.processIdentity)
         if handleDecisionWithAuthorization(decision, event: event, ancestors: logAncestors, dwellNanoseconds: dwellNanoseconds) {
+            submitToShadowIfRuleApplies(event, rules: workItem.rules)
             return
         }
         event.respond(decision.isAllowed, false)
         postRespondHandler(event, decision, logAncestors, dwellNanoseconds)
+        submitToShadowIfRuleApplies(event, rules: workItem.rules)
+    }
+
+    // MARK: - CEL shadow submission
+
+    // Shadow submission runs only after the pipeline responds or hands the
+    // event to the authorization handler, so it adds no work before respond.
+    // A bundle write reaches the slow path without a path classification,
+    // so the slow path classifies the paths after respond.
+    private func submitToShadowIfRuleApplies(_ event: FileAuthEvent, rules: [FAARule]) {
+        let classification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: rules)
+        if case .noRuleApplies = classification { return }
+        submitToShadow(event, rules: rules)
+    }
+
+    private func submitToShadow(_ event: FileAuthEvent, rules: [FAARule]) {
+        shadowSubmit(CELShadowSubmission(event: event, rules: rules))
     }
 
     // ES caches an allow per executable file and target file, and every
