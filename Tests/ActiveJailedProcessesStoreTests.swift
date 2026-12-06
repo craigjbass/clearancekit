@@ -153,27 +153,3 @@ struct ActiveJailedProcessesStoreTests {
         #expect(reads.streamCalls == 0)
     }
 }
-
-@Suite("ActiveJailedProcessSource")
-struct ActiveJailedProcessSourceTests {
-
-    @Test("the same build uses the stream")
-    func sameBuildUsesStream() {
-        #expect(ActiveJailedProcessSource(serviceBuild: "abc123", appBuild: "abc123") == .stream)
-    }
-
-    @Test("a build with local changes matches the same commit")
-    func localChangesMarkerIsIgnored() {
-        #expect(ActiveJailedProcessSource(serviceBuild: "abc123+", appBuild: "abc123") == .stream)
-    }
-
-    @Test("a different build uses the fetch")
-    func differentBuildUsesFetch() {
-        #expect(ActiveJailedProcessSource(serviceBuild: "def456", appBuild: "abc123") == .fetch)
-    }
-
-    @Test("an unknown service build uses the fetch")
-    func unknownServiceBuildUsesFetch() {
-        #expect(ActiveJailedProcessSource(serviceBuild: "", appBuild: "") == .fetch)
-    }
-}

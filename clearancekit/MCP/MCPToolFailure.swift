@@ -63,6 +63,8 @@ enum MCPToolFailure: Error, Equatable {
             return "The change was not saved. The system extension did not accept the change. The rule may already exist, or the system extension may still be starting."
         case .transportFailure:
             return "The connection to the system extension failed before it confirmed the change. The change may or may not be saved. Call list_rules to check."
+        case .serviceBuildNotConfirmed:
+            return "The change was not sent. The system extension is not confirmed as the same version as ClearanceKit."
         }
     }
 }

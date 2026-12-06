@@ -2,26 +2,11 @@
 //  CELShadowStreamSession.swift
 //  clearancekit
 //
-//  Decides when the app sends beginCELShadowStream. An opfilter with a different
-//  build invalidates the connection when it gets a selector that it does not
-//  know, so the session sends nothing until the service build is known and
-//  equals the app build (ADR-A11).
+//  Decides when the app sends beginCELShadowStream. The session sends nothing
+//  until opfilter is known to have the same build as the app (ADR-A11).
 //
 
 import Foundation
-
-enum CELShadowStreamAvailability: Equatable {
-    case unknown
-    case available
-    case unavailable
-
-    init(serviceBuild: String, appBuild: String) {
-        switch ActiveJailedProcessSource(serviceBuild: serviceBuild, appBuild: appBuild) {
-        case .stream: self = .available
-        case .fetch: self = .unavailable
-        }
-    }
-}
 
 @MainActor
 final class CELShadowStreamSession {
@@ -29,7 +14,7 @@ final class CELShadowStreamSession {
     private let sendBegin: @MainActor () -> Void
     private let sendEnd: @MainActor () -> Void
 
-    private(set) var availability: CELShadowStreamAvailability = .unknown
+    private(set) var serviceBuildCompatibility = ServiceBuildCompatibility.unknown
     private var isWanted = false
     private var isSubscribed = false
 
@@ -56,19 +41,19 @@ final class CELShadowStreamSession {
     }
 
     func connectionStarted() {
-        availability = .unknown
+        serviceBuildCompatibility = .unknown
         isWanted = false
         isSubscribed = false
     }
 
-    func serviceBuildReported(serviceBuild: String, appBuild: String) {
-        availability = CELShadowStreamAvailability(serviceBuild: serviceBuild, appBuild: appBuild)
+    func serviceBuildReported(_ compatibility: ServiceBuildCompatibility) {
+        serviceBuildCompatibility = compatibility
         if shouldResume() { isWanted = true }
         subscribeIfPossible()
     }
 
     private func subscribeIfPossible() {
-        guard isWanted, availability == .available, !isSubscribed else { return }
+        guard isWanted, serviceBuildCompatibility == .sameBuild, !isSubscribed else { return }
         isSubscribed = true
         sendBegin()
     }

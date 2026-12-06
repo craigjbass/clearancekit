@@ -13,22 +13,16 @@ import Combine
 enum ActiveJailedProcessSource: Equatable {
     /// beginActiveJailedProcessStream: one read, then pushes.
     case stream
-    /// fetchActiveJailedProcesses: one read, no pushes. Used when opfilter has a
-    /// different build, because an opfilter that does not know the stream selector
-    /// invalidates the connection when the selector arrives (ADR-A11).
+    /// fetchActiveJailedProcesses: one read, no pushes. Used when opfilter is not
+    /// known to have the same build, because an opfilter that does not know the
+    /// stream selector invalidates the connection when the selector arrives (ADR-A11).
     case fetch
 
-    init(serviceBuild: String, appBuild: String) {
-        let serviceCommit = Self.commit(of: serviceBuild)
-        guard !serviceCommit.isEmpty, serviceCommit == Self.commit(of: appBuild) else {
-            self = .fetch
-            return
+    init(_ compatibility: ServiceBuildCompatibility) {
+        switch compatibility {
+        case .sameBuild: self = .stream
+        case .unknown, .differentBuild: self = .fetch
         }
-        self = .stream
-    }
-
-    private static func commit(of build: String) -> String {
-        build.trimmingCharacters(in: CharacterSet(charactersIn: "+"))
     }
 }
 

@@ -19,6 +19,7 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var isServiceReady = false
     @Published private(set) var hasServiceVersionMismatch = false
     @Published private(set) var serviceVersion = ""
+    @Published private(set) var serviceBuildCompatibility = ServiceBuildCompatibility.unknown
     @Published private(set) var events: [FolderOpenEvent] = []
     @Published private(set) var tamperEvents: [TamperAttemptEvent] = []
     @Published private(set) var pendingSignatureIssue: PendingSignatureIssue? = nil
@@ -91,7 +92,8 @@ final class XPCClient: NSObject, ObservableObject {
         celShadowMismatches = celShadowMismatchAccumulator.mismatches
     }
 
-    private func resetCELShadowStream() {
+    private func resetServiceSession() {
+        serviceBuildCompatibility = .unknown
         celShadowStreamSession.connectionStarted()
         celShadowMismatchAccumulator.connectionReset()
         celShadowMismatches = []
@@ -253,7 +255,7 @@ final class XPCClient: NSObject, ObservableObject {
         }
 
         conn.resume()
-        resetCELShadowStream()
+        resetServiceSession()
         connection = conn
 
         guard let service = conn.remoteObjectProxyWithErrorHandler({ [weak self] error in
@@ -308,7 +310,7 @@ final class XPCClient: NSObject, ObservableObject {
 
         connection?.invalidate()
         connection = nil
-        resetCELShadowStream()
+        resetServiceSession()
         isConnected = false
         activeJailedProcessesStore.connectionLost()
 
@@ -318,7 +320,7 @@ final class XPCClient: NSObject, ObservableObject {
     private func handleDisconnection() {
         connection?.invalidate()
         connection = nil
-        resetCELShadowStream()
+        resetServiceSession()
         isConnected = false
         isServiceReady = false
         activeJailedProcessesStore.connectionLost()
@@ -331,7 +333,7 @@ final class XPCClient: NSObject, ObservableObject {
         hasServiceVersionMismatch = true
         connection?.invalidate()
         connection = nil
-        resetCELShadowStream()
+        resetServiceSession()
         isConnected = false
         activeJailedProcessesStore.connectionLost()
 
@@ -388,11 +390,16 @@ final class XPCClient: NSObject, ObservableObject {
                 guard let self else { return }
                 self.serviceVersion = version as String
                 logger.info("XPCClient: service v\(version as String, privacy: .public)")
-                self.celShadowStreamSession.serviceBuildReported(serviceBuild: version as String, appBuild: BuildInfo.gitHash)
-                let source = ActiveJailedProcessSource(serviceBuild: version as String, appBuild: BuildInfo.gitHash)
-                await self.activeJailedProcessesStore.load(from: source)
+                await self.serviceBuildReported(serviceBuild: version as String, appBuild: BuildInfo.gitHash)
             }
         }
+    }
+
+    func serviceBuildReported(serviceBuild: String, appBuild: String) async {
+        let compatibility = ServiceBuildCompatibility(serviceBuild: serviceBuild, appBuild: appBuild)
+        serviceBuildCompatibility = compatibility
+        celShadowStreamSession.serviceBuildReported(compatibility)
+        await activeJailedProcessesStore.load(from: ActiveJailedProcessSource(compatibility))
     }
 
     func requestResync() {
@@ -543,6 +550,10 @@ final class XPCClient: NSObject, ObservableObject {
     }
 
     func setCELShadowModeEnabled(_ enabled: Bool) async throws {
+        guard serviceBuildCompatibility == .sameBuild else {
+            logger.error("XPCClient: setCELShadowModeEnabled not sent: the service build is not confirmed as the app build")
+            throw PolicyServiceError.serviceBuildNotConfirmed
+        }
         try await sendWrite("setCELShadowModeEnabled") { $0.setCELShadowModeEnabled(enabled, withReply: $1) }
     }
 

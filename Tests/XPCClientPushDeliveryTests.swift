@@ -111,12 +111,14 @@ struct XPCClientPushDeliveryTests {
     }
 
     @Test("a disconnect resets the CEL shadow stream gate until the new build is reported")
-    func disconnectResetsShadowStreamGate() {
-        client.celShadowStreamSession.serviceBuildReported(serviceBuild: "abc123", appBuild: "abc123")
-        #expect(client.celShadowStreamSession.availability == .available)
+    func disconnectResetsShadowStreamGate() async {
+        await client.serviceBuildReported(serviceBuild: "abc123", appBuild: "abc123")
+        #expect(client.serviceBuildCompatibility == .sameBuild)
+        #expect(client.celShadowStreamSession.serviceBuildCompatibility == .sameBuild)
 
         client.disconnect()
 
-        #expect(client.celShadowStreamSession.availability == .unknown)
+        #expect(client.serviceBuildCompatibility == .unknown)
+        #expect(client.celShadowStreamSession.serviceBuildCompatibility == .unknown)
     }
 }

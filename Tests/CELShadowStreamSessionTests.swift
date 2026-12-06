@@ -17,7 +17,6 @@ struct CELShadowStreamSessionTests {
     }
 
     private let sender = FakeStreamSender()
-    private let appBuild = "abc123"
 
     private func makeSession() -> CELShadowStreamSession {
         let sender = sender
@@ -31,7 +30,7 @@ struct CELShadowStreamSessionTests {
     @Test("the same build sends begin when the screen asks")
     func sameBuildSendsBegin() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
 
         session.begin()
 
@@ -42,21 +41,21 @@ struct CELShadowStreamSessionTests {
     func differentBuildSendsNothing() {
         let session = makeSession()
         sender.screenIsActive = true
-        session.serviceBuildReported(serviceBuild: "def456", appBuild: appBuild)
+        session.serviceBuildReported(.differentBuild)
 
         session.begin()
         session.end()
 
         #expect(sender.beginCount == 0)
         #expect(sender.endCount == 0)
-        #expect(session.availability == .unavailable)
+        #expect(session.serviceBuildCompatibility == .differentBuild)
     }
 
     @Test("an unknown service build never sends begin")
     func unknownServiceBuildSendsNothing() {
         let session = makeSession()
         sender.screenIsActive = true
-        session.serviceBuildReported(serviceBuild: "", appBuild: "")
+        session.serviceBuildReported(.unknown)
 
         session.begin()
 
@@ -70,14 +69,14 @@ struct CELShadowStreamSessionTests {
         session.begin()
         #expect(sender.beginCount == 0)
 
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
         #expect(sender.beginCount == 1)
     }
 
     @Test("a second begin does not send a second subscription")
     func secondBeginIsIgnored() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
 
         session.begin()
         session.begin()
@@ -88,7 +87,7 @@ struct CELShadowStreamSessionTests {
     @Test("end sends only after a subscription")
     func endSendsOnlyAfterSubscription() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
 
         session.end()
         #expect(sender.endCount == 0)
@@ -101,12 +100,12 @@ struct CELShadowStreamSessionTests {
     @Test("a reconnect with the screen active subscribes again")
     func reconnectResumesWhenScreenIsActive() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
         session.begin()
 
         session.connectionStarted()
         sender.screenIsActive = true
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
 
         #expect(sender.beginCount == 2)
     }
@@ -114,12 +113,12 @@ struct CELShadowStreamSessionTests {
     @Test("a reconnect with the screen not active does not subscribe")
     func reconnectDoesNotResumeWhenScreenIsNotActive() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
         session.begin()
 
         session.connectionStarted()
         sender.screenIsActive = false
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
 
         #expect(sender.beginCount == 1)
     }
@@ -127,12 +126,12 @@ struct CELShadowStreamSessionTests {
     @Test("a reconnect to a different build does not subscribe")
     func reconnectToDifferentBuildDoesNotResume() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
         session.begin()
 
         session.connectionStarted()
         sender.screenIsActive = true
-        session.serviceBuildReported(serviceBuild: "def456", appBuild: appBuild)
+        session.serviceBuildReported(.differentBuild)
 
         #expect(sender.beginCount == 1)
     }
@@ -140,7 +139,7 @@ struct CELShadowStreamSessionTests {
     @Test("begin after a reset and before the build is reported sends nothing")
     func beginAfterResetWaitsForBuild() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
         session.begin()
 
         session.connectionStarted()
@@ -152,7 +151,7 @@ struct CELShadowStreamSessionTests {
     @Test("end after a reset sends nothing")
     func endAfterResetSendsNothing() {
         let session = makeSession()
-        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.serviceBuildReported(.sameBuild)
         session.begin()
 
         session.connectionStarted()

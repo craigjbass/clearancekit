@@ -229,6 +229,27 @@ struct ContentView: View {
         )
     }
 
+    @ViewBuilder
+    private var celShadowModeToggle: some View {
+        switch xpcClient.serviceBuildCompatibility {
+        case .sameBuild:
+            HStack {
+                Toggle(isOn: celShadowModeBinding) {
+                    Text("Compare CEL engine")
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(settingGate.isWriting)
+                .help("Run the new CEL rule engine next to the current one and list every event where they decide differently. It never changes what ClearanceKit allows or denies.")
+                Spacer()
+            }
+        case .unknown, .differentBuild:
+            Text("Compare CEL engine is available when the system extension is the same version as this app.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var advancedModeToggle: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -242,16 +263,7 @@ struct ContentView: View {
                 Spacer()
             }
             if advancedMode {
-                HStack {
-                    Toggle(isOn: celShadowModeBinding) {
-                        Text("Compare CEL engine")
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(settingGate.isWriting)
-                    .help("Run the new CEL rule engine next to the current one and list every event where they decide differently. It never changes what ClearanceKit allows or denies.")
-                    Spacer()
-                }
+                celShadowModeToggle
             }
         }
         .padding(.horizontal, 12)

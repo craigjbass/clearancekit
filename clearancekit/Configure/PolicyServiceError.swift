@@ -11,6 +11,7 @@ enum PolicyServiceError: LocalizedError, Equatable {
     case encodingFailed
     case rejectedByService
     case transportFailure
+    case serviceBuildNotConfirmed
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +23,8 @@ enum PolicyServiceError: LocalizedError, Equatable {
             return "The system extension did not accept the change. The item may already exist, or the system extension may still be starting. Try again in a moment."
         case .transportFailure:
             return "The connection to the system extension failed before it confirmed the change. The change may not be saved. Check the list, then try again."
+        case .serviceBuildNotConfirmed:
+            return "ClearanceKit could not confirm that its system extension is the same version as this app, so the change was not sent. Update or reactivate the system extension, then try again."
         }
     }
 
