@@ -1,0 +1,67 @@
+import Testing
+@testable import clearancekit
+
+@Suite("CEL lexer")
+struct CELLexerTests {
+    @Test("splits a comparison into identifier, dot, operator and string tokens")
+    func splitsComparison() throws {
+        let kinds = try CELLexer.tokens(of: #"process.team_id == "apple""#).get().map(\.kind)
+        #expect(kinds == [.identifier("process"), .dot, .identifier("team_id"), .equal, .stringLiteral("apple"), .end])
+    }
+
+    @Test("decodes escapes in double- and single-quoted strings")
+    func decodesEscapes() throws {
+        let double = try CELLexer.tokens(of: #""a\"b\'c\\d\ne\tfëg""#).get().map(\.kind)
+        #expect(double == [.stringLiteral("a\"b'c\\d\ne\tf\u{EB}g"), .end])
+        let single = try CELLexer.tokens(of: #"'x\'y\"z'"#).get().map(\.kind)
+        #expect(single == [.stringLiteral("x'y\"z"), .end])
+    }
+
+    @Test("rejects an invalid escape")
+    func rejectsInvalidEscape() {
+        let result = CELLexer.tokens(of: #""a\qb""#)
+        #expect(result == .failure(.invalidEscape(CELSourceLocation(offset: 2, line: 1, column: 3))))
+    }
+
+    @Test("rejects source above the maximum length")
+    func rejectsLongSource() {
+        let source = String(repeating: "a", count: CELLexer.maximumSourceLength + 1)
+        #expect(CELLexer.tokens(of: source) == .failure(.sourceTooLong(limit: 16_384)))
+    }
+
+    @Test("reports line and column of an unexpected character")
+    func reportsUnexpectedCharacter() {
+        let result = CELLexer.tokens(of: "a\n  #")
+        #expect(result == .failure(.unexpectedCharacter("#", CELSourceLocation(offset: 4, line: 2, column: 3))))
+    }
+
+    @Test("rejects an unterminated string")
+    func rejectsUnterminatedString() {
+        let result = CELLexer.tokens(of: #"x == "abc"#)
+        #expect(result == .failure(.unterminatedString(CELSourceLocation(offset: 5, line: 1, column: 6))))
+    }
+
+    @Test("rejects an integer above Int64.max")
+    func rejectsIntegerOverflow() throws {
+        let maximum = try CELLexer.tokens(of: "9223372036854775807").get().map(\.kind)
+        #expect(maximum == [.intLiteral(Int64.max), .end])
+        let result = CELLexer.tokens(of: "9223372036854775808")
+        #expect(result == .failure(.integerOverflow(CELSourceLocation(offset: 0, line: 1, column: 1))))
+    }
+
+    @Test("reads in, true, false and null as keywords")
+    func readsKeywords() throws {
+        let kinds = try CELLexer.tokens(of: "in true false null inx").get().map(\.kind)
+        #expect(kinds == [.inKeyword, .trueLiteral, .falseLiteral, .nullLiteral, .identifier("inx"), .end])
+    }
+
+    @Test("reads every operator and punctuation token")
+    func readsOperators() throws {
+        let kinds = try CELLexer.tokens(of: "== != < <= > >= && || ! ? : . , ( ) [ ]").get().map(\.kind)
+        #expect(kinds == [
+            .equal, .notEqual, .less, .lessOrEqual, .greater, .greaterOrEqual,
+            .and, .or, .not, .question, .colon, .dot, .comma,
+            .leftParen, .rightParen, .leftBracket, .rightBracket, .end
+        ])
+    }
+}
