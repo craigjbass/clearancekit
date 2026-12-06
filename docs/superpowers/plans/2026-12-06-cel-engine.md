@@ -346,9 +346,11 @@ struct CELPolicyTests {
 
 ### Task 10: Shadow-mode feature flag
 
+> **As built:** no migration. Migration 016 was dropped, because an insert into the signed `feature_flags` table with no re-sign reset the user flags on upgrade. The repository reads a missing row as `false`. `setCELShadowModeEnabled(_:)` updates the row, or appends it when it is missing, and `saveFeatureFlags` signs the table. `DatabaseMigrations.swift` does not change. The final review added a same-build gate: `XPCClient.setCELShadowModeEnabled(_:)` sends nothing unless `serviceBuildCompatibility == .sameBuild`, and throws `PolicyServiceError.serviceBuildNotConfirmed` otherwise.
+
 **Files:**
-- Modify: `Shared/FeatureFlag.swift`, `opfilter/Database/DatabaseMigrations.swift`, `opfilter/Policy/PolicyRepository.swift`, `Shared/XPCProtocol.swift`, `opfilter/XPC/XPCServer.swift`, `clearancekit/App/XPCClient.swift`
-- Test: `Tests/DatabaseTests.swift` (migration), `Tests/PolicyRepositoryTests.swift` (setter)
+- Modify: `Shared/FeatureFlag.swift`, `opfilter/Policy/PolicyRepository.swift`, `Shared/XPCProtocol.swift`, `opfilter/XPC/XPCServer.swift`, `clearancekit/App/XPCClient.swift`
+- Test: `Tests/DatabaseTests.swift`, `Tests/PolicyRepositoryTests.swift` (missing row reads false, setter), `Tests/XPCClientCELShadowModeGateTests.swift` (same-build gate)
 
 **Interfaces:**
 - Produces: `FeatureFlagID.celShadowModeEnabled` (UUID from `uuidgen`), `PolicyRepository.celShadowModeEnabled: Bool`, `PolicyRepository.setCELShadowModeEnabled(_:)`, `ServiceProtocol.setCELShadowModeEnabled(_:withReply:)`, `ClientProtocol.celShadowModeEnabledUpdated(_:)`, `XPCClient.celShadowModeEnabled: Bool` (published).
@@ -363,10 +365,12 @@ struct CELPolicyTests {
 
 ### Task 11: Shadow records, ring buffer and counters
 
+> **As built:** the counters are in `CELShadowMetrics` (`opfilter/Filter/CELShadowMetrics.swift`), owned by `CELShadowEvaluator`. `PipelineMetrics` does not change. The metrics sampler in `main.swift` merges the counters into `PipelineMetricsSnapshot`. The decision kinds and compile stages are enums in `Shared/CELShadowDecisionKind.swift`. The records encode them as raw strings and expose them as typed properties. `CELShadowCompileStage` is `parse`, `typeCheck` or `costLimit`. `celEvaluationSource` is `String?`: a rule that failed to compile has no source. Sources are truncated to `CELShadowMismatch.maximumSourceLength` (4,096 Unicode scalars) plus `CELShadowMismatch.sourceTruncationMarker`.
+
 **Files:**
-- Create: `Shared/CELShadowMismatch.swift`, `Shared/CELShadowCompileFailure.swift`, `opfilter/Filter/CELShadowMismatchBuffer.swift`
-- Modify: `opfilter/Filter/PipelineMetrics.swift`, `Shared/PipelineMetricsSnapshot.swift`
-- Test: `Tests/CELShadowMismatchCodingTests.swift`, `Tests/CELShadowMismatchBufferTests.swift`
+- Create: `Shared/CELShadowMismatch.swift`, `Shared/CELShadowCompileFailure.swift`, `Shared/CELShadowDecisionKind.swift`, `opfilter/Filter/CELShadowMismatchBuffer.swift`, `opfilter/Filter/CELShadowMetrics.swift`
+- Modify: `Shared/PipelineMetricsSnapshot.swift`, `opfilter/XPC/XPCServer.swift`, `opfilter/main.swift`
+- Test: `Tests/CELShadowMismatchCodingTests.swift`, `Tests/CELShadowMismatchBufferTests.swift`, `Tests/PipelineMetricsSnapshotCodingTests.swift`
 
 **Interfaces:**
 - Produces:
@@ -385,8 +389,18 @@ struct CELPolicyTests {
 
 ### Task 12: Shadow evaluator
 
+> **As built:** the signatures below are as built:
+> - `struct CELShadowSubmission: @unchecked Sendable { let event: FileAuthEvent; let rules: [FAARule] }`. The responsible identity comes from the event.
+> - `init(processTree: ProcessTreeProtocol, enabledProvider: @escaping @Sendable () -> Bool, buffer: CELShadowMismatchBuffer, onMismatch: @escaping @Sendable (CELShadowMismatch) -> Void, onCompileFailures: @escaping @Sendable ([CELShadowCompileFailure]) -> Void, compileRule: @escaping @Sendable (FAARule) -> Result<CELRule, CELError> = FAARuleTranslator.compile, queueCapacity: Int = CELShadowEvaluator.defaultQueueCapacity, queue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.cel-shadow", qos: .utility))`. There is no `recordMetrics` closure.
+> - Also: `func policyChanged(_ rules: [FAARule])` (compile and report at policy load), `func shadowMetrics() -> CELShadowMetrics`, `func waitForPendingWork()` (test drain).
+> - The compile cache keeps the two most recent rule arrays, each with its compiled `CELPolicy`, its compile failures and its truncated CEL sources.
+> - The evaluator runs `classifyPaths` on its own queue and skips a submission whose classification is `.noRuleApplies`, with no evaluation count.
+> - The log subsystem is `uk.craigbass.clearancekit.opfilter`, category `cel-shadow`.
+> - `PolicySubjectFactory` (`opfilter/Filter/PolicySubjectFactory.swift`) builds the `PolicySubject` for the pipeline and the evaluator.
+
 **Files:**
-- Create: `opfilter/Filter/CELEventBinding.swift`, `opfilter/Filter/CELShadowEvaluator.swift`
+- Create: `opfilter/Filter/CELEventBinding.swift`, `opfilter/Filter/CELShadowEvaluator.swift`, `opfilter/Filter/PolicySubjectFactory.swift`
+- Modify: `opfilter/Filter/FileAuthPipeline.swift` (uses `PolicySubjectFactory`)
 - Test: `Tests/CELShadowEvaluatorTests.swift`
 
 **Interfaces:**
@@ -416,9 +430,11 @@ struct CELPolicyTests {
 
 ### Task 13: Pipeline wiring
 
+> **As built:** `FileAuthPipeline.init` takes `shadowEnabled: @escaping @Sendable () -> Bool` and `shadowSubmit: @escaping @Sendable (CELShadowSubmission) -> Void`, both with no default. With the flag off, the pipeline does no shadow work. With the flag on, the pipeline submits after `respond`, or after the hand-off to the authorization handler, not before. Submission points: the global-allow branch, the hot-path rule branch and the slow path. The pipeline does not classify paths for the shadow: `CELShadowEvaluator` filters `.noRuleApplies` on its own queue. `FileAuthPipeline.stop()` lets tests release the loop threads. `main.swift` wires `shadowEnabled: { policyRepository.celShadowModeEnabled }` and `shadowSubmit: { celShadowEvaluator.submit($0) }`. `XPCServer` calls `CELShadowEvaluator.policyChanged(_:)` in `applyPolicyToFilter()` and when the flag changes.
+
 **Files:**
-- Modify: `opfilter/Filter/FileAuthPipeline.swift`, `opfilter/main.swift`
-- Test: `Tests/FileAuthPipelineTests.swift`
+- Modify: `opfilter/Filter/FileAuthPipeline.swift`, `opfilter/main.swift`, `opfilter/XPC/XPCServer.swift`
+- Test: `Tests/FileAuthPipelineTests.swift`, `Tests/FileAuthPipelineAuthorizationTests.swift`, `Tests/FAAFilterInteractorTests.swift`
 
 **Interfaces:**
 - Consumes: `CELShadowEvaluator.submit(_:)` (Task 12).
