@@ -271,6 +271,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
     @objc public let suspectJailRulesData: NSData?
     @objc public let suspectBundleUpdaterSignaturesData: NSData?
     @objc public let suspectDisabledBaselineSigningIDsData: NSData?
+    @objc public let suspectFeatureFlagsData: NSData?
 
     public init(
         suspectRulesData: NSData?,
@@ -279,7 +280,8 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         suspectQuietListData: NSData?,
         suspectJailRulesData: NSData?,
         suspectBundleUpdaterSignaturesData: NSData?,
-        suspectDisabledBaselineSigningIDsData: NSData?
+        suspectDisabledBaselineSigningIDsData: NSData?,
+        suspectFeatureFlagsData: NSData?
     ) {
         self.suspectRulesData = suspectRulesData
         self.suspectAllowlistData = suspectAllowlistData
@@ -288,6 +290,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         self.suspectJailRulesData = suspectJailRulesData
         self.suspectBundleUpdaterSignaturesData = suspectBundleUpdaterSignaturesData
         self.suspectDisabledBaselineSigningIDsData = suspectDisabledBaselineSigningIDsData
+        self.suspectFeatureFlagsData = suspectFeatureFlagsData
         super.init()
     }
 
@@ -299,6 +302,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         self.suspectJailRulesData = coder.decodeObject(of: NSData.self, forKey: "suspectJailRulesData")
         self.suspectBundleUpdaterSignaturesData = coder.decodeObject(of: NSData.self, forKey: "suspectBundleUpdaterSignaturesData")
         self.suspectDisabledBaselineSigningIDsData = coder.decodeObject(of: NSData.self, forKey: "suspectDisabledBaselineSigningIDsData")
+        self.suspectFeatureFlagsData = coder.decodeObject(of: NSData.self, forKey: "suspectFeatureFlagsData")
         super.init()
     }
 
@@ -310,6 +314,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         coder.encode(suspectJailRulesData, forKey: "suspectJailRulesData")
         coder.encode(suspectBundleUpdaterSignaturesData, forKey: "suspectBundleUpdaterSignaturesData")
         coder.encode(suspectDisabledBaselineSigningIDsData, forKey: "suspectDisabledBaselineSigningIDsData")
+        coder.encode(suspectFeatureFlagsData, forKey: "suspectFeatureFlagsData")
     }
 }
 

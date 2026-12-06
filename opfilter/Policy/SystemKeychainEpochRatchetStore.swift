@@ -56,6 +56,16 @@ struct SystemKeychainEpochRatchetStore: EpochRatchetStore {
         })
     }
 
+    func removeAllEpochs() throws(KeychainItemRemovalFailure) {
+        var query: [CFString: Any] = [
+            kSecClass:       kSecClassGenericPassword,
+            kSecAttrService: Self.service,
+        ]
+        if let kc = Self.systemKeychain { query[kSecMatchSearchList] = [kc] as CFArray }
+        let removedCount = try KeychainItemRemoval.systemKeychain.removeEveryItem(matching: query)
+        logger.info("EpochRatchet: Removed \(removedCount, privacy: .public) epoch ratchet item(s)")
+    }
+
     func setEpoch(_ epoch: UInt64, forTable table: String) {
         var bigEndian = epoch.bigEndian
         let data = Data(bytes: &bigEndian, count: MemoryLayout<UInt64>.size)

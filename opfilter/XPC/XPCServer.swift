@@ -528,14 +528,9 @@ final class XPCServer: NSObject, @unchecked Sendable {
         applyPolicyToFilter()
         applyAllowlistToFilter()
         applyJailRulesToFilter()
-        let repository = context.policyRepository
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(repository.encodedUserRules()) }
-        broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(repository.encodedUserAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(repository.encodedUserAncestorAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.quietListUpdated(repository.encodedUserQuietList()) }
-        broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(repository.encodedUserJailRules()) }
-        broadcaster.broadcastToAllClients { $0.bundleUpdaterSignaturesUpdated(repository.encodedBundleUpdaterSignatures()) }
-        broadcaster.broadcastToAllClients { $0.disabledBaselineAllowlistUpdated(repository.encodedDisabledBaselineAllowlist()) }
+        context.faaInteractor.bundleProtectionSettingChanged()
+        context.adapter.clearCache()
+        broadcaster.broadcastToAllClients { pushPolicySnapshot(to: $0, context: context) }
     }
 
     // MARK: - Resync

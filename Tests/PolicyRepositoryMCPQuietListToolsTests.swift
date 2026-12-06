@@ -8,11 +8,13 @@ import Foundation
 
 // MARK: - FakeFeatureFlagDatabase
 
-/// Stores feature flags only. The quiet list tools access lives in the
-/// feature flag table, so a save to any other table is a test failure.
+/// Stores feature flags and signature issue resolutions only. The quiet list
+/// tools access lives in the feature flag table, so a save to any other
+/// table is a test failure.
 private final class FakeFeatureFlagDatabase: PolicyDatabaseProtocol {
     var featureFlagsResult: DatabaseLoadResult<FeatureFlag> = .ok([])
     private(set) var savedFeatureFlags: [FeatureFlag] = []
+    private(set) var savedResolutions: [SignatureIssueResolution] = []
 
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { featureFlagsResult }
     func saveFeatureFlags(_ flags: [FeatureFlag]) { savedFeatureFlags = flags }
@@ -32,7 +34,7 @@ private final class FakeFeatureFlagDatabase: PolicyDatabaseProtocol {
     func saveUserJailRules(_ rules: [JailRule]) { recordUnexpectedSave("user_jail_rules") }
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) { recordUnexpectedSave("bundle_updater_signatures") }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { recordUnexpectedSave("user_disabled_baseline_allowlist") }
-    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) { recordUnexpectedSave("signature issue resolution") }
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) { savedResolutions.append(resolution) }
 
     private func recordUnexpectedSave(_ table: String) {
         Issue.record("FakeFeatureFlagDatabase: unexpected save to \(table)")
@@ -86,6 +88,32 @@ struct PolicyRepositoryMCPQuietListToolsTests {
 
         let repo = PolicyRepository(database: db)
 
+        #expect(repo.mcpQuietListToolsAccess == .disabled)
+    }
+
+    @Test("approving a suspect feature flag table enables the quiet list tools from the approved flag")
+    func approvingSuspectFlagsEnablesFromApprovedFlag() {
+        let suspectFlag = FeatureFlag(id: quietListToolsFlagID, name: "mcp_quiet_list_tools_enabled", enabled: true)
+        let db = FakeFeatureFlagDatabase()
+        db.featureFlagsResult = .suspect([suspectFlag])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(db.savedResolutions.first?.featureFlags == .replace([suspectFlag]))
+        #expect(repo.mcpQuietListToolsAccess == .enabled)
+        #expect(String(data: repo.encodedMCPQuietListToolsAccess() as Data, encoding: .utf8) == #""enabled""#)
+    }
+
+    @Test("rejecting a suspect feature flag table keeps the quiet list tools disabled")
+    func rejectingSuspectFlagsKeepsDisabled() {
+        let db = FakeFeatureFlagDatabase()
+        db.featureFlagsResult = .suspect([FeatureFlag(id: quietListToolsFlagID, name: "mcp_quiet_list_tools_enabled", enabled: true)])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(db.savedResolutions.first?.featureFlags == .replace([]))
         #expect(repo.mcpQuietListToolsAccess == .disabled)
     }
 

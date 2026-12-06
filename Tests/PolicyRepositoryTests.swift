@@ -64,16 +64,26 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     }
     func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
         savedResolutions.append(resolution)
-        if case .replace(let rules) = resolution.userRules { savedRules = rules }
-        if case .replace(let entries) = resolution.userAllowlist { savedAllowlist = entries }
-        if case .replace(let entries) = resolution.userAncestorAllowlist { savedAncestorAllowlist = entries }
-        if case .replace(let entries) = resolution.userQuietList { savedQuietList = entries }
-        if case .replace(let rules) = resolution.userJailRules { savedJailRules = rules }
-        if case .replace(let signatures) = resolution.bundleUpdaterSignatures { savedBundleUpdaterSignatures = signatures }
-        if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs { savedUserDisabledBaseline = signingIDs }
+        savedRules = resolution.userRules.rows(replacing: savedRules)
+        savedAllowlist = resolution.userAllowlist.rows(replacing: savedAllowlist)
+        savedAncestorAllowlist = resolution.userAncestorAllowlist.rows(replacing: savedAncestorAllowlist)
+        savedQuietList = resolution.userQuietList.rows(replacing: savedQuietList)
+        savedJailRules = resolution.userJailRules.rows(replacing: savedJailRules)
+        savedBundleUpdaterSignatures = resolution.bundleUpdaterSignatures.rows(replacing: savedBundleUpdaterSignatures)
+        savedUserDisabledBaseline = resolution.userDisabledBaselineSigningIDs.rows(replacing: savedUserDisabledBaseline)
+        savedFeatureFlags = resolution.featureFlags.rows(replacing: savedFeatureFlags)
     }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
+}
+
+private extension TableReplacement {
+    func rows(replacing currentRows: [Row]) -> [Row] {
+        switch self {
+        case .keep: currentRows
+        case .replace(let rows): rows
+        }
+    }
 }
 
 // MARK: - Factories
@@ -115,6 +125,71 @@ private func makeJailRule() -> JailRule {
 
 private func makeBundleUpdater() -> BundleUpdaterSignature {
     BundleUpdaterSignature(id: UUID(), teamID: "TEAM000001", signingID: "com.example.updater")
+}
+
+/// Every flag set to the value that the protective defaults do not use.
+private func makeLeastProtectiveFeatureFlags() -> [FeatureFlag] {
+    [
+        FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true),
+        FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: false),
+        FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true),
+        FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: true),
+        FeatureFlag(id: FeatureFlagID.auditLogAllowDecisionsLogged, name: "audit_log_allow_decisions_logged", enabled: true),
+        FeatureFlag(id: FeatureFlagID.mcpQuietListToolsEnabled, name: "mcp_quiet_list_tools_enabled", enabled: true),
+    ]
+}
+
+/// A repository whose feature flag table loads as suspect with the least
+/// protective value of every flag.
+private struct SuspectFeatureFlagsFixture {
+    let suspectFlags = makeLeastProtectiveFeatureFlags()
+    let database = FakeDatabase()
+    let repository: PolicyRepository
+
+    init() {
+        database.featureFlagsResult = .suspect(suspectFlags)
+        repository = PolicyRepository(database: database)
+    }
+}
+
+private struct FeatureFlagValues: Equatable {
+    let mcpEnabled: Bool
+    let bundleProtectionEnabled: Bool
+    let advancedModeEnabled: Bool
+    let sensitiveFields: AuditLogSensitiveFields
+    let allowDecisions: AuditLogAllowDecisions
+    let quietListToolsAccess: MCPQuietListToolsAccess
+
+    static let protective = FeatureFlagValues(
+        mcpEnabled: false,
+        bundleProtectionEnabled: true,
+        advancedModeEnabled: false,
+        sensitiveFields: .redacted,
+        allowDecisions: .omitted,
+        quietListToolsAccess: .disabled
+    )
+
+    static let leastProtective = FeatureFlagValues(
+        mcpEnabled: true,
+        bundleProtectionEnabled: false,
+        advancedModeEnabled: true,
+        sensitiveFields: .visible,
+        allowDecisions: .logged,
+        quietListToolsAccess: .enabled
+    )
+}
+
+private extension FeatureFlagValues {
+    init(of repository: PolicyRepository) {
+        self.init(
+            mcpEnabled: repository.mcpEnabled,
+            bundleProtectionEnabled: repository.bundleProtectionEnabled,
+            advancedModeEnabled: repository.advancedModeEnabled,
+            sensitiveFields: repository.auditLogPrivacySetting().userSensitiveFields,
+            allowDecisions: repository.auditLogAllowDecisionsSetting().userAllowDecisions,
+            quietListToolsAccess: repository.mcpQuietListToolsAccess
+        )
+    }
 }
 
 // MARK: - PolicyRepositoryTests
@@ -987,6 +1062,51 @@ struct PolicyRepositoryTests {
         #expect(db.savedResolutions.first?.userDisabledBaselineSigningIDs == .replace([]))
     }
 
+    @Test("a suspect feature flag table sets the pending issue and uses the protective values")
+    func suspectFeatureFlagsSetPendingIssue() {
+        let fixture = SuspectFeatureFlagsFixture()
+
+        #expect(fixture.repository.hasPendingSignatureIssue)
+        #expect(FeatureFlagValues(of: fixture.repository) == .protective)
+    }
+
+    @Test("approve of suspect feature flags re-signs them and applies them")
+    func approveOfSuspectFeatureFlagsAppliesThem() {
+        let fixture = SuspectFeatureFlagsFixture()
+
+        fixture.repository.resolveSignatureIssue(.approve)
+
+        #expect(fixture.repository.hasPendingSignatureIssue == false)
+        #expect(fixture.database.savedResolutions.first?.featureFlags == .replace(fixture.suspectFlags))
+        #expect(FeatureFlagValues(of: fixture.repository) == .leastProtective)
+    }
+
+    @Test("reject of suspect feature flags writes an empty table and keeps the protective values")
+    func rejectOfSuspectFeatureFlagsWritesEmptyTable() {
+        let fixture = SuspectFeatureFlagsFixture()
+
+        fixture.repository.resolveSignatureIssue(.reject)
+
+        #expect(fixture.repository.hasPendingSignatureIssue == false)
+        #expect(fixture.database.savedResolutions.first?.featureFlags == .replace([]))
+        #expect(FeatureFlagValues(of: fixture.repository) == .protective)
+    }
+
+    @Test("a resolution of another suspect table keeps the verified feature flags")
+    func resolutionOfAnotherTableKeepsVerifiedFeatureFlags() {
+        let flags = makeLeastProtectiveFeatureFlags()
+        let db = FakeDatabase()
+        db.featureFlagsResult = .ok(flags)
+        db.userRulesResult = .suspect([makeRule()])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(db.savedResolutions.first?.featureFlags == .keep)
+        #expect(repo.mcpEnabled == true)
+        #expect(repo.advancedModeEnabled == true)
+    }
+
     @Test("the pending notification carries the suspect contents of every table")
     func pendingNotificationCarriesEveryTable() throws {
         let jailRule = makeJailRule()
@@ -999,6 +1119,7 @@ struct PolicyRepositoryTests {
         db.userQuietListResult = .suspect([quiet])
         db.bundleUpdaterSignaturesResult = .suspect([updater])
         db.userDisabledBaselineResult = .suspect(["com.apple.finder"])
+        db.featureFlagsResult = .suspect(makeLeastProtectiveFeatureFlags())
         let repo = PolicyRepository(database: db)
 
         let notification = try #require(repo.pendingSignatureIssueNotification())
@@ -1009,6 +1130,7 @@ struct PolicyRepositoryTests {
         #expect(try decoder.decode([QuietListEntry].self, from: try #require(notification.suspectQuietListData) as Data) == [quiet])
         #expect(try decoder.decode([BundleUpdaterSignature].self, from: try #require(notification.suspectBundleUpdaterSignaturesData) as Data) == [updater])
         #expect(try decoder.decode([String].self, from: try #require(notification.suspectDisabledBaselineSigningIDsData) as Data) == ["com.apple.finder"])
+        #expect(try decoder.decode([FeatureFlag].self, from: try #require(notification.suspectFeatureFlagsData) as Data) == makeLeastProtectiveFeatureFlags())
     }
 
     @Test("pendingSignatureIssueNotification returns nil when no issue pending")

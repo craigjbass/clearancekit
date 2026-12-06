@@ -669,27 +669,28 @@ final class Database {
 
     func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
         inTransaction { () throws(SignedWriteFailure) in
-            if case .replace(let rules) = resolution.userRules {
-                try replaceRows(of: .userRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertRule) }
-            }
-            if case .replace(let entries) = resolution.userAllowlist {
-                try replaceRows(of: .userAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAllowlistEntry) }
-            }
-            if case .replace(let entries) = resolution.userAncestorAllowlist {
-                try replaceRows(of: .userAncestorAllowlist, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertAncestorAllowlistEntry) }
-            }
-            if case .replace(let entries) = resolution.userQuietList {
-                try replaceRows(of: .userQuietList, content: canonicalJSON(entries, id: \.id)) { entries.forEach(insertQuietListEntry) }
-            }
-            if case .replace(let rules) = resolution.userJailRules {
-                try replaceRows(of: .userJailRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertJailRule) }
-            }
-            if case .replace(let signatures) = resolution.bundleUpdaterSignatures {
-                try replaceRows(of: .bundleUpdaterSignatures, content: canonicalJSON(signatures, id: \.id)) { signatures.forEach(insertBundleUpdaterSignature) }
-            }
-            if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs {
-                try replaceRows(of: .userDisabledBaselineAllowlist, content: canonicalDisabledBaselineJSON(signingIDs)) { signingIDs.forEach(insertDisabledBaselineSigningID) }
-            }
+            try replaceRows(of: .userRules, with: resolution.userRules, content: { canonicalJSON($0, id: \.id) }, insert: insertRule)
+            try replaceRows(of: .userAllowlist, with: resolution.userAllowlist, content: { canonicalJSON($0, id: \.id) }, insert: insertAllowlistEntry)
+            try replaceRows(of: .userAncestorAllowlist, with: resolution.userAncestorAllowlist, content: { canonicalJSON($0, id: \.id) }, insert: insertAncestorAllowlistEntry)
+            try replaceRows(of: .userQuietList, with: resolution.userQuietList, content: { canonicalJSON($0, id: \.id) }, insert: insertQuietListEntry)
+            try replaceRows(of: .userJailRules, with: resolution.userJailRules, content: { canonicalJSON($0, id: \.id) }, insert: insertJailRule)
+            try replaceRows(of: .bundleUpdaterSignatures, with: resolution.bundleUpdaterSignatures, content: { canonicalJSON($0, id: \.id) }, insert: insertBundleUpdaterSignature)
+            try replaceRows(of: .userDisabledBaselineAllowlist, with: resolution.userDisabledBaselineSigningIDs, content: canonicalDisabledBaselineJSON, insert: insertDisabledBaselineSigningID)
+            try replaceRows(of: .featureFlags, with: resolution.featureFlags, content: { canonicalJSON($0, id: \.id) }, insert: insertFeatureFlag)
+        }
+    }
+
+    private func replaceRows<Row>(
+        of table: SignedTable,
+        with replacement: TableReplacement<Row>,
+        content: ([Row]) -> Data,
+        insert: (Row) -> Void
+    ) throws(SignedWriteFailure) {
+        switch replacement {
+        case .keep:
+            return
+        case .replace(let rows):
+            try replaceRows(of: table, content: content(rows)) { rows.forEach(insert) }
         }
     }
 
@@ -706,11 +707,49 @@ final class Database {
         do {
             recordedVersion = try keyMigration.recordedAclVersion()
         } catch {
-            logger.error("Database: ACL migration skipped — could not read the recorded ACL version (\(String(describing: error)))")
+            switch error {
+            case .ownedByAnotherBuild(let status):
+                logger.error("Database: Keychain items belong to another opfilter build (\(status, privacy: .public)) — replacing them")
+                takeOverKeychainItemsFromAnotherBuild()
+            case .unreadable(let status):
+                logger.error("Database: ACL migration skipped — could not read the recorded ACL version (\(status, privacy: .public))")
+            }
             return
         }
         guard recordedVersion < keyMigration.currentAclVersion else { return }
+        rotateKeyKeepingVerifiableTables()
+    }
 
+    /// The keychain items belong to an opfilter build with a different code
+    /// signature. Replaces them with items that this build owns. The signed
+    /// tables are not re-signed: they load as suspect one time, and the user
+    /// approves or rejects them in the GUI, which signs them with the new key.
+    /// The signing key goes first, so no signature of the old key verifies
+    /// after its epochs are gone. The ACL version item goes last, so a
+    /// failure at any step leaves the version of the other build, and the
+    /// next start runs the takeover again.
+    private func takeOverKeychainItemsFromAnotherBuild() {
+        do {
+            try keyMigration.removeSigningKey()
+            try signatureService.removeAllEpochs()
+            try keyMigration.removeAclVersion()
+        } catch {
+            logger.error("Database: Could not remove the keychain items of another opfilter build (\(String(describing: error), privacy: .public)) — the takeover runs again at next start")
+            return
+        }
+
+        do {
+            try keyMigration.createKeyIfMissing()
+        } catch {
+            logger.error("Database: Could not create the signing key after the takeover (\(String(describing: error))) — the ACL migration runs at next start")
+            return
+        }
+
+        keyMigration.recordCurrentAclVersion()
+        logger.info("Database: Replaced the keychain items of another opfilter build — the signed tables load as suspect until the user resolves the signature issue")
+    }
+
+    private func rotateKeyKeepingVerifiableTables() {
         let captured = captureAllVerifiableTables()
 
         keyMigration.rotateKey()
