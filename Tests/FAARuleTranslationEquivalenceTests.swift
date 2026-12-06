@@ -20,14 +20,16 @@ struct FAARuleTranslationEquivalenceTests {
     private static let customHelper = ProcessFacts(processPath: "/Applications/Host.app/Contents/Helpers/Helper", teamID: "TEAMHELPER", signingID: "com.example.helper")
     private static let customTeamHelper = ProcessFacts(processPath: "/Applications/Render.app/Contents/MacOS/Render", teamID: "TEAMRENDER", signingID: "com.example.renderer")
     private static let unsigned = ProcessFacts(processPath: "/tmp/unsigned", teamID: "", signingID: "")
+    private static let adHocSigned = ProcessFacts(processPath: "/tmp/adhoc", teamID: "", signingID: "com.example.adhoc")
 
     private static let processes = [
         trusted, teamWildcardMember, signingWildcardMember, authorizedTool, pathAllowedTool, clearancekitService,
-        installer, stranger, webKitHelper, customHelper, customTeamHelper, unsigned,
+        installer, stranger, webKitHelper, customHelper, customTeamHelper, unsigned, adHocSigned,
     ]
 
     private static let responsibleProcesses: [ResponsibleProcess] = [
         .unknown, .known(stranger), .known(trusted), .known(installer), .known(authorizedTool), .known(unsigned),
+        .known(adHocSigned), .known(signingWildcardMember),
     ]
 
     private static let ancestorByPath = AncestorInfo(path: "/sbin/launchd-helper", teamID: "TEAMNOPE01", signingID: "com.example.launcher")
@@ -53,7 +55,7 @@ struct FAARuleTranslationEquivalenceTests {
             ProcessSignature(teamID: "*", signingID: "com.example.anyteam"),
             ProcessSignature(teamID: "TEAMTRUST1", signingID: "com.example.trusted"),
         ]),
-        FAARule(protectedPathPrefix: "/eq/valid-signing", allowedSignatures: [ProcessSignature(teamID: "*", signingID: "*")], requireValidSigning: true),
+        FAARule(protectedPathPrefix: "/eq/valid-signing", allowedProcessPaths: [unsigned.processPath], allowedSignatures: [ProcessSignature(teamID: "*", signingID: "*")], requireValidSigning: true),
         FAARule(protectedPathPrefix: "/eq/ancestor-path", allowedAncestorProcessPaths: [ancestorByPath.path]),
         FAARule(protectedPathPrefix: "/eq/ancestor-signature", allowedAncestorSignatures: [
             ProcessSignature(teamID: "TEAMPARENT", signingID: "com.example.parent"),
@@ -64,7 +66,11 @@ struct FAARuleTranslationEquivalenceTests {
         FAARule(
             protectedPathPrefix: "/eq/authorized",
             allowedSignatures: [ProcessSignature(teamID: "TEAMTRUST1", signingID: "com.example.trusted")],
-            authorizedSignatures: [ProcessSignature(teamID: "TEAMAUTH01", signingID: "com.example.authorized"), ProcessSignature(teamID: "*", signingID: "com.example.anyteam")],
+            authorizedSignatures: [
+                ProcessSignature(teamID: "TEAMAUTH01", signingID: "com.example.authorized"),
+                ProcessSignature(teamID: "*", signingID: "com.example.anyteam"),
+                ProcessSignature(teamID: "TEAMTRUST1", signingID: "com.example.trusted"),
+            ],
             authorizationSessionDuration: 60
         ),
         FAARule(
@@ -77,7 +83,11 @@ struct FAARuleTranslationEquivalenceTests {
             protectedPathPrefix: "/eq/custom-responsible",
             allowedSignatures: [ProcessSignature(teamID: "TEAMTRUST1", signingID: "com.example.trusted"), ProcessSignature(teamID: appleTeamID, signingID: "com.apple.installer")],
             allowedAncestorSignatures: [ProcessSignature(teamID: "TEAMPARENT", signingID: "*")],
-            responsibleProcessChecks: [ProcessSignature(teamID: "TEAMHELPER", signingID: "com.example.helper"), ProcessSignature(teamID: "TEAMRENDER", signingID: "*")]
+            responsibleProcessChecks: [
+                ProcessSignature(teamID: "TEAMHELPER", signingID: "com.example.helper"),
+                ProcessSignature(teamID: "TEAMRENDER", signingID: "*"),
+                ProcessSignature(teamID: "*", signingID: "com.example.anyteam"),
+            ]
         ),
         FAARule(
             protectedPathPrefix: "/eq/no-responsible-checks",
