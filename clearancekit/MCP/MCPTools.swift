@@ -28,6 +28,10 @@ struct MCPDispatchOutcome {
     /// Set to true on `notifications/initialized` when there is a pending
     /// commit to run.
     let runPendingCommit: Bool
+
+    static func responding(_ response: MCPResponse) -> MCPDispatchOutcome {
+        MCPDispatchOutcome(response: response, newSessionID: nil, pendingCommit: nil, runPendingCommit: false)
+    }
 }
 
 struct MCPDispatcher {
@@ -62,87 +66,58 @@ struct MCPDispatcher {
         switch request.method {
         case "initialize":
             return await handleInitialize(request, isStillConnected: isStillConnected, closeFn: closeFn)
-
         case "notifications/initialized":
-            // Handshake confirmation. The session must already have been issued
-            // (sessionID set) by a prior `initialize`. Either the session was
-            // already committed (re-sent notification) or there is a pending
-            // commit waiting to be run.
-            guard sessionID != nil else {
-                return MCPDispatchOutcome(
-                    response: unauthorizedResponse(id: request.id),
-                    newSessionID: nil,
-                    pendingCommit: nil,
-                    runPendingCommit: false
-                )
-            }
-            return MCPDispatchOutcome(
-                response: MCPResponse(result: .null, id: request.id),
-                newSessionID: nil,
-                pendingCommit: nil,
-                runPendingCommit: hasPendingCommit
-            )
-
+            return handleInitialized(request, sessionID: sessionID, hasPendingCommit: hasPendingCommit)
         case "tools/list":
-            guard let id = sessionID, sessionStore.isValid(id) else {
-                return MCPDispatchOutcome(
-                    response: unauthorizedResponse(id: request.id),
-                    newSessionID: nil,
-                    pendingCommit: nil,
-                    runPendingCommit: false
-                )
-            }
-            return MCPDispatchOutcome(
-                response: MCPResponse(result: .object(["tools": .array(toolDefinitions)]), id: request.id),
-                newSessionID: nil,
-                pendingCommit: nil,
-                runPendingCommit: false
-            )
-
+            return handleToolsList(request, sessionID: sessionID)
         case "tools/call":
-            guard let id = sessionID, sessionStore.isValid(id) else {
-                return MCPDispatchOutcome(
-                    response: unauthorizedResponse(id: request.id),
-                    newSessionID: nil,
-                    pendingCommit: nil,
-                    runPendingCommit: false
-                )
-            }
-            guard let name = request.params?["name"]?.stringValue else {
-                return MCPDispatchOutcome(
-                    response: MCPResponse(error: MCPRPCError(code: -32602, message: "Missing tool name"), id: request.id),
-                    newSessionID: nil,
-                    pendingCommit: nil,
-                    runPendingCommit: false
-                )
-            }
-            let arguments: MCPArguments
-            switch MCPArguments.resolve(params: request.params) {
-            case .arguments(let resolved):
-                arguments = resolved
-            case .notAnObject(let received):
-                return MCPDispatchOutcome(
-                    response: MCPResponse(error: MCPRPCError(code: -32602, message: "Invalid params: arguments must be an object, got \(received)"), id: request.id),
-                    newSessionID: nil,
-                    pendingCommit: nil,
-                    runPendingCommit: false
-                )
-            }
-            let response = await callTool(name: name, arguments: arguments, sessionID: id, requestID: request.id)
-            return MCPDispatchOutcome(
-                response: response,
-                newSessionID: nil,
-                pendingCommit: nil,
-                runPendingCommit: false
-            )
-
+            return await handleToolsCall(request, sessionID: sessionID)
         default:
-            return MCPDispatchOutcome(
-                response: MCPResponse(error: MCPRPCError(code: -32601, message: "Method not found: \(request.method)"), id: request.id),
-                newSessionID: nil,
-                pendingCommit: nil,
-                runPendingCommit: false
-            )
+            return .responding(MCPResponse(error: MCPRPCError(code: -32601, message: "Method not found: \(request.method)"), id: request.id))
+        }
+    }
+
+    // MARK: - Handshake confirmation
+
+    private func handleInitialized(_ request: MCPRequest, sessionID: UUID?, hasPendingCommit: Bool) -> MCPDispatchOutcome {
+        // Handshake confirmation. The session must already have been issued
+        // (sessionID set) by a prior `initialize`. Either the session was
+        // already committed (re-sent notification) or there is a pending
+        // commit waiting to be run.
+        guard sessionID != nil else {
+            return .responding(unauthorizedResponse(id: request.id))
+        }
+        return MCPDispatchOutcome(
+            response: MCPResponse(result: .null, id: request.id),
+            newSessionID: nil,
+            pendingCommit: nil,
+            runPendingCommit: hasPendingCommit
+        )
+    }
+
+    // MARK: - Tool list and tool call
+
+    @MainActor
+    private func handleToolsList(_ request: MCPRequest, sessionID: UUID?) -> MCPDispatchOutcome {
+        guard let id = sessionID, sessionStore.isValid(id) else {
+            return .responding(unauthorizedResponse(id: request.id))
+        }
+        return .responding(MCPResponse(result: .object(["tools": .array(toolDefinitions)]), id: request.id))
+    }
+
+    @MainActor
+    private func handleToolsCall(_ request: MCPRequest, sessionID: UUID?) async -> MCPDispatchOutcome {
+        guard let id = sessionID, sessionStore.isValid(id) else {
+            return .responding(unauthorizedResponse(id: request.id))
+        }
+        guard let name = request.params?["name"]?.stringValue else {
+            return .responding(MCPResponse(error: MCPRPCError(code: -32602, message: "Missing tool name"), id: request.id))
+        }
+        switch MCPArguments.resolve(params: request.params) {
+        case .arguments(let arguments):
+            return .responding(await callTool(name: name, arguments: arguments, sessionID: id, requestID: request.id))
+        case .notAnObject(let received):
+            return .responding(MCPResponse(error: MCPRPCError(code: -32602, message: "Invalid params: arguments must be an object, got \(received)"), id: request.id))
         }
     }
 
@@ -227,14 +202,21 @@ struct MCPDispatcher {
         }
         do {
             return MCPResponse(result: try await run(tool, arguments: arguments), id: requestID)
-        } catch let failure as MCPToolFailure {
-            return MCPResponse(result: MCPToolResult.failure(failure), id: requestID)
-        } catch let failure as PolicyServiceError {
-            return MCPResponse(result: MCPToolResult.failure(.writeNotSaved(failure)), id: requestID)
-        } catch let error as LAError {
-            logger.info("MCPDispatcher: \(name, privacy: .public) authentication refused, LAError code \(error.code.rawValue, privacy: .public)")
-            return MCPResponse(result: MCPToolResult.failure(.authenticationFailed), id: requestID)
         } catch {
+            return toolErrorResponse(error, toolName: name, requestID: requestID)
+        }
+    }
+
+    private func toolErrorResponse(_ error: Error, toolName name: String, requestID: JSONValue?) -> MCPResponse {
+        switch error {
+        case let failure as MCPToolFailure:
+            return MCPResponse(result: MCPToolResult.failure(failure), id: requestID)
+        case let failure as PolicyServiceError:
+            return MCPResponse(result: MCPToolResult.failure(.writeNotSaved(failure)), id: requestID)
+        case let authenticationError as LAError:
+            logger.info("MCPDispatcher: \(name, privacy: .public) authentication refused, LAError code \(authenticationError.code.rawValue, privacy: .public)")
+            return MCPResponse(result: MCPToolResult.failure(.authenticationFailed), id: requestID)
+        default:
             logger.error("MCPDispatcher: \(name, privacy: .public) failed with an unexpected error: \(String(describing: error), privacy: .private)")
             return MCPResponse(error: MCPRPCError(code: -32603, message: "Internal error"), id: requestID)
         }
