@@ -20,7 +20,7 @@ public let invalidSignature = "<invalid>"
 
 // MARK: - RuleSource
 
-public enum RuleSource: String, Codable, Equatable {
+public enum RuleSource: String, Codable, Equatable, Sendable {
     case builtin
     case user
     case mdm
@@ -231,7 +231,7 @@ extension ProcessSignature: CustomStringConvertible {
 
 // stopAtDoubleStar keeps the older behaviour for `**` rules: a directory
 // below the `**` can be moved or copied without this rule's permission.
-public enum DoubleStarParentMatching: String, Codable {
+public enum DoubleStarParentMatching: String, Codable, Sendable {
     case allNestedDirectories = "all_nested_directories"
     case stopAtDoubleStar = "stop_at_double_star"
 

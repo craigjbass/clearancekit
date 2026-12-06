@@ -61,12 +61,14 @@ struct CELPolicy: Sendable {
     // Moving or copying a directory moves or copies everything inside it, so the
     // operation is a write to every protected path beneath, as in checkRulesBeneath.
     private func decisionOfRules(beneath path: String, in writeContext: CELEvaluationContext) -> CELPolicyDecision {
-        rules
+        let decisions = rules
             .filter { pathContainsProtectedPaths(path, by: $0.appliesPath, matching: $0.doubleStarParentMatching) }
-            .reduce(CELPolicyDecision.noRuleApplies) { combined, rule in
-                guard case .reached(let decision) = outcome(of: rule, in: writeContext) else { return combined }
-                return combined.moreRestrictive(than: decision)
+            .compactMap { rule -> CELPolicyDecision? in
+                guard case .reached(let decision) = outcome(of: rule, in: writeContext) else { return nil }
+                return decision
             }
+        guard let firstDecision = decisions.first else { return .noRuleApplies }
+        return decisions.dropFirst().reduce(firstDecision) { $0.moreRestrictive(than: $1) }
     }
 
     private func outcome(of rule: CELRule, in context: CELEvaluationContext) -> CELRuleOutcome {
@@ -127,32 +129,30 @@ private enum CELPolicyFailure {
     }
 }
 
-private enum CELRestrictiveness: Int, Comparable {
-    case noRuleApplies
-    case allow
-    case requireAuthorization
-    case deny
-    case failed
-
-    static func < (lhs: CELRestrictiveness, rhs: CELRestrictiveness) -> Bool {
-        lhs.rawValue < rhs.rawValue
-    }
-}
-
 private extension CELPolicyDecision {
-    var restrictiveness: CELRestrictiveness {
+    // Mirrors moreRestrictiveDecision: failed and deny win, then
+    // requireAuthorization; otherwise the left decision is kept, so
+    // noRuleApplies and allow keep whichever comes first.
+    func moreRestrictive(than other: CELPolicyDecision) -> CELPolicyDecision {
+        if isDenial { return self }
+        if other.isDenial { return other }
+        if requiresAuthorization { return self }
+        if other.requiresAuthorization { return other }
+        return self
+    }
+
+    var isDenial: Bool {
         switch self {
-        case .noRuleApplies: return .noRuleApplies
-        case .decided(.allow, _): return .allow
-        case .decided(.requireAuthorization, _): return .requireAuthorization
-        case .decided(.deny, _): return .deny
-        case .failed: return .failed
+        case .failed, .decided(.deny, _): return true
+        case .noRuleApplies, .decided(.allow, _), .decided(.requireAuthorization, _): return false
         }
     }
 
-    // On equal restrictiveness the first decision is kept, as moreRestrictiveDecision does.
-    func moreRestrictive(than other: CELPolicyDecision) -> CELPolicyDecision {
-        other.restrictiveness > restrictiveness ? other : self
+    var requiresAuthorization: Bool {
+        switch self {
+        case .decided(.requireAuthorization, _): return true
+        case .noRuleApplies, .decided(.allow, _), .decided(.deny, _), .failed: return false
+        }
     }
 }
 

@@ -20,7 +20,3 @@ extension CELRule {
     }
 }
 
-// Both enums are plain raw-value enums with no stored state, so they are safe to
-// send. The conformance lives here because FAAPolicy.swift is outside this change.
-extension RuleSource: @unchecked Sendable {}
-extension DoubleStarParentMatching: @unchecked Sendable {}

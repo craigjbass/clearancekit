@@ -151,7 +151,7 @@ struct CELPolicyTests {
 
         #expect(allowThenAuthorization == .decided(.requireAuthorization, ruleID: authorizationRule.id))
         #expect(denyThenAuthorization == .decided(.deny, ruleID: denyRule.id))
-        #expect(unprotectedThenAllow == .decided(.allow, ruleID: allowRule.id))
+        #expect(unprotectedThenAllow == .noRuleApplies)
         #expect(allowThenUnprotected == .decided(.allow, ruleID: allowRule.id))
     }
 
@@ -166,15 +166,49 @@ struct CELPolicyTests {
         #expect(decision == .decided(.requireAuthorization, ruleID: first.id))
     }
 
-    @Test("a failed decision beats a deny decision")
-    func failedDecisionBeatsDeny() throws {
+    @Test("a failed or deny decision on the primary path is kept over a failed or deny secondary decision")
+    func primaryFailedOrDenyIsKept() throws {
         let denyRule = try rule("/deny", evaluation: "DENY")
         let failing = try failingRule("/failing")
         let policy = CELPolicy(rules: [denyRule, failing])
 
-        let decision = policy.decide(request(path: "/deny/a", secondaryPath: "/failing/b"))
+        let denyThenFailed = policy.decide(request(path: "/deny/a", secondaryPath: "/failing/b"))
+        let failedThenDeny = policy.decide(request(path: "/failing/a", secondaryPath: "/deny/b"))
+
+        #expect(denyThenFailed == .decided(.deny, ruleID: denyRule.id))
+        #expect(failedThenDeny == .failed(Self.fakeFailure, ruleID: failing.id))
+    }
+
+    @Test("a failed decision beats an authorization or allow decision")
+    func failedBeatsAuthorizationAndAllow() throws {
+        let authorizationRule = try rule("/authorize", evaluation: "REQUIRE_AUTHORIZATION")
+        let failing = try failingRule("/failing")
+        let policy = CELPolicy(rules: [authorizationRule, failing])
+
+        let decision = policy.decide(request(path: "/authorize/a", secondaryPath: "/failing/b"))
 
         #expect(decision == .failed(Self.fakeFailure, ruleID: failing.id))
+    }
+
+    @Test("subtree reach folds the rules beneath from the first rule in source order")
+    func subtreeReachFoldsRulesBeneathFromFirstRule() throws {
+        let firstAuthorization = try rule("/Users/me/b", evaluation: "REQUIRE_AUTHORIZATION")
+        let secondAuthorization = try rule("/Users/me/a", evaluation: "REQUIRE_AUTHORIZATION")
+        let policy = CELPolicy(rules: [firstAuthorization, secondAuthorization])
+
+        let decision = policy.decide(request(path: "/Users/me", reach: .subtree))
+
+        #expect(decision == .decided(.requireAuthorization, ruleID: firstAuthorization.id))
+    }
+
+    @Test("subtree reach keeps noRuleApplies on the path over an allow decision beneath")
+    func subtreeReachKeepsNoRuleAppliesOverAllowBeneath() throws {
+        let beneath = try rule("/Users/me/a", evaluation: "ALLOW")
+        let policy = CELPolicy(rules: [beneath])
+
+        let decision = policy.decide(request(path: "/Users/me", reach: .subtree))
+
+        #expect(decision == .noRuleApplies)
     }
 
     @Test("subtree reach evaluates rules beneath the path with access WRITE")
