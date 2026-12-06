@@ -26,10 +26,16 @@ private enum CELFuzzSettings {
     static let minimumAcceptedCount = 20
 }
 
-private enum CELFuzzInputKind: Int, CaseIterable {
+private enum CELFuzzInputKind: CaseIterable {
     case randomTokens
     case randomBytes
     case mutatedRule
+}
+
+private enum CELFuzzMutation: CaseIterable {
+    case delete
+    case duplicate
+    case swap
 }
 
 private enum CELFuzzVocabulary {
@@ -78,7 +84,7 @@ struct CELFuzzTests {
         let length = Int.random(in: 1...CELFuzzSettings.longestTokenSequence, using: &generator)
         let separator = Bool.random(using: &generator) ? " " : ""
         return (0..<length)
-            .map { _ in CELFuzzVocabulary.tokens.randomElement(using: &generator) ?? "" }
+            .map { _ in CELFuzzVocabulary.tokens[Int.random(in: 0..<CELFuzzVocabulary.tokens.count, using: &generator)] }
             .joined(separator: separator)
     }
 
@@ -89,7 +95,7 @@ struct CELFuzzTests {
     }
 
     private static func mutatedRuleSource(_ generator: inout SplitMix64) -> String {
-        var tokens = CELFuzzVocabulary.validRules.randomElement(using: &generator) ?? []
+        var tokens = CELFuzzVocabulary.validRules[Int.random(in: 0..<CELFuzzVocabulary.validRules.count, using: &generator)]
         for _ in 0..<Int.random(in: 1...CELFuzzSettings.mutationCount, using: &generator) {
             mutate(&tokens, using: &generator)
         }
@@ -97,13 +103,13 @@ struct CELFuzzTests {
     }
 
     private static func mutate(_ tokens: inout [String], using generator: inout SplitMix64) {
-        guard !tokens.isEmpty else { return }
         let position = Int.random(in: 0..<tokens.count, using: &generator)
         let other = Int.random(in: 0..<tokens.count, using: &generator)
-        switch Int.random(in: 0..<3, using: &generator) {
-        case 0: tokens.remove(at: position)
-        case 1: tokens.insert(tokens[position], at: position)
-        default: tokens.swapAt(position, other)
+        let operations = CELFuzzMutation.allCases
+        switch operations[Int.random(in: 0..<operations.count, using: &generator)] {
+        case .delete: tokens.remove(at: position)
+        case .duplicate: tokens.insert(tokens[position], at: position)
+        case .swap: tokens.swapAt(position, other)
         }
     }
 
@@ -119,8 +125,16 @@ struct CELFuzzTests {
     func validSeedRulesCompile() {
         for tokens in CELFuzzVocabulary.validRules {
             let source = tokens.joined(separator: " ")
-            guard case .failure(let error) = CELCompiler.compile(source, expecting: .decision) else { continue }
-            Issue.record("seed rule does not compile: \(source): \(error)")
+            if case .failure(let error) = CELCompiler.compile(source, expecting: .decision) {
+                Issue.record("seed rule does not compile: \(source): \(error)")
+            }
+        }
+    }
+
+    private static func matches(_ value: CELValue, _ type: CELType) -> Bool {
+        switch (value, type) {
+        case (.bool, .bool), (.decision, .decision): return true
+        default: return false
         }
     }
 
@@ -128,20 +142,26 @@ struct CELFuzzTests {
     func compileNeverCrashesAndAcceptedProgramsStayInsideCostLimit() {
         var generator = SplitMix64(seed: CELFuzzSettings.seed)
         let context = Self.makeContext()
-        var acceptedCount = 0
+        let kinds = CELFuzzInputKind.allCases
+        var acceptedCounts = [CELFuzzInputKind: Int]()
         var costViolations: [String] = []
+        var wrongResultTypes: [String] = []
         for index in 0..<CELFuzzSettings.inputCount {
-            let kinds = CELFuzzInputKind.allCases
-            let source = Self.source(of: kinds[index % kinds.count], &generator)
+            let kind = kinds[index % kinds.count]
+            let source = Self.source(of: kind, &generator)
             let expected: CELType = index.isMultiple(of: 2) ? .decision : .bool
             guard case .success(let program) = CELCompiler.compile(source, expecting: expected) else { continue }
-            acceptedCount += 1
+            acceptedCounts[kind, default: 0] += 1
             if program.cost.exceeds(.faaRule) {
                 costViolations.append(source)
             }
-            _ = program.expression.evaluate(context)
+            if case .success(let value) = program.expression.evaluate(context), !Self.matches(value, expected) {
+                wrongResultTypes.append(source)
+            }
         }
         #expect(costViolations.isEmpty, "programs above the cost limit: \(costViolations.prefix(3))")
-        #expect(acceptedCount >= CELFuzzSettings.minimumAcceptedCount, "only \(acceptedCount) generated inputs compiled")
+        #expect(wrongResultTypes.isEmpty, "programs that returned a value of the wrong type: \(wrongResultTypes.prefix(3))")
+        let mutatedCount = acceptedCounts[.mutatedRule, default: 0]
+        #expect(mutatedCount >= CELFuzzSettings.minimumAcceptedCount, "only \(mutatedCount) mutated rules compiled")
     }
 }

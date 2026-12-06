@@ -6,9 +6,17 @@ import Testing
 //   (canonical equivalence). size counts Unicode scalars.
 // - matches, map, filter, maps, doubles, uint, bytes and timestamps are rejected as unsupported.
 // - Int64.min cannot be written as a literal.
+// - Valid CEL forms that are rejected: list equality ([1] == [1]), an empty list (1 in []),
+//   and membership of a process record (process in [process]).
 // - A type error that CEL reports at run time is a compile error here, because the type checker is strict.
 
 private enum CELErrorKind: Equatable, Sendable {
+    case sourceTooLong
+    case unterminatedString
+    case invalidEscape
+    case nestingTooDeep
+    case expressionTooTall
+    case evaluationFailed
     case integerOverflow
     case unexpectedCharacter
     case unexpectedToken
@@ -32,7 +40,12 @@ private enum CELErrorKind: Equatable, Sendable {
         case .unsupportedFeature: self = .unsupportedFeature
         case .wrongResultType: self = .wrongResultType
         case .costLimitExceeded: self = .costLimitExceeded
-        default: self = .unexpectedToken
+        case .sourceTooLong: self = .sourceTooLong
+        case .unterminatedString: self = .unterminatedString
+        case .invalidEscape: self = .invalidEscape
+        case .nestingTooDeep: self = .nestingTooDeep
+        case .expressionTooTall: self = .expressionTooTall
+        case .evaluationFailed: self = .evaluationFailed
         }
     }
 }
