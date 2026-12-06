@@ -91,6 +91,67 @@ struct CELBenchmarkTests {
         )
     }
 
+    private struct EvaluationJob {
+        let rule: CELRule
+        let context: CELEvaluationContext
+    }
+
+    private static func makeContext(_ request: CELPolicyRequest) -> CELEvaluationContext {
+        CELEvaluationContext(
+            path: request.path,
+            access: request.access,
+            operation: request.operation,
+            process: request.process,
+            processAncestors: request.processAncestors,
+            responsible: request.responsible,
+            responsibleAncestors: request.responsibleAncestors
+        )
+    }
+
+    private static func timeEach(count: Int, call: (Int) -> Void) -> [Double] {
+        for index in 0..<min(warmUpCallCount, count) { call(index) }
+        let clock = ContinuousClock()
+        return (0..<count).map { index in
+            let elapsed = clock.measure { call(index) }
+            return Double(elapsed.components.seconds) * nanosecondsPerSecond + Double(elapsed.components.attoseconds) / 1_000_000_000
+        }
+    }
+
+    private static func describe(_ name: String, _ nanoseconds: [Double]) -> String {
+        let mean = nanoseconds.reduce(0, +) / Double(nanoseconds.count)
+        return "\(name): \(nanoseconds.count) calls, mean \(mean / nanosecondsPerMicrosecond) us, p99 \(percentile(nanoseconds) / nanosecondsPerMicrosecond) us"
+    }
+
+    private static func breakdownReports(rules: [CELRule], requests: [CELPolicyRequest]) -> [String] {
+        let jobs = requests.flatMap { request in
+            rules.filter { pathIsProtected(request.path, by: $0.appliesPath) }.map { EvaluationJob(rule: $0, context: makeContext(request)) }
+        }
+        var sink = 0
+        let evaluationTimes = timeEach(count: jobs.count) { index in
+            let job = jobs[index]
+            if let appliesCondition = job.rule.appliesCondition, case .success = appliesCondition.expression.evaluate(job.context) { sink += 1 }
+            if case .success = job.rule.evaluation.expression.evaluate(job.context) { sink += 1 }
+        }
+        let contextTimes = timeEach(count: requests.count) { index in
+            if makeContext(requests[index]).path.isEmpty { sink += 1 }
+        }
+        let literalPattern = "/Library/Application Support/clearancekit"
+        let globPattern = "/eq/all-nested/**/secret"
+        let literalTimes = timeEach(count: requests.count) { index in
+            if pathIsProtected(requests[index].path, by: literalPattern) { sink += 1 }
+        }
+        let globTimes = timeEach(count: requests.count) { index in
+            if pathIsProtected(requests[index].path, by: globPattern) { sink += 1 }
+        }
+        return [
+            describe("expression evaluation per matched rule (applies + evaluation, primary path)", evaluationTimes),
+            describe("CELEvaluationContext construction", contextTimes),
+            describe("pathIsProtected literal prefix", literalTimes),
+            describe("pathIsProtected glob", globTimes),
+            "breakdown sink \(sink)",
+        ]
+    }
+
     @Test("times CELPolicy.decide and checkFAAPolicy on generated requests")
     func timesDecideAgainstCheckFAAPolicy() throws {
         let faaRules = FAARuleTranslationEquivalenceTests.rules
@@ -125,6 +186,7 @@ struct CELBenchmarkTests {
         print("BENCHMARK \(celSummary.report)")
         print("BENCHMARK \(faaSummary.report)")
         print("BENCHMARK \(pathMatchingSummary.report)")
+        for line in Self.breakdownReports(rules: compiled, requests: requests) { print("BENCHMARK \(line)") }
         let stressRule = try FAARuleTranslator.compile(Self.stressRule()).get()
         print("BENCHMARK 500-item stress rule evaluation cost \(stressRule.evaluation.cost), applies cost \(String(describing: stressRule.appliesCondition?.cost))")
         print("BENCHMARK largest evaluation cost \(String(describing: largestCost)), limit \(CELCostLimit.faaRule)")
