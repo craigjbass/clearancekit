@@ -87,13 +87,15 @@ final class XPCClient: NSObject, ObservableObject {
     }
 
     func flushPendingCELShadowMismatches() {
-        guard celShadowMismatchAccumulator.flush() else { return }
+        guard celShadowMismatchAccumulator.flush() == .published else { return }
         celShadowMismatches = celShadowMismatchAccumulator.mismatches
     }
 
     private func resetCELShadowStream() {
         celShadowStreamSession.connectionStarted()
-        celShadowMismatchAccumulator.abandonBegin()
+        celShadowMismatchAccumulator.connectionReset()
+        celShadowMismatches = []
+        celShadowCompileFailures = []
     }
 
     private func flushPendingTamperEvents() {
@@ -754,11 +756,12 @@ final class XPCClient: NSObject, ObservableObject {
                 self?.celShadowMismatchAccumulator.abandonBegin()
             }
         }) as? ServiceProtocol else { return }
-        celShadowMismatchAccumulator.beginRequested()
+        let generation = celShadowMismatchAccumulator.beginRequested()
         service.beginCELShadowStream { [weak self] state in
             Task { @MainActor in
                 guard let self else { return }
-                self.celShadowMismatchAccumulator.receiveReply(state.mismatches)
+                let outcome = self.celShadowMismatchAccumulator.receiveReply(state.mismatches, generation: generation)
+                guard outcome == .applied else { return }
                 self.celShadowMismatches = self.celShadowMismatchAccumulator.mismatches
                 self.celShadowCompileFailures = state.compileFailures
             }

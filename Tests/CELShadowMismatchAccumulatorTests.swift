@@ -16,8 +16,8 @@ struct CELShadowMismatchAccumulatorTests {
         accumulator.receivePush(makeMismatch(path: "/a"))
         #expect(accumulator.mismatches.isEmpty)
 
-        let didChange = accumulator.flush()
-        #expect(didChange)
+        let outcome = accumulator.flush()
+        #expect(outcome == .published)
         #expect(accumulator.mismatches.map(\.path) == ["/a"])
     }
 
@@ -25,9 +25,9 @@ struct CELShadowMismatchAccumulatorTests {
     func flushWithNothingPendingReportsNoChange() {
         var accumulator = CELShadowMismatchAccumulator()
 
-        let didChange = accumulator.flush()
+        let outcome = accumulator.flush()
 
-        #expect(!didChange)
+        #expect(outcome == .nothingPending)
     }
 
     @Test("flush keeps the newest mismatches up to the limit")
@@ -47,10 +47,10 @@ struct CELShadowMismatchAccumulatorTests {
     func duplicatePushIsRemoved() {
         var accumulator = CELShadowMismatchAccumulator()
         let shared = makeMismatch(path: "/shared")
-        accumulator.beginRequested()
+        let generation = accumulator.beginRequested()
         accumulator.receivePush(shared)
 
-        accumulator.receiveReply([makeMismatch(path: "/old"), shared])
+        _ = accumulator.receiveReply([makeMismatch(path: "/old"), shared], generation: generation)
 
         #expect(accumulator.mismatches.map(\.path) == ["/old", "/shared"])
     }
@@ -58,10 +58,10 @@ struct CELShadowMismatchAccumulatorTests {
     @Test("a push that is not in the reply is added after it")
     func latePushIsKept() {
         var accumulator = CELShadowMismatchAccumulator()
-        accumulator.beginRequested()
+        let generation = accumulator.beginRequested()
         accumulator.receivePush(makeMismatch(path: "/late"))
 
-        accumulator.receiveReply([makeMismatch(path: "/old")])
+        _ = accumulator.receiveReply([makeMismatch(path: "/old")], generation: generation)
 
         #expect(accumulator.mismatches.map(\.path) == ["/old", "/late"])
     }
@@ -70,10 +70,10 @@ struct CELShadowMismatchAccumulatorTests {
     func replyKeepsLimit() {
         var accumulator = CELShadowMismatchAccumulator()
         let full = (0..<RetainedHistory.maximumCELShadowMismatches).map { makeMismatch(path: "/\($0)") }
-        accumulator.beginRequested()
+        let generation = accumulator.beginRequested()
         accumulator.receivePush(makeMismatch(path: "/late"))
 
-        accumulator.receiveReply(full)
+        _ = accumulator.receiveReply(full, generation: generation)
 
         #expect(accumulator.mismatches.count == RetainedHistory.maximumCELShadowMismatches)
         #expect(accumulator.mismatches.first?.path == "/1")
@@ -83,8 +83,8 @@ struct CELShadowMismatchAccumulatorTests {
     @Test("pushes after the reply wait for flush")
     func pushAfterReplyWaits() {
         var accumulator = CELShadowMismatchAccumulator()
-        accumulator.beginRequested()
-        accumulator.receiveReply([])
+        let generation = accumulator.beginRequested()
+        _ = accumulator.receiveReply([], generation: generation)
 
         accumulator.receivePush(makeMismatch(path: "/a"))
 
@@ -95,12 +95,52 @@ struct CELShadowMismatchAccumulatorTests {
     @Test("an abandoned begin stops holding pushes")
     func abandonedBeginStopsHolding() {
         var accumulator = CELShadowMismatchAccumulator()
-        accumulator.beginRequested()
+        _ = accumulator.beginRequested()
         accumulator.abandonBegin()
 
         accumulator.receivePush(makeMismatch(path: "/a"))
 
         #expect(accumulator.pendingCount == 1)
+    }
+
+    @Test("a reset drops pending pushes so the next flush publishes nothing")
+    func resetDropsPendingPushes() {
+        var accumulator = CELShadowMismatchAccumulator()
+        accumulator.receivePush(makeMismatch(path: "/a"))
+
+        accumulator.connectionReset()
+        let outcome = accumulator.flush()
+
+        #expect(outcome == .nothingPending)
+        #expect(accumulator.mismatches.isEmpty)
+        #expect(accumulator.pendingCount == 0)
+    }
+
+    @Test("a reset clears the published list")
+    func resetClearsPublishedList() {
+        var accumulator = CELShadowMismatchAccumulator()
+        accumulator.receivePush(makeMismatch(path: "/a"))
+        _ = accumulator.flush()
+
+        accumulator.connectionReset()
+
+        #expect(accumulator.mismatches.isEmpty)
+    }
+
+    @Test("a reply from before a reset is ignored and the current reply is applied")
+    func staleReplyIsIgnored() {
+        var accumulator = CELShadowMismatchAccumulator()
+        let firstGeneration = accumulator.beginRequested()
+        accumulator.connectionReset()
+        let secondGeneration = accumulator.beginRequested()
+
+        let staleOutcome = accumulator.receiveReply([makeMismatch(path: "/stale")], generation: firstGeneration)
+        #expect(staleOutcome == .ignoredStale)
+        #expect(accumulator.mismatches.isEmpty)
+
+        let currentOutcome = accumulator.receiveReply([makeMismatch(path: "/current")], generation: secondGeneration)
+        #expect(currentOutcome == .applied)
+        #expect(accumulator.mismatches.map(\.path) == ["/current"])
     }
 
     private func makeMismatch(path: String) -> CELShadowMismatch {

@@ -11,20 +11,43 @@
 import Foundation
 
 struct CELShadowMismatchAccumulator {
+    enum ReplyOutcome: Equatable {
+        case applied
+        case ignoredStale
+    }
+
+    enum FlushOutcome: Equatable {
+        case published
+        case nothingPending
+    }
+
     private(set) var mismatches: [CELShadowMismatch] = []
     private(set) var pendingCount = 0
     private var pending: [CELShadowMismatch] = []
     private var heldDuringBegin: [CELShadowMismatch] = []
     private var isAwaitingReply = false
+    private var generation = 0
 
-    mutating func beginRequested() {
+    /// Returns the generation that the matching reply must carry.
+    mutating func beginRequested() -> Int {
+        generation += 1
         isAwaitingReply = true
         heldDuringBegin = []
+        return generation
     }
 
     mutating func abandonBegin() {
+        generation += 1
         isAwaitingReply = false
         heldDuringBegin = []
+    }
+
+    /// Drops everything that belongs to the old connection.
+    mutating func connectionReset() {
+        abandonBegin()
+        mismatches = []
+        pending = []
+        pendingCount = 0
     }
 
     mutating func receivePush(_ mismatch: CELShadowMismatch) {
@@ -36,7 +59,8 @@ struct CELShadowMismatchAccumulator {
         heldDuringBegin.append(mismatch)
     }
 
-    mutating func receiveReply(_ replyMismatches: [CELShadowMismatch]) {
+    mutating func receiveReply(_ replyMismatches: [CELShadowMismatch], generation replyGeneration: Int) -> ReplyOutcome {
+        guard replyGeneration == generation else { return .ignoredStale }
         let knownKeys = Set(replyMismatches.map(Key.init))
         let lateMismatches = heldDuringBegin.filter { !knownKeys.contains(Key($0)) }
         mismatches = RetainedHistory.keepingNewest(
@@ -46,12 +70,13 @@ struct CELShadowMismatchAccumulator {
         )
         pending = []
         pendingCount = 0
-        abandonBegin()
+        isAwaitingReply = false
+        heldDuringBegin = []
+        return .applied
     }
 
-    /// Returns true when the list changed.
-    mutating func flush() -> Bool {
-        guard !pending.isEmpty else { return false }
+    mutating func flush() -> FlushOutcome {
+        guard !pending.isEmpty else { return .nothingPending }
         mismatches = RetainedHistory.keepingNewest(
             mismatches + pending,
             ordered: .oldestFirst,
@@ -59,7 +84,7 @@ struct CELShadowMismatchAccumulator {
         )
         pending = []
         pendingCount = 0
-        return true
+        return .published
     }
 
     private struct Key: Hashable {
