@@ -103,6 +103,10 @@ struct ContentView: View {
                                     .tag(SidebarItem.processTree)
                                 Label(SidebarItem.metrics.rawValue, systemImage: SidebarItem.metrics.icon)
                                     .tag(SidebarItem.metrics)
+                                if xpcClient.celShadowModeEnabled {
+                                    Label(SidebarItem.celShadow.rawValue, systemImage: SidebarItem.celShadow.icon)
+                                        .tag(SidebarItem.celShadow)
+                                }
                             }
                         }
                         Section("Configure") {
@@ -150,7 +154,7 @@ struct ContentView: View {
                 case .processes:   ProcessesView()
                 case .processTree: ProcessTreeView()
                 case .metrics:     MetricsView()
-                case .celShadow:   Text(SidebarItem.celShadow.rawValue)
+                case .celShadow:   CELShadowView()
                 case .setup:       SetupView()
                 case .mcpAgents:   MCPAgentsView()
                 case .exportSanta:        SantaExportView()
@@ -164,6 +168,10 @@ struct ContentView: View {
         }
         .onChange(of: advancedMode) { _, _ in
             ensureSelectionVisible()
+        }
+        .onChange(of: xpcClient.celShadowModeEnabled) { _, enabled in
+            guard !enabled, nav.selection == .celShadow else { return }
+            nav.selection = .events
         }
         .onChange(of: xpcClient.pendingSignatureIssue) { _, issue in
             signatureIssue = issue
@@ -202,16 +210,49 @@ struct ContentView: View {
         }
     }
 
-    private var advancedModeToggle: some View {
-        HStack {
-            Toggle(isOn: advancedModeBinding) {
-                Text("Advanced")
-                    .font(.headline)
+    private func changeCELShadowMode(to enabled: Bool) {
+        Task {
+            await settingGate.run {
+                do {
+                    try await xpcClient.setCELShadowModeEnabled(enabled)
+                } catch {
+                    settingError = error
+                }
             }
-            .toggleStyle(.switch)
-            .controlSize(.large)
-            .disabled(settingGate.isWriting)
-            Spacer()
+        }
+    }
+
+    private var celShadowModeBinding: Binding<Bool> {
+        Binding(
+            get: { xpcClient.celShadowModeEnabled },
+            set: { changeCELShadowMode(to: $0) }
+        )
+    }
+
+    private var advancedModeToggle: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Toggle(isOn: advancedModeBinding) {
+                    Text("Advanced")
+                        .font(.headline)
+                }
+                .toggleStyle(.switch)
+                .controlSize(.large)
+                .disabled(settingGate.isWriting)
+                Spacer()
+            }
+            if advancedMode {
+                HStack {
+                    Toggle(isOn: celShadowModeBinding) {
+                        Text("Compare CEL engine")
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(settingGate.isWriting)
+                    .help("Run the new CEL rule engine next to the current one and list every event where they decide differently. It never changes what ClearanceKit allows or denies.")
+                    Spacer()
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)

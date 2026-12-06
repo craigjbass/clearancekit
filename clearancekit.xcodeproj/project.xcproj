@@ -79,6 +79,7 @@
             "MCP/MCPServer.swift",
             "MCP/MCPSessionStore.swift",
             "MCP/MCPTools.swift",
+            "Monitor/CELShadow/CELShadowView.swift",
             "Monitor/Events/EventsWindowView.swift",
             "Monitor/ProcessTree/ProcessTreeView.swift",
             "Monitor/ProcessTree/ProcessTreeWizardSheet.swift",

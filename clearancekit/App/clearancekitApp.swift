@@ -98,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let xpcClient = composition.xpcClient
         xpcClient.shouldResumeAllowEventStream = { navigation.isEventsScreenActive }
         xpcClient.shouldResumeQuietEventStream = { navigation.isQuietEventStreamWanted }
-        xpcClient.shouldResumeMetricsStream = { navigation.isMetricsScreenActive }
+        xpcClient.shouldResumeMetricsStream = { navigation.isMetricsScreenActive || navigation.isCELShadowScreenActive }
         xpcClient.shouldResumeCELShadowStream = { navigation.isCELShadowScreenActive }
         xpcClient.connect()
 
