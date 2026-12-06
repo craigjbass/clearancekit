@@ -22,25 +22,25 @@ extension MCPDispatcher {
     func quietListToolDefinition(for tool: MCPQuietListToolName) -> JSONValue {
         switch tool {
         case .listQuietEntries:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .quietList(.listQuietEntries),
                 description: "List all quiet list entries: baseline (built-in), managed (MDM), and user entries. Denies from a quieted process are still enforced and logged, but do not show a notification.",
-                params: [:]
+                parameters: [:]
             )
         case .addQuietEntry:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .quietList(.addQuietEntry),
                 description: "Add a user quiet list entry. Requires Touch ID. Denies from a matching process are still enforced and logged, but do not show a notification. Pass signature or process_path, not both. Wildcard signatures are refused.",
-                params: [
+                parameters: [
                     "signature":    (type: "string", description: "Signature as \"teamID:signingID\". Apple binaries: \"apple:com.apple.Foo\", which matches the signing ID on platform binaries only.", required: false),
                     "process_path": (type: "string", description: "Absolute path of the process executable. Use only for a process without a team ID.", required: false)
                 ]
             )
         case .removeQuietEntry:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .quietList(.removeQuietEntry),
                 description: "Remove a user quiet list entry by ID. Requires Touch ID.",
-                params: [
+                parameters: [
                     "id": (type: "string", description: "UUID of the user quiet list entry to remove", required: true)
                 ]
             )

@@ -22,16 +22,16 @@ extension MCPDispatcher {
     func ruleToolDefinition(for tool: MCPRuleToolName) -> JSONValue {
         switch tool {
         case .listRules:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .rules(.listRules),
                 description: "List all active FAA rules: baseline (built-in), managed (MDM), and user rules.",
-                params: [:]
+                parameters: [:]
             )
         case .addRule:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .rules(.addRule),
                 description: "Add a new user FAA rule. Requires Touch ID. Pass allowed_signatures: [] to create a blank discovery rule — ClearanceKit will deny and log all access, letting you collect signing IDs via list_events.",
-                params: [
+                parameters: [
                     "protected_path_prefix":  (type: "string",  description: "Path to protect (e.g. /Users/*/Library/Mail)", required: true),
                     "allowed_signatures":     (type: "array",   description: "Allowed signing IDs as [\"teamID:signingID\"]. Apple binaries: \"apple:com.apple.Foo\". Omit for an empty list.", required: false),
                     "enforce_on_write_only":  (type: "boolean", description: "When true, the rule only enforces on writes (rename/unlink/link/create/truncate/copyfile/exchangedata/clone, plus opens with FWRITE/O_APPEND/O_TRUNC). Reads from any process pass through. Defaults to false.", required: false),
@@ -42,10 +42,10 @@ extension MCPDispatcher {
                 ]
             )
         case .updateRule:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .rules(.updateRule),
                 description: "Replace the allowed_signatures list on an existing user rule. Requires Touch ID. allowed_signatures is required: pass the complete list, including the entries to keep. enforce_on_write_only, double_star_parent_matching and responsible_process_checks are preserved from the existing rule when omitted.",
-                params: [
+                parameters: [
                     "id":                     (type: "string",  description: "UUID of the user rule to update", required: true),
                     "allowed_signatures":     (type: "array",   description: "Complete new list of signatures as [\"teamID:signingID\"]", required: true),
                     "enforce_on_write_only":  (type: "boolean", description: "Optional override of the rule's write-only enforcement flag. Omit to preserve the current value.", required: false),
@@ -55,10 +55,10 @@ extension MCPDispatcher {
                 ]
             )
         case .removeRule:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .rules(.removeRule),
                 description: "Remove a user FAA rule by ID. Requires Touch ID.",
-                params: [
+                parameters: [
                     "id": (type: "string", description: "UUID of the user rule to remove", required: true)
                 ]
             )

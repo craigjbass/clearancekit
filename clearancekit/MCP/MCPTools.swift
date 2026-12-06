@@ -283,22 +283,4 @@ struct MCPDispatcher {
         case .quietList(let quietListTool): return quietListToolDefinition(for: quietListTool)
         }
     }
-
-    func toolDef(
-        name: MCPToolName,
-        description: String,
-        params: [String: (type: String, description: String, required: Bool)]
-    ) -> JSONValue {
-        var properties: [String: JSONValue] = [:]
-        var required: [JSONValue] = []
-        for (paramName, info) in params {
-            var prop: [String: JSONValue] = ["type": .string(info.type), "description": .string(info.description)]
-            if info.type == "array" { prop["items"] = .object(["type": .string("string")]) }
-            properties[paramName] = .object(prop)
-            if info.required { required.append(.string(paramName)) }
-        }
-        var schema: [String: JSONValue] = ["type": .string("object"), "properties": .object(properties)]
-        if !required.isEmpty { schema["required"] = .array(required) }
-        return .object(["name": .string(name.rawValue), "description": .string(description), "inputSchema": .object(schema)])
-    }
 }

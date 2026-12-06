@@ -18,10 +18,10 @@ extension MCPDispatcher {
     func eventToolDefinition(for tool: MCPEventToolName) -> JSONValue {
         switch tool {
         case .listEvents:
-            return toolDef(
+            return MCPToolDefinition.json(
                 name: .events(.listEvents),
                 description: "List recent file access events observed by ClearanceKit, grouped by unique process. Denied events appear first — these signing IDs need to be added to the rule. For each denied process, distinct deny patterns are shown with operation type, primary path, secondary path (for rename/link/copyfile/exchangedata/clone), and decision reason — the secondary path is essential for diagnosing dual-path denies. Supports * wildcard in path_prefix (e.g. /Users/*/Library/Mail).",
-                params: [
+                parameters: [
                     "path_prefix": (type: "string",  description: "Path prefix filter, supports * wildcard", required: false),
                     "limit":       (type: "integer", description: "Max unique processes to return (default 200, maximum 1000)", required: false)
                 ]
