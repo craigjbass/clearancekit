@@ -6,7 +6,7 @@
 import Foundation
 import os
 
-private let logger = Logger(subsystem: "uk.craigbass.clearancekit", category: "cel-shadow")
+private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "cel-shadow")
 
 struct CELShadowSubmission: @unchecked Sendable {
     let event: FileAuthEvent
@@ -197,7 +197,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
         reportedFailuresStorage.withLock { $0 = compiledRules.failures }
         metricsStorage.withLock { $0.shadowCompileFailureCount = UInt64(compiledRules.failures.count) }
         for failure in compiledRules.failures {
-            logger.error("CEL-SHADOW-COMPILE-FAILURE rule=\(failure.ruleID.uuidString, privacy: .public) stage=\(failure.stage, privacy: .public) error=\(failure.errorText, privacy: .public)")
+            logger.error("CEL-SHADOW-COMPILE-FAILURE rule=\(failure.ruleID.uuidString, privacy: .public) stage=\(failure.stage.rawValue, privacy: .public) error=\(failure.errorText, privacy: .public)")
         }
         onCompileFailures(compiledRules.failures)
     }
@@ -391,15 +391,17 @@ private extension CELShadowDecisionKind {
 
 private extension CELShadowCompileStage {
     // FAARuleTranslator.translate cannot fail, so every compile error comes
-    // from the CEL front end: the cost model or the lexer, parser and type checker.
+    // from the CEL front end: the lexer and parser, the type checker or the cost model.
     init(compileError: CELError) {
         switch compileError {
+        case .sourceTooLong, .unexpectedCharacter, .unterminatedString, .invalidEscape, .integerOverflow,
+             .unexpectedToken, .nestingTooDeep, .expressionTooTall:
+            self = .parse
+        case .unknownIdentifier, .unknownField, .unknownFunction, .typeMismatch, .unsupportedFeature,
+             .evaluationFailed, .wrongResultType:
+            self = .typeCheck
         case .costLimitExceeded:
             self = .costLimit
-        case .sourceTooLong, .unexpectedCharacter, .unterminatedString, .invalidEscape, .integerOverflow,
-             .unexpectedToken, .nestingTooDeep, .expressionTooTall, .unknownIdentifier, .unknownField,
-             .unknownFunction, .typeMismatch, .unsupportedFeature, .evaluationFailed, .wrongResultType:
-            self = .typeCheck
         }
     }
 }

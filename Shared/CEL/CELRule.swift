@@ -12,11 +12,10 @@ struct CELRule: Sendable {
 
 extension CELRule {
     var specificity: Int {
-        appliesPath.split(separator: "/", omittingEmptySubsequences: true).count
+        pathSpecificity(appliesPath)
     }
 
     var hasAppliesCondition: Bool {
         appliesCondition != nil
     }
 }
-

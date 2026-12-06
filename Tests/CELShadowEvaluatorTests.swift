@@ -224,8 +224,8 @@ struct CELShadowEvaluatorTests {
         let mismatches = harness.buffer.snapshot()
         #expect(mismatches.count == 1)
         #expect(mismatches.first?.ruleID == rule.id)
-        #expect(mismatches.first?.currentDecisionKind == CELShadowDecisionKind.denied.rawValue)
-        #expect(mismatches.first?.celDecisionKind == CELShadowDecisionKind.allowed.rawValue)
+        #expect(mismatches.first?.currentDecisionKind == .denied)
+        #expect(mismatches.first?.celDecisionKind == .allowed)
         #expect(mismatches.first?.celEvaluationSource == "ALLOW")
         #expect(harness.observer.recordedMismatches.count == 1)
         #expect(harness.evaluator.shadowMetrics().shadowMismatchCount == 1)
@@ -240,7 +240,7 @@ struct CELShadowEvaluatorTests {
 
         let mismatches = harness.buffer.snapshot()
         #expect(mismatches.count == 1)
-        #expect(mismatches.first?.celDecisionKind == CELShadowDecisionKind.error.rawValue)
+        #expect(mismatches.first?.celDecisionKind == .error)
         #expect(mismatches.first?.celError != nil)
         #expect(harness.evaluator.shadowMetrics().shadowErrorCount == 1)
         #expect(harness.evaluator.shadowMetrics().shadowMismatchCount == 1)
@@ -299,10 +299,10 @@ struct CELShadowEvaluatorTests {
         let reports = harness.observer.recordedCompileFailureReports
         #expect(reports.count == 1)
         #expect(reports.first?.map(\.ruleID) == [failingRule.id])
-        #expect(reports.first?.first?.stage == CELShadowCompileStage.typeCheck.rawValue)
+        #expect(reports.first?.first?.stage == .typeCheck)
         #expect(harness.evaluator.compileFailures().map(\.ruleID) == [failingRule.id])
         #expect(harness.evaluator.shadowMetrics().shadowCompileFailureCount == 1)
-        #expect(harness.buffer.snapshot().map(\.celDecisionKind) == Array(repeating: CELShadowDecisionKind.noRuleApplies.rawValue, count: 2))
+        #expect(harness.buffer.snapshot().map(\.celDecisionKind) == Array(repeating: CELShadowDecisionKind.noRuleApplies, count: 2))
     }
 
     @Test("a mismatch on a rule that failed to compile stores no CEL source")
@@ -339,6 +339,18 @@ struct CELShadowEvaluatorTests {
         #expect(source == expected)
     }
 
+    @Test("a rule with a lexer or parser error is reported with the parse stage", arguments: [
+        CELError.unexpectedCharacter("#", CELSourceLocation(offset: 0, line: 1, column: 1)),
+        CELError.unexpectedToken(.trueLiteral, CELSourceLocation(offset: 0, line: 1, column: 1)),
+    ])
+    func parseFailure(error: CELError) {
+        let harness = makeHarness(compileRule: { _ in .failure(error) })
+
+        harness.submitAndDrain(submission(rules: [protectingRule()]))
+
+        #expect(harness.evaluator.compileFailures().map(\.stage) == [.parse])
+    }
+
     @Test("a rule over the cost limit is reported with the costLimit stage")
     func costLimitFailure() {
         let harness = makeHarness(compileRule: { _ in
@@ -347,7 +359,7 @@ struct CELShadowEvaluatorTests {
 
         harness.submitAndDrain(submission(rules: [protectingRule()]))
 
-        #expect(harness.evaluator.compileFailures().map(\.stage) == [CELShadowCompileStage.costLimit.rawValue])
+        #expect(harness.evaluator.compileFailures().map(\.stage) == [.costLimit])
     }
 
     @Test("both engines use the rules carried in the submission, not the current rules")

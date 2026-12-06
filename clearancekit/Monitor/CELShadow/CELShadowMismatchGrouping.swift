@@ -26,7 +26,8 @@ enum CELShadowMismatchGrouping {
             }
             .sorted {
                 if $0.mismatches.count != $1.mismatches.count { return $0.mismatches.count > $1.mismatches.count }
-                return $0.rulePath < $1.rulePath
+                if $0.rulePath != $1.rulePath { return $0.rulePath < $1.rulePath }
+                return $0.ruleID.uuidString < $1.ruleID.uuidString
             }
     }
 }

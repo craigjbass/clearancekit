@@ -50,6 +50,16 @@ struct CELShadowMismatchGroupingTests {
         #expect(groups.map(\.rulePath) == ["/a", "/b"])
     }
 
+    @Test("groups with equal counts and equal rule paths are ordered by rule ID")
+    func ordersByRuleIDWhenCountsAndPathsMatch() {
+        let ruleIDs = (0..<6).map { _ in UUID() }
+        let mismatches = ruleIDs.map { makeMismatch(ruleID: $0, rulePath: "/a", path: "/a/1") }
+
+        let groups = CELShadowMismatchGrouping.groups(mismatches)
+
+        #expect(groups.map(\.ruleID) == ruleIDs.sorted { $0.uuidString < $1.uuidString })
+    }
+
     @Test("inside a group the newest mismatch comes first")
     func newestFirstInsideGroup() {
         let ruleID = UUID()

@@ -11,7 +11,7 @@ public enum CELShadowDecisionKind: String, Sendable, Equatable {
 }
 
 public enum CELShadowCompileStage: String, Sendable, Equatable {
-    case translation
+    case parse
     case typeCheck
     case costLimit
 }

@@ -97,7 +97,7 @@ struct CELShadowView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(failure.rulePath)
                             .font(.body.monospaced())
-                        Text("\(failure.stage): \(failure.errorText)")
+                        Text("\(compileStageLabel(failure.stage)): \(failure.errorText)")
                             .font(.caption)
                             .foregroundStyle(.orange)
                     }
@@ -146,14 +146,21 @@ struct CELShadowView: View {
     }
 }
 
-private func decisionLabel(_ kind: String) -> String {
-    switch CELShadowDecisionKind(rawValue: kind) {
+private func decisionLabel(_ kind: CELShadowDecisionKind) -> String {
+    switch kind {
     case .allowed: return "Allowed"
     case .denied: return "Denied"
     case .requiresAuthorization: return "Needs authorization"
     case .noRuleApplies: return "No rule applies"
     case .error: return "Error"
-    case nil: return kind
+    }
+}
+
+private func compileStageLabel(_ stage: CELShadowCompileStage) -> String {
+    switch stage {
+    case .parse: return "Syntax error"
+    case .typeCheck: return "Type error"
+    case .costLimit: return "Too costly to run"
     }
 }
 

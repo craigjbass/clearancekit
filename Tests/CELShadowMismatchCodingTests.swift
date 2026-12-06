@@ -18,8 +18,8 @@ struct CELShadowMismatchCodingTests {
         #expect(decoded.ruleID == original.ruleID)
         #expect(decoded.rulePathPattern == "/tmp/**")
         #expect(decoded.ruleSource == "user")
-        #expect(decoded.currentDecisionKind == "allowed")
-        #expect(decoded.celDecisionKind == "denied")
+        #expect(decoded.currentDecisionKind == .allowed)
+        #expect(decoded.celDecisionKind == .denied)
         #expect(decoded.celError == nil)
         #expect(decoded.operation == "rename")
         #expect(decoded.accessKind == "write")
@@ -59,15 +59,15 @@ struct CELShadowMismatchCodingTests {
 
         #expect(decoded.ruleID == ruleID)
         #expect(decoded.rulePath == "/tmp/**")
-        #expect(decoded.stage == "typeCheck")
+        #expect(decoded.stage == .typeCheck)
         #expect(decoded.errorText == "bad type")
     }
 
     @Test("compile stages store the display strings")
     func compileStagesStoreDisplayStrings() {
-        let stages: [CELShadowCompileStage] = [.translation, .typeCheck, .costLimit]
+        let stages: [CELShadowCompileStage] = [.parse, .typeCheck, .costLimit]
 
-        #expect(stages.map(\.rawValue) == ["translation", "typeCheck", "costLimit"])
+        #expect(stages.map(\.rawValue) == ["parse", "typeCheck", "costLimit"])
     }
 
     private func roundTrip(_ mismatch: CELShadowMismatch) throws -> CELShadowMismatch {

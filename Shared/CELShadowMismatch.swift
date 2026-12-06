@@ -23,8 +23,8 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
     public let ruleID: UUID
     public let rulePathPattern: String
     public let ruleSource: String
-    public let currentDecisionKind: String
-    public let celDecisionKind: String
+    public let currentDecisionKind: CELShadowDecisionKind
+    public let celDecisionKind: CELShadowDecisionKind
     public let celError: String?
     public let operation: String
     public let accessKind: String
@@ -62,8 +62,8 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
         self.ruleID = ruleID
         self.rulePathPattern = rulePathPattern
         self.ruleSource = ruleSource
-        self.currentDecisionKind = currentDecisionKind.rawValue
-        self.celDecisionKind = celDecisionKind.rawValue
+        self.currentDecisionKind = currentDecisionKind
+        self.celDecisionKind = celDecisionKind
         self.celError = celError
         self.operation = operation
         self.accessKind = accessKind
@@ -88,8 +88,8 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
             let ruleID = coder.decodeObject(of: NSUUID.self, forKey: "ruleID") as UUID?,
             let rulePathPattern = string("rulePathPattern"),
             let ruleSource = string("ruleSource"),
-            let currentDecisionKind = string("currentDecisionKind"),
-            let celDecisionKind = string("celDecisionKind"),
+            let currentDecisionKind = string("currentDecisionKind").flatMap(CELShadowDecisionKind.init(rawValue:)),
+            let celDecisionKind = string("celDecisionKind").flatMap(CELShadowDecisionKind.init(rawValue:)),
             let operation = string("operation"),
             let accessKind = string("accessKind"),
             let path = string("path"),
@@ -125,8 +125,8 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
         coder.encode(ruleID as NSUUID, forKey: "ruleID")
         coder.encode(rulePathPattern as NSString, forKey: "rulePathPattern")
         coder.encode(ruleSource as NSString, forKey: "ruleSource")
-        coder.encode(currentDecisionKind as NSString, forKey: "currentDecisionKind")
-        coder.encode(celDecisionKind as NSString, forKey: "celDecisionKind")
+        coder.encode(currentDecisionKind.rawValue as NSString, forKey: "currentDecisionKind")
+        coder.encode(celDecisionKind.rawValue as NSString, forKey: "celDecisionKind")
         coder.encode(celError as NSString?, forKey: "celError")
         coder.encode(operation as NSString, forKey: "operation")
         coder.encode(accessKind as NSString, forKey: "accessKind")

@@ -517,7 +517,7 @@ func globMatches(string: String, pattern: String) -> Bool {
     return match(string.startIndex, pattern.startIndex)
 }
 
-private func pathSpecificity(_ pattern: String) -> Int {
+func pathSpecificity(_ pattern: String) -> Int {
     pattern.split(separator: "/", omittingEmptySubsequences: true).count
 }
 
