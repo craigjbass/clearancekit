@@ -14,6 +14,7 @@ enum CELTokenKind: Equatable, Sendable {
     case and
     case or
     case not
+    case minus
     case question
     case colon
     case dot

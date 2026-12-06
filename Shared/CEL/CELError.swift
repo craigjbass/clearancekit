@@ -4,4 +4,6 @@ enum CELError: Error, Equatable, Sendable {
     case unterminatedString(CELSourceLocation)
     case invalidEscape(CELSourceLocation)
     case integerOverflow(CELSourceLocation)
+    case unexpectedToken(CELTokenKind, CELSourceLocation)
+    case nestingTooDeep(limit: Int, CELSourceLocation)
 }

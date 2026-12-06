@@ -90,4 +90,10 @@ struct CELLexerTests {
     func rejectsTrailingBackslash() {
         #expect(CELLexer.tokens(of: #"x "abc\"#) == .failure(.unterminatedString(CELSourceLocation(offset: 2, line: 1, column: 3))))
     }
+
+    @Test("splits a minus sign from the integer after it")
+    func splitsMinus() throws {
+        let kinds = try CELLexer.tokens(of: "-1").get().map(\.kind)
+        #expect(kinds == [.minus, .intLiteral(1), .end])
+    }
 }

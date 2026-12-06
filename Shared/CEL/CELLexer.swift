@@ -197,6 +197,7 @@ private struct CELScanner {
         case "<": return .less
         case ">": return .greater
         case "!": return .not
+        case "-": return .minus
         case "?": return .question
         case ":": return .colon
         case ".": return .dot
