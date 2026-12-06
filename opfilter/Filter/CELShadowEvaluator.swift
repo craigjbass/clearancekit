@@ -2,10 +2,6 @@
 //  CELShadowEvaluator.swift
 //  opfilter
 //
-//  Runs the CEL engine next to the current FAA engine after the ES response,
-//  compares the two decisions and records each mismatch. The shadow stage
-//  never changes a decision and never blocks the caller.
-//
 
 import Foundation
 import os
@@ -19,6 +15,7 @@ struct CELShadowSubmission: @unchecked Sendable {
 
 final class CELShadowEvaluator: @unchecked Sendable {
     static let defaultQueueCapacity = 256
+    private static let recentCompiledRulesLimit = 2
 
     private let policySubjectFactory: PolicySubjectFactory
     private let processTree: ProcessTreeProtocol
@@ -28,9 +25,14 @@ final class CELShadowEvaluator: @unchecked Sendable {
     private let onCompileFailures: @Sendable ([CELShadowCompileFailure]) -> Void
     private let compileRule: @Sendable (FAARule) -> Result<CELRule, CELError>
     private let pendingSubmissions: BoundedQueue<CELShadowSubmission>
-    private let queue: DispatchQueue
+    private let serialQueue: DispatchQueue
     private let metricsStorage = OSAllocatedUnfairLock(initialState: CELShadowMetrics.zero)
-    private let compiledRulesStorage = OSAllocatedUnfairLock<CELShadowCompiledRules?>(initialState: nil)
+    private let reportedFailuresStorage = OSAllocatedUnfairLock(initialState: [CELShadowCompileFailure]())
+
+    // Read and written only on serialQueue.
+    private var recentCompiledRules: [CELShadowCompiledRules] = []
+    private var reportedRules: [FAARule]?
+    private var compileReportTrigger = CELShadowCompileReportTrigger.newRulesInSubmission
 
     init(
         processTree: ProcessTreeProtocol,
@@ -40,7 +42,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
         onCompileFailures: @escaping @Sendable ([CELShadowCompileFailure]) -> Void,
         compileRule: @escaping @Sendable (FAARule) -> Result<CELRule, CELError> = FAARuleTranslator.compile,
         queueCapacity: Int = CELShadowEvaluator.defaultQueueCapacity,
-        queue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.cel-shadow", qos: .background)
+        queue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.cel-shadow", qos: .utility)
     ) {
         self.policySubjectFactory = PolicySubjectFactory(processTree: processTree)
         self.processTree = processTree
@@ -50,7 +52,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
         self.onCompileFailures = onCompileFailures
         self.compileRule = compileRule
         self.pendingSubmissions = BoundedQueue(capacity: queueCapacity)
-        self.queue = queue
+        self.serialQueue = DispatchQueue(label: "uk.craigbass.clearancekit.cel-shadow.serial", target: queue)
     }
 
     // MARK: - Submit
@@ -59,11 +61,18 @@ final class CELShadowEvaluator: @unchecked Sendable {
         guard enabledProvider() else { return }
         switch pendingSubmissions.tryEnqueue(submission) {
         case .enqueued:
-            queue.async { [weak self] in
+            serialQueue.async { [weak self] in
                 self?.evaluateNextSubmission()
             }
         case .full:
             metricsStorage.withLock { $0.shadowDropCount += 1 }
+        }
+    }
+
+    func policyChanged(_ rules: [FAARule]) {
+        guard enabledProvider() else { return }
+        serialQueue.async { [weak self] in
+            self?.loadPolicy(rules)
         }
     }
 
@@ -74,14 +83,14 @@ final class CELShadowEvaluator: @unchecked Sendable {
     }
 
     func compileFailures() -> [CELShadowCompileFailure] {
-        compiledRulesStorage.withLock { $0?.failures ?? [] }
+        reportedFailuresStorage.withLock { $0 }
     }
 
     // MARK: - Evaluation
 
     private func evaluateNextSubmission() {
         guard let submission = pendingSubmissions.dequeue() else { return }
-        let compiledRules = compiledRules(for: submission.rules)
+        let compiledRules = compiledRules(forSubmitted: submission.rules)
         let event = submission.event
         let subject = policySubject(for: event)
 
@@ -125,18 +134,44 @@ final class CELShadowEvaluator: @unchecked Sendable {
 
     // MARK: - Compilation
 
-    private func compiledRules(for rules: [FAARule]) -> CELShadowCompiledRules {
-        if let cached = compiledRulesStorage.withLock({ $0 }), cached.rules == rules {
-            return cached
+    // A policy load is the newest rule array. After the first policy load, only
+    // a policy load reports compile failures, because a submission can carry an
+    // older array that a slow-path item took before the load.
+    private func loadPolicy(_ rules: [FAARule]) {
+        compileReportTrigger = .policyLoad
+        let lookup = cachedOrCompiledRules(for: rules)
+        guard rules != reportedRules else { return }
+        reportCompileFailures(of: lookup.compiledRules)
+    }
+
+    private func compiledRules(forSubmitted rules: [FAARule]) -> CELShadowCompiledRules {
+        let lookup = cachedOrCompiledRules(for: rules)
+        guard case .newRulesInSubmission = compileReportTrigger,
+              case .compiled = lookup.origin,
+              rules != reportedRules else { return lookup.compiledRules }
+        reportCompileFailures(of: lookup.compiledRules)
+        return lookup.compiledRules
+    }
+
+    // Two entries keep the old and the new rule array during a policy change,
+    // when slow-path items carry the old array and hot-path items the new one.
+    private func cachedOrCompiledRules(for rules: [FAARule]) -> CELShadowCompiledRulesLookup {
+        if let cached = recentCompiledRules.first(where: { $0.rules == rules }) {
+            return CELShadowCompiledRulesLookup(compiledRules: cached, origin: .cache)
         }
         let compiled = compile(rules)
-        compiledRulesStorage.withLock { $0 = compiled }
-        metricsStorage.withLock { $0.shadowCompileFailureCount = UInt64(compiled.failures.count) }
-        for failure in compiled.failures {
+        recentCompiledRules = Array(([compiled] + recentCompiledRules).prefix(Self.recentCompiledRulesLimit))
+        return CELShadowCompiledRulesLookup(compiledRules: compiled, origin: .compiled)
+    }
+
+    private func reportCompileFailures(of compiledRules: CELShadowCompiledRules) {
+        reportedRules = compiledRules.rules
+        reportedFailuresStorage.withLock { $0 = compiledRules.failures }
+        metricsStorage.withLock { $0.shadowCompileFailureCount = UInt64(compiledRules.failures.count) }
+        for failure in compiledRules.failures {
             logger.error("CEL-SHADOW-COMPILE-FAILURE rule=\(failure.ruleID.uuidString, privacy: .public) stage=\(failure.stage, privacy: .public) error=\(failure.errorText, privacy: .public)")
         }
-        onCompileFailures(compiled.failures)
-        return compiled
+        onCompileFailures(compiledRules.failures)
     }
 
     private func compile(_ rules: [FAARule]) -> CELShadowCompiledRules {
@@ -214,6 +249,21 @@ private struct CELShadowCompiledRules {
     let rules: [FAARule]
     let policy: CELPolicy
     let failures: [CELShadowCompileFailure]
+}
+
+private struct CELShadowCompiledRulesLookup {
+    enum Origin {
+        case cache
+        case compiled
+    }
+
+    let compiledRules: CELShadowCompiledRules
+    let origin: Origin
+}
+
+private enum CELShadowCompileReportTrigger {
+    case newRulesInSubmission
+    case policyLoad
 }
 
 private struct CELShadowRuleSources {
