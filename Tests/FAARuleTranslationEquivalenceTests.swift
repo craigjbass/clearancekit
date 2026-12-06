@@ -47,7 +47,7 @@ struct FAARuleTranslationEquivalenceTests {
 
     // MARK: Rules
 
-    private static let handBuiltRules: [FAARule] = [
+    static let handBuiltRules: [FAARule] = [
         FAARule(protectedPathPrefix: "/eq/process-path", allowedProcessPaths: [pathAllowedTool.processPath]),
         FAARule(protectedPathPrefix: "/eq/exact-signature", allowedSignatures: [ProcessSignature(teamID: "TEAMTRUST1", signingID: "com.example.trusted")]),
         FAARule(protectedPathPrefix: "/eq/wildcard-signature", allowedSignatures: [
@@ -115,7 +115,7 @@ struct FAARuleTranslationEquivalenceTests {
         ),
     ]
 
-    private static let rules = faaPolicy + handBuiltRules
+    static let rules = faaPolicy + handBuiltRules
 
     // MARK: Paths
 
@@ -155,7 +155,7 @@ struct FAARuleTranslationEquivalenceTests {
 
     // MARK: Mapping
 
-    private struct Scenario: CustomStringConvertible {
+    struct Scenario: CustomStringConvertible {
         let path: String
         let secondaryPath: String?
         let reach: OperationReach
@@ -196,7 +196,7 @@ struct FAARuleTranslationEquivalenceTests {
         }
     }
 
-    private static func request(for scenario: Scenario) -> CELPolicyRequest {
+    static func request(for scenario: Scenario) -> CELPolicyRequest {
         let processAncestors = scenario.ancestors.map(celFacts)
         let responsibleAncestors = scenario.responsibleAncestors.map(celFacts)
         return CELPolicyRequest(
@@ -222,7 +222,7 @@ struct FAARuleTranslationEquivalenceTests {
         }
     }
 
-    private static var scenarios: [Scenario] {
+    static var scenarios: [Scenario] {
         var scenarios: [Scenario] = []
         for (pathIndex, path) in primaryPaths.enumerated() {
             let rotatedSecondaryPath = secondaryPaths[pathIndex % secondaryPaths.count]
