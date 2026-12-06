@@ -1,0 +1,90 @@
+struct CELProcessFacts: Sendable {
+    let path: String
+    let teamID: String
+    let signingID: String
+}
+
+private enum CELAncestryCache {
+    case notRead
+    case read([CELProcessFacts])
+}
+
+private enum CELContextFailure {
+    static let responsibleIsNull = "responsible process is null"
+}
+
+final class CELEvaluationContext {
+    let path: String
+    let access: CELAccessKind
+    let operation: String
+    private let process: CELProcessFacts
+    private let responsible: CELProcessFacts?
+    private let processAncestors: () -> [CELProcessFacts]
+    private let responsibleAncestors: () -> [CELProcessFacts]
+    private var processAncestryCache = CELAncestryCache.notRead
+    private var responsibleAncestryCache = CELAncestryCache.notRead
+
+    init(
+        path: String,
+        access: CELAccessKind,
+        operation: String,
+        process: CELProcessFacts,
+        processAncestors: @escaping () -> [CELProcessFacts],
+        responsible: CELProcessFacts?,
+        responsibleAncestors: @escaping () -> [CELProcessFacts]
+    ) {
+        self.path = path
+        self.access = access
+        self.operation = operation
+        self.process = process
+        self.processAncestors = processAncestors
+        self.responsible = responsible
+        self.responsibleAncestors = responsibleAncestors
+    }
+
+    var hasResponsible: Bool {
+        responsible != nil
+    }
+
+    func facts(of reference: CELProcessReference) -> Result<CELProcessFacts, CELError> {
+        switch reference {
+        case .process:
+            return .success(process)
+        case .responsible:
+            guard let responsible else {
+                return .failure(.evaluationFailed(CELContextFailure.responsibleIsNull))
+            }
+            return .success(responsible)
+        }
+    }
+
+    func ancestry(of reference: CELProcessReference) -> Result<[CELProcessFacts], CELError> {
+        switch reference {
+        case .process:
+            return .success(readProcessAncestry())
+        case .responsible:
+            guard responsible != nil else {
+                return .failure(.evaluationFailed(CELContextFailure.responsibleIsNull))
+            }
+            return .success(readResponsibleAncestry())
+        }
+    }
+
+    private func readProcessAncestry() -> [CELProcessFacts] {
+        if case .read(let ancestry) = processAncestryCache {
+            return ancestry
+        }
+        let ancestry = processAncestors()
+        processAncestryCache = .read(ancestry)
+        return ancestry
+    }
+
+    private func readResponsibleAncestry() -> [CELProcessFacts] {
+        if case .read(let ancestry) = responsibleAncestryCache {
+            return ancestry
+        }
+        let ancestry = responsibleAncestors()
+        responsibleAncestryCache = .read(ancestry)
+        return ancestry
+    }
+}

@@ -12,4 +12,5 @@ enum CELError: Error, Equatable, Sendable {
     case unknownFunction(String, CELSourceLocation)
     case typeMismatch(expected: CELType, found: CELType, CELSourceLocation)
     case unsupportedFeature(String, CELSourceLocation)
+    case evaluationFailed(String)
 }
