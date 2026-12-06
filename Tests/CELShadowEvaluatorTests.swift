@@ -305,6 +305,40 @@ struct CELShadowEvaluatorTests {
         #expect(harness.buffer.snapshot().map(\.celDecisionKind) == Array(repeating: CELShadowDecisionKind.noRuleApplies.rawValue, count: 2))
     }
 
+    @Test("a mismatch on a rule that failed to compile stores no CEL source")
+    func mismatchOnFailedRuleHasNoSource() {
+        let harness = makeHarness(compileRule: Self.compileFailing)
+
+        harness.submitAndDrain(submission(rules: [protectingRule()]))
+
+        let mismatches = harness.buffer.snapshot()
+        #expect(mismatches.count == 1)
+        #expect(mismatches.first?.celEvaluationSource == nil)
+        #expect(mismatches.first?.celAppliesSource == nil)
+    }
+
+    @Test("a mismatch stores a long CEL source truncated to the limit with the truncation marker")
+    func mismatchTruncatesLongSource() throws {
+        let longSource = String(repeating: "a", count: CELShadowMismatch.maximumSourceLength + 1)
+        let harness = makeHarness(compileRule: { rule in
+            CELCompiler.compile("ALLOW", expecting: .decision).map { compiled in
+                let longProgram = CELCompiledProgram(
+                    expression: compiled.expression,
+                    analysis: compiled.analysis,
+                    cost: compiled.cost,
+                    source: longSource
+                )
+                return Self.celRule(for: rule, evaluation: longProgram)
+            }
+        })
+
+        harness.submitAndDrain(submission(rules: [protectingRule()]))
+
+        let source = try #require(harness.buffer.snapshot().first?.celEvaluationSource)
+        let expected = "\(String(repeating: "a", count: CELShadowMismatch.maximumSourceLength))\(CELShadowMismatch.sourceTruncationMarker)"
+        #expect(source == expected)
+    }
+
     @Test("a rule over the cost limit is reported with the costLimit stage")
     func costLimitFailure() {
         let harness = makeHarness(compileRule: { _ in

@@ -8,6 +8,16 @@ import Foundation
 public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Sendable {
     public static var supportsSecureCoding: Bool { true }
 
+    public static let maximumSourceLength = 4_096
+    public static let sourceTruncationMarker = " … [truncated]"
+
+    public static func truncatedSource(_ source: String) -> String {
+        guard source.unicodeScalars.count > maximumSourceLength else { return source }
+        var truncated = String.UnicodeScalarView(source.unicodeScalars.prefix(maximumSourceLength))
+        truncated.append(contentsOf: sourceTruncationMarker.unicodeScalars)
+        return String(truncated)
+    }
+
     public let timestamp: Date
     public let correlationID: UUID
     public let ruleID: UUID
@@ -25,7 +35,7 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
     public let responsibleProcessPath: String
     public let responsibleProcessSignature: String
     public let celAppliesSource: String?
-    public let celEvaluationSource: String
+    public let celEvaluationSource: String?
 
     public init(
         timestamp: Date,
@@ -45,7 +55,7 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
         responsibleProcessPath: String,
         responsibleProcessSignature: String,
         celAppliesSource: String?,
-        celEvaluationSource: String
+        celEvaluationSource: String?
     ) {
         self.timestamp = timestamp
         self.correlationID = correlationID
@@ -86,8 +96,7 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
             let processPath = string("processPath"),
             let processSignature = string("processSignature"),
             let responsibleProcessPath = string("responsibleProcessPath"),
-            let responsibleProcessSignature = string("responsibleProcessSignature"),
-            let celEvaluationSource = string("celEvaluationSource")
+            let responsibleProcessSignature = string("responsibleProcessSignature")
         else { return nil }
         self.timestamp = timestamp
         self.correlationID = correlationID
@@ -106,7 +115,7 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
         self.responsibleProcessPath = responsibleProcessPath
         self.responsibleProcessSignature = responsibleProcessSignature
         self.celAppliesSource = string("celAppliesSource")
-        self.celEvaluationSource = celEvaluationSource
+        self.celEvaluationSource = string("celEvaluationSource")
         super.init()
     }
 
@@ -128,6 +137,6 @@ public final class CELShadowMismatch: NSObject, NSSecureCoding, @unchecked Senda
         coder.encode(responsibleProcessPath as NSString, forKey: "responsibleProcessPath")
         coder.encode(responsibleProcessSignature as NSString, forKey: "responsibleProcessSignature")
         coder.encode(celAppliesSource as NSString?, forKey: "celAppliesSource")
-        coder.encode(celEvaluationSource as NSString, forKey: "celEvaluationSource")
+        coder.encode(celEvaluationSource as NSString?, forKey: "celEvaluationSource")
     }
 }

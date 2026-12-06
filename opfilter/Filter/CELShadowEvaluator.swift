@@ -204,11 +204,13 @@ final class CELShadowEvaluator: @unchecked Sendable {
 
     private func compile(_ rules: [FAARule]) -> CELShadowCompiledRules {
         var celRules: [CELRule] = []
+        var sourcesByRuleID: [UUID: CELShadowRuleSources] = [:]
         var failures: [CELShadowCompileFailure] = []
         for rule in rules {
             switch compileRule(rule) {
             case .success(let celRule):
                 celRules.append(celRule)
+                sourcesByRuleID[celRule.id] = CELShadowRuleSources(celRule)
             case .failure(let error):
                 failures.append(CELShadowCompileFailure(
                     ruleID: rule.id,
@@ -218,7 +220,12 @@ final class CELShadowEvaluator: @unchecked Sendable {
                 ))
             }
         }
-        return CELShadowCompiledRules(rules: rules, policy: CELPolicy(rules: celRules), failures: failures)
+        return CELShadowCompiledRules(
+            rules: rules,
+            policy: CELPolicy(rules: celRules),
+            sourcesByRuleID: sourcesByRuleID,
+            failures: failures
+        )
     }
 
     // MARK: - Mismatch record
@@ -232,7 +239,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
         guard let ruleID = comparison.ruleID,
               let rule = submission.rules.first(where: { $0.id == ruleID }) else { return }
         let event = submission.event
-        let sources = celSources(of: rule, in: compiledRules)
+        let sources = compiledRules.sourcesByRuleID[rule.id] ?? .ruleFailedToCompile
         let processSignature = ProcessSignature(teamID: subject.process.teamID, signingID: subject.process.signingID).description
         let responsible = CELShadowResponsibleDescription(subject.responsibleProcess)
         let mismatch = CELShadowMismatch(
@@ -260,15 +267,6 @@ final class CELShadowEvaluator: @unchecked Sendable {
         onMismatch(mismatch)
     }
 
-    // A rule that failed compilation has no CEL rule, so the record shows the
-    // translator output that failed.
-    private func celSources(of rule: FAARule, in compiledRules: CELShadowCompiledRules) -> CELShadowRuleSources {
-        guard let celRule = compiledRules.policy.rules.first(where: { $0.id == rule.id }) else {
-            let translation = FAARuleTranslator.translate(rule)
-            return CELShadowRuleSources(appliesCondition: translation.appliesCondition, evaluation: translation.evaluation)
-        }
-        return CELShadowRuleSources(appliesCondition: celRule.appliesCondition?.source, evaluation: celRule.evaluation.source)
-    }
 }
 
 // MARK: - Supporting types
@@ -276,6 +274,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
 private struct CELShadowCompiledRules {
     let rules: [FAARule]
     let policy: CELPolicy
+    let sourcesByRuleID: [UUID: CELShadowRuleSources]
     let failures: [CELShadowCompileFailure]
 }
 
@@ -294,9 +293,24 @@ private enum CELShadowCompileReportTrigger {
     case policyLoad
 }
 
+// The sources are truncated one time per compiled rule array, so every
+// mismatch record of a rule shares one bounded string. A rule that failed to
+// compile has no source: the compile failure list names the rule.
 private struct CELShadowRuleSources {
+    static let ruleFailedToCompile = CELShadowRuleSources(appliesCondition: nil, evaluation: nil)
+
     let appliesCondition: String?
-    let evaluation: String
+    let evaluation: String?
+
+    private init(appliesCondition: String?, evaluation: String?) {
+        self.appliesCondition = appliesCondition
+        self.evaluation = evaluation
+    }
+
+    init(_ celRule: CELRule) {
+        appliesCondition = celRule.appliesCondition.map { CELShadowMismatch.truncatedSource($0.source) }
+        evaluation = CELShadowMismatch.truncatedSource(celRule.evaluation.source)
+    }
 }
 
 private struct CELShadowResponsibleDescription {

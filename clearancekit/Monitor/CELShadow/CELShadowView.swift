@@ -190,7 +190,13 @@ private struct CELShadowMismatchDetail: View {
                     if let appliesSource = mismatch.celAppliesSource {
                         codeBlock("Applies when", appliesSource)
                     }
-                    codeBlock("Decision", mismatch.celEvaluationSource)
+                    if let evaluationSource = mismatch.celEvaluationSource {
+                        codeBlock("Decision", evaluationSource)
+                    } else {
+                        Text("This rule could not be compiled for the new engine. See \"Rules that could not be compared\" for the reason.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 originalRuleSection
             }

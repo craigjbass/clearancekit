@@ -35,10 +35,11 @@ struct CELShadowMismatchCodingTests {
 
     @Test("absent optional fields stay nil after a round trip")
     func absentOptionalsStayNil() throws {
-        let decoded = try roundTrip(makeMismatch(secondaryPath: nil, celError: "cost limit", celAppliesSource: nil))
+        let decoded = try roundTrip(makeMismatch(secondaryPath: nil, celError: "cost limit", celAppliesSource: nil, celEvaluationSource: nil))
 
         #expect(decoded.secondaryPath == nil)
         #expect(decoded.celAppliesSource == nil)
+        #expect(decoded.celEvaluationSource == nil)
         #expect(decoded.celError == "cost limit")
     }
 
@@ -74,7 +75,7 @@ struct CELShadowMismatchCodingTests {
         return try #require(try NSKeyedUnarchiver.unarchivedObject(ofClasses: [CELShadowMismatch.self], from: archive) as? CELShadowMismatch)
     }
 
-    private func makeMismatch(secondaryPath: String?, celError: String?, celAppliesSource: String?) -> CELShadowMismatch {
+    private func makeMismatch(secondaryPath: String?, celError: String?, celAppliesSource: String?, celEvaluationSource: String? = "DENY") -> CELShadowMismatch {
         CELShadowMismatch(
             timestamp: Date(timeIntervalSince1970: 1_700_000_000),
             correlationID: UUID(),
@@ -93,7 +94,7 @@ struct CELShadowMismatchCodingTests {
             responsibleProcessPath: "/bin/zsh",
             responsibleProcessSignature: "unknown",
             celAppliesSource: celAppliesSource,
-            celEvaluationSource: "DENY"
+            celEvaluationSource: celEvaluationSource
         )
     }
 }
