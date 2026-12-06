@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import clearancekit
 
 extension Tag {
     @Tag static var benchmark: Self

@@ -1,5 +1,4 @@
 import Testing
-@testable import clearancekit
 
 @Suite("CEL type checker")
 struct CELTypeCheckerTests {

@@ -1,5 +1,4 @@
 import Testing
-@testable import clearancekit
 
 // Known deliberate deviations from the CEL language definition. The cases below match these:
 // - String ==, ordering, startsWith, endsWith and contains use Swift String semantics

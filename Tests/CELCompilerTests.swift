@@ -1,5 +1,4 @@
 import Testing
-@testable import clearancekit
 
 @Suite("CEL compiler")
 struct CELCompilerTests {

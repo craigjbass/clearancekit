@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import clearancekit
 
 @Suite("CEL analysis")
 struct CELAnalysisTests {

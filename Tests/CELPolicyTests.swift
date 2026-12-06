@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import clearancekit
 
 @Suite("CEL policy")
 struct CELPolicyTests {

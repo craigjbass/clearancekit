@@ -1,5 +1,4 @@
 import Testing
-@testable import clearancekit
 
 private struct SplitMix64: RandomNumberGenerator {
     private var state: UInt64
