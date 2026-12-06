@@ -14,5 +14,6 @@ struct XPCPushReceivers {
     let bundleUpdaterStore: BundleUpdaterStore
     let auditLogPrivacyStore: AuditLogPrivacyStore
     let auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore
+    let mcpQuietListToolsStore: MCPQuietListToolsStore
     let authorizationRequestWindow: AuthorizationRequestWindow
 }

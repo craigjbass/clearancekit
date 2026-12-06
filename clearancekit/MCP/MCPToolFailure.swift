@@ -19,6 +19,13 @@ enum MCPToolFailure: Error, Equatable {
     case userRuleNotFound(UUID)
     case wildcardResponsibleProcessCheck(ProcessSignature)
     case allowRiskNotAcknowledged(AllowRisk)
+    case quietEntryWithoutTarget
+    case quietEntryWithBothTargets
+    case wildcardQuietSignature(ProcessSignature)
+    case relativeQuietProcessPath(String)
+    case processAlreadyQuieted(QuietListEntry)
+    case userQuietEntryNotFound(UUID)
+    case quietListToolsDisabled
     case authenticationFailed
     case writeNotSaved(PolicyServiceError)
 
@@ -46,6 +53,20 @@ enum MCPToolFailure: Error, Equatable {
             return "The rule was not saved. The \(MCPParameter.responsibleProcessChecks.rawValue) entry \"\(entry.description)\" contains a wildcard. List each process by team ID and signing ID."
         case .allowRiskNotAcknowledged(let risk):
             return "The rule was not saved. It allows \(risk.subject). \(AllowRiskCopy.body(for: risk)) To save the rule anyway, call the tool again with \(MCPParameter.acknowledgeAllowRisk.rawValue): true."
+        case .quietEntryWithoutTarget:
+            return "The entry was not saved. Pass \(MCPParameter.signature.rawValue) or \(MCPParameter.processPath.rawValue)."
+        case .quietEntryWithBothTargets:
+            return "The entry was not saved. Pass \(MCPParameter.signature.rawValue) or \(MCPParameter.processPath.rawValue), not both."
+        case .wildcardQuietSignature(let signature):
+            return "The entry was not saved. The \(MCPParameter.signature.rawValue) \"\(signature.description)\" contains a wildcard. List each process by team ID and signing ID."
+        case .relativeQuietProcessPath(let path):
+            return "The entry was not saved. \(MCPParameter.processPath.rawValue) \"\(path)\" is not an absolute path."
+        case .processAlreadyQuieted(let entry):
+            return "The entry was not saved. The quiet list entry \(entry.id.uuidString) already quiets this process."
+        case .userQuietEntryNotFound(let id):
+            return "No user quiet entry with id \(id.uuidString). Only user quiet entries can be changed through MCP."
+        case .quietListToolsDisabled:
+            return "The quiet list tools are turned off. Only the user can turn them on, in ClearanceKit Setup."
         case .authenticationFailed:
             return "The change was not saved. The user did not confirm it with Touch ID or the password."
         case .writeNotSaved(let failure):

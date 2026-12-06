@@ -271,6 +271,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
     @objc public let suspectJailRulesData: NSData?
     @objc public let suspectBundleUpdaterSignaturesData: NSData?
     @objc public let suspectDisabledBaselineSigningIDsData: NSData?
+    @objc public let suspectFeatureFlagsData: NSData?
 
     public init(
         suspectRulesData: NSData?,
@@ -279,7 +280,8 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         suspectQuietListData: NSData?,
         suspectJailRulesData: NSData?,
         suspectBundleUpdaterSignaturesData: NSData?,
-        suspectDisabledBaselineSigningIDsData: NSData?
+        suspectDisabledBaselineSigningIDsData: NSData?,
+        suspectFeatureFlagsData: NSData?
     ) {
         self.suspectRulesData = suspectRulesData
         self.suspectAllowlistData = suspectAllowlistData
@@ -288,6 +290,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         self.suspectJailRulesData = suspectJailRulesData
         self.suspectBundleUpdaterSignaturesData = suspectBundleUpdaterSignaturesData
         self.suspectDisabledBaselineSigningIDsData = suspectDisabledBaselineSigningIDsData
+        self.suspectFeatureFlagsData = suspectFeatureFlagsData
         super.init()
     }
 
@@ -299,6 +302,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         self.suspectJailRulesData = coder.decodeObject(of: NSData.self, forKey: "suspectJailRulesData")
         self.suspectBundleUpdaterSignaturesData = coder.decodeObject(of: NSData.self, forKey: "suspectBundleUpdaterSignaturesData")
         self.suspectDisabledBaselineSigningIDsData = coder.decodeObject(of: NSData.self, forKey: "suspectDisabledBaselineSigningIDsData")
+        self.suspectFeatureFlagsData = coder.decodeObject(of: NSData.self, forKey: "suspectFeatureFlagsData")
         super.init()
     }
 
@@ -310,6 +314,7 @@ public class SignatureIssueNotification: NSObject, NSSecureCoding {
         coder.encode(suspectJailRulesData, forKey: "suspectJailRulesData")
         coder.encode(suspectBundleUpdaterSignaturesData, forKey: "suspectBundleUpdaterSignaturesData")
         coder.encode(suspectDisabledBaselineSigningIDsData, forKey: "suspectDisabledBaselineSigningIDsData")
+        coder.encode(suspectFeatureFlagsData, forKey: "suspectFeatureFlagsData")
     }
 }
 
@@ -518,6 +523,10 @@ public protocol ServiceProtocol {
     // JSON-encoded AuditLogAllowDecisions) and pushes the setting to all GUI
     // clients. The reply is a JSON-encoded AuditLogAllowDecisionsChangeOutcome.
     func setAuditLogAllowDecisions(_ allowDecisionsData: NSData, withReply reply: @escaping (NSData) -> Void)
+    // Sets whether the MCP server exposes the quiet list tools (a JSON-encoded
+    // MCPQuietListToolsAccess) and pushes the value to all GUI clients. The
+    // reply is a JSON-encoded MCPQuietListToolsChangeOutcome.
+    func setMCPQuietListToolsAccess(_ accessData: NSData, withReply reply: @escaping (NSData) -> Void)
 }
 
 // MARK: - Client Protocol (exported by the GUI app for opfilter callbacks)
@@ -585,6 +594,10 @@ public protocol ClientProtocol {
     // Opfilter pushes the JSON-encoded AuditLogAllowDecisionsSetting on connect
     // and whenever the managed or the user value changes.
     func auditLogAllowDecisionsUpdated(_ settingData: NSData)
+    // Opfilter pushes the JSON-encoded MCPQuietListToolsAccess on connect and
+    // whenever it changes. The GUI MCP server lists and runs the quiet list
+    // tools only when the value is enabled.
+    func mcpQuietListToolsAccessUpdated(_ accessData: NSData)
     /// Opfilter calls this to request a Touch ID authorization decision from
     /// the GUI. The GUI must respond with `true` (allow and open a session)
     /// or `false` (deny) within `remainingSeconds`, otherwise opfilter fails

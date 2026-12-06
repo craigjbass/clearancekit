@@ -111,6 +111,43 @@ struct MCPArgumentsTests {
         }
     }
 
+    @Test("a single signature is parsed")
+    func singleSignatureIsParsed() throws {
+        let arguments = MCPArguments(["signature": .string("TEAM1:com.example.app")])
+
+        #expect(try arguments.optionalSignature(.signature) == ProcessSignature(teamID: "TEAM1", signingID: "com.example.app"))
+    }
+
+    @Test("a single signature with an empty team ID gets the Apple team ID")
+    func singleSignatureWithEmptyTeamIsApple() throws {
+        let arguments = MCPArguments(["signature": .string(":com.apple.Foo")])
+
+        #expect(try arguments.optionalSignature(.signature) == ProcessSignature(teamID: appleTeamID, signingID: "com.apple.Foo"))
+    }
+
+    @Test("an absent single signature is nil")
+    func absentSingleSignatureIsNil() throws {
+        #expect(try MCPArguments([:]).optionalSignature(.signature) == nil)
+    }
+
+    @Test("a single signature without a colon is refused")
+    func singleSignatureWithoutColonIsRefused() {
+        let arguments = MCPArguments(["signature": .string("com.example.app")])
+
+        #expect(throws: MCPToolFailure.malformedSignature(.signature, entry: "com.example.app")) {
+            try arguments.optionalSignature(.signature)
+        }
+    }
+
+    @Test("a single signature that is not a string is refused")
+    func nonStringSingleSignatureIsRefused() {
+        let arguments = MCPArguments(["signature": .array([.string("TEAM1:com.example.app")])])
+
+        #expect(throws: MCPToolFailure.wrongParameterType(.signature, expected: .string, received: "array")) {
+            try arguments.optionalSignature(.signature)
+        }
+    }
+
     @Test("an unknown double_star_parent_matching value is refused")
     func unknownDoubleStarParentMatchingIsRefused() {
         let arguments = MCPArguments(["double_star_parent_matching": .string("sometimes")])

@@ -300,7 +300,8 @@ jail=\(server.isJailEnabled ? "on" : "off", privacy: .public) \
 mcp=\(policyRepository.mcpEnabled ? "on" : "off", privacy: .public) \
 bundleProtection=\(policyRepository.bundleProtectionEnabled ? "on" : "off", privacy: .public) \
 advancedMode=\(policyRepository.advancedModeEnabled ? "on" : "off", privacy: .public) \
-auditLogAllowDecisions=\(policyRepository.auditLogAllowDecisionsSetting().effectiveAllowDecisions.rawValue, privacy: .public)
+auditLogAllowDecisions=\(policyRepository.auditLogAllowDecisionsSetting().effectiveAllowDecisions.rawValue, privacy: .public) \
+mcpQuietListTools=\(policyRepository.mcpQuietListToolsAccess.rawValue, privacy: .public)
 """)
 
 dispatchMain()

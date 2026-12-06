@@ -79,6 +79,19 @@ typealias PolicyDatabaseProtocol = UserRuleStore
 
 // MARK: - PolicyRepository
 
+// A missing feature flag gives the protective value of that flag.
+private enum MissingFeatureFlagValue {
+    case off
+    case on
+
+    var isEnabled: Bool {
+        switch self {
+        case .off: false
+        case .on: true
+        }
+    }
+}
+
 private extension PolicyRepository.State {
     var hasPendingSignatureIssue: Bool {
         pendingSuspectUserRules != nil
@@ -88,6 +101,70 @@ private extension PolicyRepository.State {
             || pendingSuspectUserJailRules != nil
             || pendingSuspectBundleUpdaterSignatures != nil
             || pendingSuspectUserDisabledBaselineSigningIDs != nil
+            || pendingSuspectFeatureFlags != nil
+    }
+
+    var mcpEnabled: Bool {
+        isFeatureFlagEnabled(FeatureFlagID.mcpServerEnabled, whenMissing: .off)
+    }
+
+    var bundleProtectionEnabled: Bool {
+        isFeatureFlagEnabled(FeatureFlagID.bundleProtectionEnabled, whenMissing: .on)
+    }
+
+    var advancedModeEnabled: Bool {
+        isFeatureFlagEnabled(FeatureFlagID.advancedModeEnabled, whenMissing: .off)
+    }
+
+    var celShadowModeEnabled: Bool {
+        isFeatureFlagEnabled(FeatureFlagID.celShadowModeEnabled, whenMissing: .off)
+    }
+
+    var userAuditLogSensitiveFields: AuditLogSensitiveFields {
+        isFeatureFlagEnabled(FeatureFlagID.auditLogSensitiveFieldsPublic, whenMissing: .off) ? .visible : .redacted
+    }
+
+    var userAuditLogAllowDecisions: AuditLogAllowDecisions {
+        isFeatureFlagEnabled(FeatureFlagID.auditLogAllowDecisionsLogged, whenMissing: .off) ? .logged : .omitted
+    }
+
+    var mcpQuietListToolsAccess: MCPQuietListToolsAccess {
+        isFeatureFlagEnabled(FeatureFlagID.mcpQuietListToolsEnabled, whenMissing: .off) ? .enabled : .disabled
+    }
+
+    private func isFeatureFlagEnabled(_ id: UUID, whenMissing missingValue: MissingFeatureFlagValue) -> Bool {
+        guard let flag = featureFlags.first(where: { $0.id == id }) else { return missingValue.isEnabled }
+        return flag.enabled
+    }
+
+    /// AR-19: a table that protects as well as allows stays in force with no
+    /// allow criteria while it is suspect. Suspect user rules get the same
+    /// treatment in `mergedRules`, from the pending rules.
+    mutating func applyFailClosedValuesForSuspectTables() {
+        if let rules = pendingSuspectUserJailRules {
+            userJailRules = rules.map(\.lockedDown)
+            logger.fault("PolicyRepository: Keeping \(rules.count) suspect jail rule(s) applied with no allowed paths")
+        }
+        if pendingSuspectUserDisabledBaselineSigningIDs != nil {
+            userDisabledBaselineSigningIDs = Set(baselineAllowlist.map(\.signingID))
+            logger.fault("PolicyRepository: Disabling every baseline allowlist entry while the user disabled baseline list is suspect")
+        }
+        if pendingSuspectFeatureFlags != nil {
+            // Disable MCP (safe default), keep bundle protection ON (the
+            // kill-switch defaults to maximum protection), and turn advanced
+            // mode and CEL shadow mode OFF (matches first-launch default). The
+            // audit log flags are left out, so the audit log redacts the
+            // sensitive fields and writes denied accesses only. The MCP quiet
+            // list tools flag is left out, so the quiet list tools stay
+            // disabled.
+            featureFlags = [
+                FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: PolicyRepository.mcpServerFlagName, enabled: false),
+                FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: PolicyRepository.bundleProtectionFlagName, enabled: true),
+                FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: PolicyRepository.advancedModeFlagName, enabled: false),
+                FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: PolicyRepository.celShadowModeFlagName, enabled: false),
+            ]
+            logger.warning("PolicyRepository: Using the protective feature flags while the feature flag table is suspect")
+        }
     }
 
     var disabledBaselineAllowlist: DisabledBaselineAllowlist {
@@ -125,15 +202,10 @@ final class PolicyRepository: @unchecked Sendable {
         var pendingSuspectUserJailRules: [JailRule]?
         var pendingSuspectBundleUpdaterSignatures: [BundleUpdaterSignature]?
         var pendingSuspectUserDisabledBaselineSigningIDs: [String]?
+        var pendingSuspectFeatureFlags: [FeatureFlag]?
         var featureFlags: [FeatureFlag] = []
-        var mcpEnabled: Bool = false
-        var bundleProtectionEnabled: Bool = true
-        var advancedModeEnabled: Bool = false
-        var celShadowModeEnabled: Bool = false
         var managedAuditLogSensitiveFields: AuditLogSensitiveFields?
-        var userAuditLogSensitiveFields: AuditLogSensitiveFields = .redacted
         var managedAuditLogAllowDecisions: AuditLogAllowDecisions?
-        var userAuditLogAllowDecisions: AuditLogAllowDecisions = .omitted
         var bundleUpdaterSignatures: [BundleUpdaterSignature] = []
     }
 
@@ -166,97 +238,38 @@ final class PolicyRepository: @unchecked Sendable {
         initialState.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
         initialState.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
 
-        switch database.loadUserRulesResult() {
-        case .ok(let rules):
-            initialState.userRules = rules
-        case .suspect(let rules):
-            initialState.pendingSuspectUserRules = rules
-            logger.warning("PolicyRepository: Signature issue for user_rules — awaiting GUI resolution")
-        }
-
-        switch database.loadUserAllowlistResult() {
-        case .ok(let entries):
-            initialState.userAllowlist = entries
-        case .suspect(let entries):
-            initialState.pendingSuspectUserAllowlist = entries
-            logger.warning("PolicyRepository: Signature issue for user_allowlist — awaiting GUI resolution")
-        }
-
-        switch database.loadUserAncestorAllowlistResult() {
-        case .ok(let entries):
-            initialState.userAncestorAllowlist = entries
-        case .suspect(let entries):
-            // Ancestor allowlist entries bypass all policy rules, so the suspect
-            // entries stay out of the filter until the GUI approves them.
-            initialState.pendingSuspectUserAncestorAllowlist = entries
-            logger.warning("PolicyRepository: Signature issue for user_ancestor_allowlist — \(entries.count) suspect entry/entries not applied, awaiting GUI resolution")
-        }
-
-        switch database.loadUserQuietListResult() {
-        case .ok(let entries):
-            initialState.userQuietList = entries
-        case .suspect(let entries):
-            initialState.pendingSuspectUserQuietList = entries
-            logger.warning("PolicyRepository: Signature issue for user_quiet_list — \(entries.count) suspect entry/entries not applied, awaiting GUI resolution")
-        }
-
-        switch database.loadUserJailRulesResult() {
-        case .ok(let rules):
-            initialState.userJailRules = rules
-        case .suspect(let rules):
-            initialState.userJailRules = rules.map(\.lockedDown)
-            initialState.pendingSuspectUserJailRules = rules
-            logger.fault("PolicyRepository: Signature issue for user_jail_rules — keeping \(rules.count) suspect rule(s) applied with no allowed paths, awaiting GUI resolution")
-        }
-
-        switch database.loadFeatureFlagsResult() {
-        case .ok(let flags):
-            initialState.featureFlags = flags
-            initialState.mcpEnabled = flags.first(where: { $0.id == FeatureFlagID.mcpServerEnabled })?.enabled ?? false
-            initialState.bundleProtectionEnabled = flags.first(where: { $0.id == FeatureFlagID.bundleProtectionEnabled })?.enabled ?? true
-            initialState.advancedModeEnabled = flags.first(where: { $0.id == FeatureFlagID.advancedModeEnabled })?.enabled ?? false
-            initialState.celShadowModeEnabled = flags.first(where: { $0.id == FeatureFlagID.celShadowModeEnabled })?.enabled ?? false
-            initialState.userAuditLogSensitiveFields = auditLogSensitiveFields(from: flags)
-            initialState.userAuditLogAllowDecisions = auditLogAllowDecisions(from: flags)
-        case .suspect:
-            // Signature failure on feature flags: disable MCP (safe default),
-            // keep bundle protection ON (kill-switch should default to maximum
-            // protection if the row is missing or tampered with), and turn
-            // advanced mode OFF (matches first-launch default). The audit log
-            // flags are left out, so the audit log redacts the sensitive fields
-            // and writes denied accesses only.
-            logger.warning("PolicyRepository: Signature issue for feature_flags — disabling MCP server, leaving bundle protection enabled, disabling advanced mode, redacting audit log paths, omitting audit log allow decisions")
-            initialState.featureFlags = [
-                FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: false),
-                FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: true),
-                FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: false),
-                FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: false),
-            ]
-            initialState.mcpEnabled = false
-            initialState.bundleProtectionEnabled = true
-            initialState.advancedModeEnabled = false
-            initialState.celShadowModeEnabled = false
-        }
-
-        switch database.loadUserDisabledBaselineSigningIDsResult() {
-        case .ok(let signingIDs):
-            initialState.userDisabledBaselineSigningIDs = Set(signingIDs)
-        case .suspect(let signingIDs):
-            initialState.userDisabledBaselineSigningIDs = Set(baselineAllowlist.map(\.signingID))
-            initialState.pendingSuspectUserDisabledBaselineSigningIDs = signingIDs
-            logger.fault("PolicyRepository: Signature issue for user_disabled_baseline_allowlist — ignoring \(signingIDs.count) suspect signing ID(s) and disabling every baseline entry, awaiting GUI resolution")
-        }
-
-        switch database.loadBundleUpdaterSignaturesResult() {
-        case .ok(let signatures):
-            initialState.bundleUpdaterSignatures = signatures
-        case .suspect(let signatures):
-            initialState.pendingSuspectBundleUpdaterSignatures = signatures
-            logger.warning("PolicyRepository: Signature issue for bundle_updater_signatures — \(signatures.count) suspect signature(s) not applied, awaiting GUI resolution")
-        }
+        // A suspect table stays out of the filter until the GUI resolves the
+        // signature issue. Ancestor allowlist entries bypass all policy rules,
+        // so they never become active without that approval.
+        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.userRules, activeValue: { $0 }, suspect: \.pendingSuspectUserRules, into: &initialState)
+        Self.loadSignedTable(database.loadUserAllowlistResult(), table: "user_allowlist", active: \.userAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAllowlist, into: &initialState)
+        Self.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAncestorAllowlist, into: &initialState)
+        Self.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, activeValue: { $0 }, suspect: \.pendingSuspectUserQuietList, into: &initialState)
+        Self.loadSignedTable(database.loadUserJailRulesResult(), table: "user_jail_rules", active: \.userJailRules, activeValue: { $0 }, suspect: \.pendingSuspectUserJailRules, into: &initialState)
+        Self.loadSignedTable(database.loadFeatureFlagsResult(), table: "feature_flags", active: \.featureFlags, activeValue: { $0 }, suspect: \.pendingSuspectFeatureFlags, into: &initialState)
+        Self.loadSignedTable(database.loadUserDisabledBaselineSigningIDsResult(), table: "user_disabled_baseline_allowlist", active: \.userDisabledBaselineSigningIDs, activeValue: { Set($0) }, suspect: \.pendingSuspectUserDisabledBaselineSigningIDs, into: &initialState)
+        Self.loadSignedTable(database.loadBundleUpdaterSignaturesResult(), table: "bundle_updater_signatures", active: \.bundleUpdaterSignatures, activeValue: { $0 }, suspect: \.pendingSuspectBundleUpdaterSignatures, into: &initialState)
+        initialState.applyFailClosedValuesForSuspectTables()
 
         self.storage = OSAllocatedUnfairLock(initialState: initialState)
         self.database = database
+    }
+
+    private static func loadSignedTable<Row, ActiveValue>(
+        _ result: DatabaseLoadResult<Row>,
+        table: String,
+        active: WritableKeyPath<State, ActiveValue>,
+        activeValue: ([Row]) -> ActiveValue,
+        suspect: WritableKeyPath<State, [Row]?>,
+        into state: inout State
+    ) {
+        switch result {
+        case .ok(let rows):
+            state[keyPath: active] = activeValue(rows)
+        case .suspect(let rows):
+            state[keyPath: suspect] = rows
+            logger.warning("PolicyRepository: Signature issue for \(table, privacy: .public) — \(rows.count, privacy: .public) suspect row(s), awaiting GUI resolution")
+        }
     }
 
     // MARK: - Resync
@@ -530,18 +543,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setMCPEnabled(_ enabled: Bool) {
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.mcpEnabled = enabled
-            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.mcpServerEnabled }) {
-                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: enabled)
-            } else {
-                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: enabled))
-            }
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        let flag = FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: Self.mcpServerFlagName, enabled: enabled)
+        saveFeatureFlag(flag)
     }
 
     var bundleProtectionEnabled: Bool {
@@ -549,18 +552,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setBundleProtectionEnabled(_ enabled: Bool) {
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.bundleProtectionEnabled = enabled
-            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.bundleProtectionEnabled }) {
-                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: enabled)
-            } else {
-                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: enabled))
-            }
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        let flag = FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: Self.bundleProtectionFlagName, enabled: enabled)
+        saveFeatureFlag(flag)
     }
 
     var celShadowModeEnabled: Bool {
@@ -568,18 +561,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setCELShadowModeEnabled(_ enabled: Bool) {
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.celShadowModeEnabled = enabled
-            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.celShadowModeEnabled }) {
-                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: enabled)
-            } else {
-                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: enabled))
-            }
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        let flag = FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: Self.celShadowModeFlagName, enabled: enabled)
+        saveFeatureFlag(flag)
     }
 
     var advancedModeEnabled: Bool {
@@ -587,15 +570,20 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setAdvancedModeEnabled(_ enabled: Bool) {
+        let flag = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: Self.advancedModeFlagName, enabled: enabled)
+        saveFeatureFlag(flag)
+    }
+
+    fileprivate static let mcpServerFlagName = "mcp_server_enabled"
+    fileprivate static let bundleProtectionFlagName = "bundle_protection_enabled"
+    fileprivate static let advancedModeFlagName = "advanced_mode_enabled"
+    fileprivate static let celShadowModeFlagName = "cel_shadow_mode_enabled"
+
+    private func saveFeatureFlag(_ flag: FeatureFlag) {
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
         let flags = storage.withLock { state -> [FeatureFlag] in
-            state.advancedModeEnabled = enabled
-            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.advancedModeEnabled }) {
-                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: enabled)
-            } else {
-                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: enabled))
-            }
+            state.featureFlags.replaceOrAppend(flag)
             return state.featureFlags
         }
         database.saveFeatureFlags(flags)
@@ -618,15 +606,7 @@ final class PolicyRepository: @unchecked Sendable {
             name: Self.auditLogSensitiveFieldsFlagName,
             enabled: sensitiveFields == .visible
         )
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.userAuditLogSensitiveFields = sensitiveFields
-            state.featureFlags.removeAll { $0.id == FeatureFlagID.auditLogSensitiveFieldsPublic }
-            state.featureFlags.append(flag)
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        saveFeatureFlag(flag)
     }
 
     func encodedAuditLogPrivacySetting() -> NSData {
@@ -655,15 +635,7 @@ final class PolicyRepository: @unchecked Sendable {
             name: Self.auditLogAllowDecisionsFlagName,
             enabled: allowDecisions == .logged
         )
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.userAuditLogAllowDecisions = allowDecisions
-            state.featureFlags.removeAll { $0.id == FeatureFlagID.auditLogAllowDecisionsLogged }
-            state.featureFlags.append(flag)
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        saveFeatureFlag(flag)
     }
 
     func encodedAuditLogAllowDecisionsSetting() -> NSData {
@@ -674,6 +646,30 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     private static let auditLogAllowDecisionsFlagName = "audit_log_allow_decisions_logged"
+
+    // MARK: - MCP quiet list tools
+
+    var mcpQuietListToolsAccess: MCPQuietListToolsAccess {
+        storage.withLock { $0.mcpQuietListToolsAccess }
+    }
+
+    func setMCPQuietListToolsAccess(_ access: MCPQuietListToolsAccess) {
+        let flag = FeatureFlag(
+            id: FeatureFlagID.mcpQuietListToolsEnabled,
+            name: Self.mcpQuietListToolsFlagName,
+            enabled: access == .enabled
+        )
+        saveFeatureFlag(flag)
+    }
+
+    func encodedMCPQuietListToolsAccess() -> NSData {
+        guard let data = try? JSONEncoder().encode(mcpQuietListToolsAccess) else {
+            fatalError("PolicyRepository: Failed to encode MCP quiet list tools access — this is a bug")
+        }
+        return data as NSData
+    }
+
+    private static let mcpQuietListToolsFlagName = "mcp_quiet_list_tools_enabled"
 
     // MARK: - Bundle updater signatures
 
@@ -719,7 +715,8 @@ final class PolicyRepository: @unchecked Sendable {
                 suspectQuietListData: encodedSuspectRows(state.pendingSuspectUserQuietList ?? []),
                 suspectJailRulesData: encodedSuspectRows(state.pendingSuspectUserJailRules ?? []),
                 suspectBundleUpdaterSignaturesData: encodedSuspectRows(state.pendingSuspectBundleUpdaterSignatures ?? []),
-                suspectDisabledBaselineSigningIDsData: encodedSuspectRows(state.pendingSuspectUserDisabledBaselineSigningIDs ?? [])
+                suspectDisabledBaselineSigningIDsData: encodedSuspectRows(state.pendingSuspectUserDisabledBaselineSigningIDs ?? []),
+                suspectFeatureFlagsData: encodedSuspectRows(state.pendingSuspectFeatureFlags ?? [])
             )
         }
     }
@@ -737,7 +734,8 @@ final class PolicyRepository: @unchecked Sendable {
                 userQuietList: tableReplacement(forSuspect: state.pendingSuspectUserQuietList, decision: decision),
                 userJailRules: tableReplacement(forSuspect: state.pendingSuspectUserJailRules, decision: decision),
                 bundleUpdaterSignatures: tableReplacement(forSuspect: state.pendingSuspectBundleUpdaterSignatures, decision: decision),
-                userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision)
+                userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision),
+                featureFlags: tableReplacement(forSuspect: state.pendingSuspectFeatureFlags, decision: decision)
             )
             state.apply(resolution)
             return resolution
@@ -837,6 +835,7 @@ private extension PolicyRepository.State {
         if case .replace(let rules) = resolution.userJailRules { userJailRules = rules }
         if case .replace(let signatures) = resolution.bundleUpdaterSignatures { bundleUpdaterSignatures = signatures }
         if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs { userDisabledBaselineSigningIDs = Set(signingIDs) }
+        if case .replace(let flags) = resolution.featureFlags { featureFlags = flags }
         pendingSuspectUserRules = nil
         pendingSuspectUserAllowlist = nil
         pendingSuspectUserAncestorAllowlist = nil
@@ -844,6 +843,7 @@ private extension PolicyRepository.State {
         pendingSuspectUserJailRules = nil
         pendingSuspectBundleUpdaterSignatures = nil
         pendingSuspectUserDisabledBaselineSigningIDs = nil
+        pendingSuspectFeatureFlags = nil
     }
 }
 
@@ -854,12 +854,12 @@ private func encodedSuspectRows<Row: Encodable>(_ rows: [Row]) -> NSData {
     return data as NSData
 }
 
-private func auditLogSensitiveFields(from flags: [FeatureFlag]) -> AuditLogSensitiveFields {
-    let isPublic = flags.first { $0.id == FeatureFlagID.auditLogSensitiveFieldsPublic }?.enabled ?? false
-    return isPublic ? .visible : .redacted
-}
-
-private func auditLogAllowDecisions(from flags: [FeatureFlag]) -> AuditLogAllowDecisions {
-    let isLogged = flags.first { $0.id == FeatureFlagID.auditLogAllowDecisionsLogged }?.enabled ?? false
-    return isLogged ? .logged : .omitted
+private extension Array where Element == FeatureFlag {
+    mutating func replaceOrAppend(_ flag: FeatureFlag) {
+        guard let index = firstIndex(where: { $0.id == flag.id }) else {
+            append(flag)
+            return
+        }
+        self[index] = flag
+    }
 }

@@ -15,6 +15,8 @@ enum MCPParameter: String {
     case doubleStarParentMatching = "double_star_parent_matching"
     case responsibleProcessChecks = "responsible_process_checks"
     case acknowledgeAllowRisk = "acknowledge_allow_risk"
+    case signature
+    case processPath = "process_path"
 }
 
 enum MCPParameterType: String {

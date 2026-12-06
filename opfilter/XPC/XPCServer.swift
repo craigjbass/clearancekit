@@ -464,6 +464,18 @@ final class XPCServer: NSObject, @unchecked Sendable {
         return .applied
     }
 
+    // MARK: - MCP quiet list tools mutations
+
+    fileprivate func setMCPQuietListToolsAccess(_ access: MCPQuietListToolsAccess) -> MCPQuietListToolsChangeOutcome {
+        guard let context else {
+            logger.error("XPCServer: setMCPQuietListToolsAccess rejected — the server is not configured yet")
+            return .serviceNotConfigured
+        }
+        context.policyRepository.setMCPQuietListToolsAccess(access)
+        broadcaster.broadcastToAllClients { $0.mcpQuietListToolsAccessUpdated(context.policyRepository.encodedMCPQuietListToolsAccess()) }
+        return .applied
+    }
+
     // MARK: - Jailed process query
 
     /// Sends the active jailed processes to each client that began the stream.
@@ -545,14 +557,9 @@ final class XPCServer: NSObject, @unchecked Sendable {
         applyPolicyToFilter()
         applyAllowlistToFilter()
         applyJailRulesToFilter()
-        let repository = context.policyRepository
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(repository.encodedUserRules()) }
-        broadcaster.broadcastToAllClients { $0.userAllowlistUpdated(repository.encodedUserAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.userAncestorAllowlistUpdated(repository.encodedUserAncestorAllowlist()) }
-        broadcaster.broadcastToAllClients { $0.quietListUpdated(repository.encodedUserQuietList()) }
-        broadcaster.broadcastToAllClients { $0.userJailRulesUpdated(repository.encodedUserJailRules()) }
-        broadcaster.broadcastToAllClients { $0.bundleUpdaterSignaturesUpdated(repository.encodedBundleUpdaterSignatures()) }
-        broadcaster.broadcastToAllClients { $0.disabledBaselineAllowlistUpdated(repository.encodedDisabledBaselineAllowlist()) }
+        context.faaInteractor.bundleProtectionSettingChanged()
+        context.adapter.clearCache()
+        broadcaster.broadcastToAllClients { pushPolicySnapshot(to: $0, context: context) }
     }
 
     // MARK: - Resync
@@ -620,6 +627,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist())
         proxy.auditLogPrivacyUpdated(context.policyRepository.encodedAuditLogPrivacySetting())
         proxy.auditLogAllowDecisionsUpdated(context.policyRepository.encodedAuditLogAllowDecisionsSetting())
+        proxy.mcpQuietListToolsAccessUpdated(context.policyRepository.encodedMCPQuietListToolsAccess())
         proxy.serviceReady(true)
     }
 }
@@ -1160,6 +1168,32 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             reply(encodedAuditLogAllowDecisionsChangeOutcome(outcome))
         }
     }
+
+    func setMCPQuietListToolsAccess(_ accessData: NSData, withReply reply: @escaping (NSData) -> Void) {
+        guard let server else {
+            reply(encodedMCPQuietListToolsChangeOutcome(.serviceNotConfigured)); return
+        }
+        let access: MCPQuietListToolsAccess
+        do {
+            access = try JSONDecoder().decode(MCPQuietListToolsAccess.self, from: accessData as Data)
+        } catch let error as DecodingError {
+            logger.error("XPCServer: setMCPQuietListToolsAccess rejected — the request does not decode: \(String(describing: error), privacy: .private)")
+            reply(encodedMCPQuietListToolsChangeOutcome(.malformedRequest)); return
+        } catch {
+            fatalError("XPCServer: JSONDecoder threw an error that is not a DecodingError: \(error)")
+        }
+        server.serverQueue.async {
+            let outcome = server.setMCPQuietListToolsAccess(access)
+            reply(encodedMCPQuietListToolsChangeOutcome(outcome))
+        }
+    }
+}
+
+private func encodedMCPQuietListToolsChangeOutcome(_ outcome: MCPQuietListToolsChangeOutcome) -> NSData {
+    guard let data = try? JSONEncoder().encode(outcome) else {
+        fatalError("XPCServer: Failed to encode an MCP quiet list tools change outcome — this is a bug")
+    }
+    return data as NSData
 }
 
 private func encodedAuditLogAllowDecisionsChangeOutcome(_ outcome: AuditLogAllowDecisionsChangeOutcome) -> NSData {

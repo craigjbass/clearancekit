@@ -26,11 +26,13 @@ struct SignatureIssueResolution {
     let userJailRules: TableReplacement<JailRule>
     let bundleUpdaterSignatures: TableReplacement<BundleUpdaterSignature>
     let userDisabledBaselineSigningIDs: TableReplacement<String>
+    let featureFlags: TableReplacement<FeatureFlag>
 }
 
 /// Suspect contents for one table, or nil when the table verified.
 /// Approve writes the suspect contents back with a new signature. Reject
-/// discards them and writes an empty table.
+/// discards them and writes an empty table. An empty feature flag table
+/// gives the protective value of each flag.
 func tableReplacement<Row>(
     forSuspect suspectRows: [Row]?,
     decision: SignatureIssueDecision

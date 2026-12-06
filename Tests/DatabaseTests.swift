@@ -54,6 +54,10 @@ private final class FakeEpochRatchetStore: EpochRatchetStore, @unchecked Sendabl
     func replaceStoredEpoch(_ storedEpoch: StoredEpoch, forTable table: String) {
         lock.withLock { epochs[table] = storedEpoch }
     }
+
+    func removeAllEpochs() throws(KeychainItemRemovalFailure) {
+        lock.withLock { epochs.removeAll() }
+    }
 }
 
 private struct FakeSigningKeyMigration: SigningKeyMigration {
@@ -62,6 +66,8 @@ private struct FakeSigningKeyMigration: SigningKeyMigration {
     func rotateKey() {}
     func createKeyIfMissing() throws {}
     func recordCurrentAclVersion() {}
+    func removeSigningKey() throws(KeychainItemRemovalFailure) {}
+    func removeAclVersion() throws(KeychainItemRemovalFailure) {}
 }
 
 private struct DatabaseFixture {
@@ -371,7 +377,8 @@ struct DatabaseTests {
             userQuietList: .keep,
             userJailRules: .keep,
             bundleUpdaterSignatures: .keep,
-            userDisabledBaselineSigningIDs: .keep
+            userDisabledBaselineSigningIDs: .keep,
+            featureFlags: .keep
         ))
 
         #expect(loadedRows(database.loadUserRulesResult()) == originalRules)
@@ -396,7 +403,8 @@ struct DatabaseTests {
             userQuietList: .replace([]),
             userJailRules: .replace(jailRules),
             bundleUpdaterSignatures: .replace(updaters),
-            userDisabledBaselineSigningIDs: .replace([])
+            userDisabledBaselineSigningIDs: .replace([]),
+            featureFlags: .keep
         ))
         let reopened = fixture.openDatabase()
 
@@ -426,7 +434,8 @@ struct DatabaseTests {
             userQuietList: .keep,
             userJailRules: .keep,
             bundleUpdaterSignatures: .keep,
-            userDisabledBaselineSigningIDs: .keep
+            userDisabledBaselineSigningIDs: .keep,
+            featureFlags: .keep
         ))
 
         #expect(isOK(fixture.openDatabase().loadUserRulesResult()))

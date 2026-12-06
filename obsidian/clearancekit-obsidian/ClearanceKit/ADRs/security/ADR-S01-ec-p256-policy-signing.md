@@ -63,3 +63,12 @@ The signature warning now covers the user jail rules, ancestor allowlist, quiet 
 - Reject writes each suspect table as empty.
 - A table that verified keeps its rows in both cases.
 - `SignatureIssueNotification` has one optional key for each new table, so an older app and an older opfilter still decode it (AR-16).
+
+## Update 2026-12-06: feature flags in the signature warning
+
+A suspect `feature_flags` table is now part of the signature warning. Before this update, a suspect `feature_flags` table kept its fail-closed defaults until the next flag change re-signed it, and the warning did not show it.
+
+- Until the user decides, the MCP server is off, bundle protection is on, advanced mode is off, the audit log redacts sensitive fields and omits allow decisions.
+- Approve re-signs the suspect flags as they are and applies them.
+- Reject writes an empty `feature_flags` table. An empty table gives the protective value of each flag.
+- `SignatureIssueNotification` has the optional key `suspectFeatureFlagsData`, so an older app and an older opfilter still decode it (AR-16).
