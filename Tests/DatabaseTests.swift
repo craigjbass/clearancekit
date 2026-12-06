@@ -327,15 +327,21 @@ struct DatabaseTests {
         #expect(loadedRows(result) == featureFlagsSeededByMigrations)
     }
 
-    @Test("migration 016 seeds the cel_shadow_mode_enabled flag as disabled")
-    func migrationSeedsCELShadowModeFlagDisabled() {
+    @Test("a signed feature flags table without the CEL shadow mode row still verifies after reopening")
+    func signedFeatureFlagsWithoutCELShadowModeRowVerifyAfterReopen() {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
-        let database = fixture.openDatabase()
+        let savedFlags = [
+            FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true),
+            FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: false),
+            FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true),
+        ]
+        fixture.openDatabase().saveFeatureFlags(savedFlags)
 
-        let flag = loadedRows(database.loadFeatureFlagsResult()).first { $0.id == FeatureFlagID.celShadowModeEnabled }
+        let result = fixture.openDatabase().loadFeatureFlagsResult()
 
-        #expect(flag == FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: false))
+        #expect(isOK(result))
+        #expect(loadedRows(result) == savedFlags)
     }
 
     @Test("unsigned feature flags that differ from the seed load as suspect")

@@ -1248,4 +1248,13 @@ struct PolicyRepositoryCELShadowModeTests {
             FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: true),
         ])
     }
+
+    @Test("shadow mode set to true is read back after a reload")
+    func setValueSurvivesReload() {
+        let db = FakeDatabase()
+        PolicyRepository(database: db).setCELShadowModeEnabled(true)
+        db.featureFlagsResult = .ok(db.savedFeatureFlags)
+
+        #expect(PolicyRepository(database: db).celShadowModeEnabled)
+    }
 }

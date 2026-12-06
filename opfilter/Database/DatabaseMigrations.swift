@@ -47,10 +47,9 @@ let allMigrations: [Migration] = [
     Migration(version: 13, name: "Create user quiet list table", up: migration013CreateQuietList),
     Migration(version: 14, name: "Add responsible_process_checks column to user_rules", up: migration014AddResponsibleProcessChecksColumn),
     Migration(version: 15, name: "Create user disabled baseline allowlist table", up: migration015CreateUserDisabledBaselineAllowlist),
-    Migration(version: 16, name: "Seed cel_shadow_mode_enabled feature flag", up: migration016SeedCELShadowModeFlag),
 ]
 
-/// The rows that migrations 005, 009, 010 and 016 insert into feature_flags. The
+/// The rows that migrations 005, 009 and 010 insert into feature_flags. The
 /// migrations write no signature, so Database accepts an unsigned
 /// feature_flags table only when it holds exactly these rows. These values
 /// are also the defaults that PolicyRepository uses for a suspect table.
@@ -58,7 +57,6 @@ let featureFlagsSeededByMigrations: [FeatureFlag] = [
     FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: false),
     FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: true),
     FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: false),
-    FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: false),
 ]
 
 // MARK: - Migration 001: Create tables
@@ -413,18 +411,4 @@ private func migration015CreateUserDisabledBaselineAllowlist(_ db: Database) {
         )
     """)
     logger.info("Migration 015: Created user_disabled_baseline_allowlist table")
-}
-
-// MARK: - Migration 016: Seed cel_shadow_mode_enabled feature flag
-
-private func migration016SeedCELShadowModeFlag(_ db: Database) {
-    db.execute(
-        "INSERT INTO feature_flags (id, name, enabled) VALUES (?, ?, ?)",
-        bindings: [
-            .text(FeatureFlagID.celShadowModeEnabled.uuidString),
-            .text("cel_shadow_mode_enabled"),
-            .int(0),
-        ]
-    )
-    logger.info("Migration 016: Seeded cel_shadow_mode_enabled=false")
 }
