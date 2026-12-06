@@ -36,9 +36,9 @@ extension MCPToolName {
 
     private var group: MCPToolGroup {
         switch self {
-        case .listEvents, .listRules, .addRule, .updateRule, .removeRule, .listPresets:
+        case .events, .rules, .presets:
             return .rules
-        case .listQuietEntries, .addQuietEntry, .removeQuietEntry:
+        case .quietList:
             return .quietList
         }
     }
