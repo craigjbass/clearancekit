@@ -58,6 +58,20 @@ struct CELShadowEvaluatorTests {
         }
     }
 
+    private final class FakeShadowFlag: @unchecked Sendable {
+        private let enabled: OSAllocatedUnfairLock<Bool>
+
+        init(enabled: Bool) {
+            self.enabled = OSAllocatedUnfairLock(initialState: enabled)
+        }
+
+        var isEnabled: Bool { enabled.withLock { $0 } }
+
+        func set(enabled isEnabled: Bool) {
+            enabled.withLock { $0 = isEnabled }
+        }
+    }
+
     private final class FakeShadowObserver: @unchecked Sendable {
         private let mismatches = OSAllocatedUnfairLock(initialState: [CELShadowMismatch]())
         private let compileFailureReports = OSAllocatedUnfairLock(initialState: [[CELShadowCompileFailure]]())
@@ -88,22 +102,24 @@ struct CELShadowEvaluatorTests {
 
         func submitAndDrain(_ submission: CELShadowSubmission) {
             evaluator.submit(submission)
-            queue.sync {}
+            evaluator.waitForPendingWork()
         }
     }
 
     private func makeHarness(
         enabled: Bool = true,
+        flag: FakeShadowFlag? = nil,
         compileRule: @escaping @Sendable (FAARule) -> Result<CELRule, CELError> = FAARuleTranslator.compile,
         queueCapacity: Int = 256,
         processTree: FakeProcessTree = FakeProcessTree()
     ) -> Harness {
         let buffer = CELShadowMismatchBuffer()
         let observer = FakeShadowObserver()
+        let shadowFlag = flag ?? FakeShadowFlag(enabled: enabled)
         let queue = DispatchQueue(label: "test.cel-shadow")
         let evaluator = CELShadowEvaluator(
             processTree: processTree,
-            enabledProvider: { enabled },
+            enabledProvider: { shadowFlag.isEnabled },
             buffer: buffer,
             onMismatch: { observer.record($0) },
             onCompileFailures: { observer.record($0) },
@@ -252,7 +268,7 @@ struct CELShadowEvaluatorTests {
         harness.evaluator.submit(submission(rules: rules))
         #expect(harness.evaluator.shadowMetrics().shadowDropCount == 1)
         harness.queue.resume()
-        harness.queue.sync {}
+        harness.evaluator.waitForPendingWork()
 
         #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 1)
     }
@@ -299,7 +315,7 @@ struct CELShadowEvaluatorTests {
         harness.evaluator.submit(submission(rules: ruleArrayA))
         harness.evaluator.submit(submission(rules: ruleArrayB))
         harness.queue.resume()
-        harness.queue.sync {}
+        harness.evaluator.waitForPendingWork()
 
         #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 2)
         #expect(harness.buffer.snapshot().isEmpty)
@@ -327,7 +343,7 @@ struct CELShadowEvaluatorTests {
         let rules = [protectingRule()]
 
         harness.evaluator.policyChanged(rules)
-        harness.queue.sync {}
+        harness.evaluator.waitForPendingWork()
         #expect(harness.observer.recordedCompileFailureReports.count == 1)
         #expect(harness.evaluator.compileFailures().map(\.ruleID) == rules.map(\.id))
 
@@ -343,7 +359,7 @@ struct CELShadowEvaluatorTests {
         let currentRules = [protectingRule()]
 
         harness.evaluator.policyChanged(currentRules)
-        harness.queue.sync {}
+        harness.evaluator.waitForPendingWork()
         harness.submitAndDrain(submission(rules: olderRules))
 
         #expect(harness.observer.recordedCompileFailureReports.count == 1)
@@ -355,7 +371,7 @@ struct CELShadowEvaluatorTests {
         let harness = makeHarness(enabled: false, compileRule: Self.compileFailing)
 
         harness.evaluator.policyChanged([protectingRule()])
-        harness.queue.sync {}
+        harness.evaluator.waitForPendingWork()
 
         #expect(harness.observer.recordedCompileFailureReports.isEmpty)
         #expect(harness.evaluator.compileFailures().isEmpty)
@@ -380,5 +396,25 @@ struct CELShadowEvaluatorTests {
 
         #expect(processTree.ancestorReads == [Self.processIdentity, responsibleIdentity])
         #expect(processTree.recordReads == [responsibleIdentity])
+    }
+
+    @Test("a policy change while the flag is off lets the first submission after the flag turns on report its compile failures")
+    func policyChangeWhileFlagOff() {
+        let flag = FakeShadowFlag(enabled: true)
+        let harness = makeHarness(flag: flag, compileRule: Self.compileFailing)
+        let ruleArrayA = [protectingRule()]
+        let ruleArrayB = [protectingRule()]
+
+        harness.evaluator.policyChanged(ruleArrayA)
+        harness.evaluator.waitForPendingWork()
+        flag.set(enabled: false)
+        harness.evaluator.policyChanged(ruleArrayB)
+        harness.evaluator.waitForPendingWork()
+        flag.set(enabled: true)
+        harness.submitAndDrain(submission(rules: ruleArrayB))
+
+        let reports = harness.observer.recordedCompileFailureReports
+        #expect(reports.map { $0.map(\.ruleID) } == [ruleArrayA.map(\.id), ruleArrayB.map(\.id)])
+        #expect(harness.evaluator.compileFailures().map(\.ruleID) == ruleArrayB.map(\.id))
     }
 }

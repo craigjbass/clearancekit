@@ -69,11 +69,23 @@ final class CELShadowEvaluator: @unchecked Sendable {
         }
     }
 
+    // With the flag off, the evaluator compiles nothing. It forgets the last
+    // policy load, so the first submission after the flag turns on reports the
+    // failures of the rules that it carries.
     func policyChanged(_ rules: [FAARule]) {
-        guard enabledProvider() else { return }
+        guard enabledProvider() else {
+            serialQueue.async { [weak self] in
+                self?.forgetReportedPolicy()
+            }
+            return
+        }
         serialQueue.async { [weak self] in
             self?.loadPolicy(rules)
         }
+    }
+
+    func waitForPendingWork() {
+        serialQueue.sync {}
     }
 
     // MARK: - Read state
@@ -142,6 +154,12 @@ final class CELShadowEvaluator: @unchecked Sendable {
         let lookup = cachedOrCompiledRules(for: rules)
         guard rules != reportedRules else { return }
         reportCompileFailures(of: lookup.compiledRules)
+    }
+
+    private func forgetReportedPolicy() {
+        compileReportTrigger = .newRulesInSubmission
+        reportedRules = nil
+        recentCompiledRules = []
     }
 
     private func compiledRules(forSubmitted rules: [FAARule]) -> CELShadowCompiledRules {
