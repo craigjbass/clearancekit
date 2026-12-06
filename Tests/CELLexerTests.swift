@@ -64,4 +64,30 @@ struct CELLexerTests {
             .leftParen, .rightParen, .leftBracket, .rightBracket, .end
         ])
     }
+
+    @Test("decodes a valid unicode escape")
+    func decodesUnicodeEscape() throws {
+        let kinds = try CELLexer.tokens(of: #""\u00EB""#).get().map(\.kind)
+        #expect(kinds == [.stringLiteral("\u{EB}"), .end])
+    }
+
+    @Test("rejects a short unicode escape")
+    func rejectsShortUnicodeEscape() {
+        #expect(CELLexer.tokens(of: #""\u12""#) == .failure(.invalidEscape(CELSourceLocation(offset: 1, line: 1, column: 2))))
+    }
+
+    @Test("rejects a non-hexadecimal unicode escape")
+    func rejectsNonHexadecimalUnicodeEscape() {
+        #expect(CELLexer.tokens(of: #""\u00G1""#) == .failure(.invalidEscape(CELSourceLocation(offset: 1, line: 1, column: 2))))
+    }
+
+    @Test("rejects a surrogate unicode escape")
+    func rejectsSurrogateUnicodeEscape() {
+        #expect(CELLexer.tokens(of: #""\uD800""#) == .failure(.invalidEscape(CELSourceLocation(offset: 1, line: 1, column: 2))))
+    }
+
+    @Test("reports a backslash at end of input as an unterminated string at the string start")
+    func rejectsTrailingBackslash() {
+        #expect(CELLexer.tokens(of: #"x "abc\"#) == .failure(.unterminatedString(CELSourceLocation(offset: 2, line: 1, column: 3))))
+    }
 }

@@ -2,16 +2,15 @@ struct CELLexer {
     static let maximumSourceLength = 16_384
 
     static func tokens(of source: String) -> Result<[CELToken], CELError> {
-        let scalars = Array(source.unicodeScalars)
-        guard scalars.count <= maximumSourceLength else {
+        guard source.unicodeScalars.count <= maximumSourceLength else {
             return .failure(.sourceTooLong(limit: maximumSourceLength))
         }
-        var scanner = Scanner(scalars: scalars)
+        var scanner = CELScanner(scalars: Array(source.unicodeScalars))
         return scanner.scanAll()
     }
 }
 
-private struct Scanner {
+private struct CELScanner {
     private static let hexadecimalRadix = 16
     private static let unicodeEscapeDigitCount = 4
     private static let keywords: [String: CELTokenKind] = [
@@ -129,18 +128,18 @@ private struct Scanner {
                 advance()
                 continue
             }
-            switch scanEscape() {
+            switch scanEscape(inStringStartingAt: location) {
             case .success(let decoded): content.append(decoded)
             case .failure(let error): return .failure(error)
             }
         }
     }
 
-    private mutating func scanEscape() -> Result<Unicode.Scalar, CELError> {
+    private mutating func scanEscape(inStringStartingAt stringLocation: CELSourceLocation) -> Result<Unicode.Scalar, CELError> {
         let location = currentLocation
         advance()
         guard let designator = peek() else {
-            return .failure(.unterminatedString(location))
+            return .failure(.unterminatedString(stringLocation))
         }
         advance()
         switch designator {
@@ -215,7 +214,7 @@ private struct Scanner {
     }
 
     private static func isDigit(_ scalar: Unicode.Scalar) -> Bool {
-        scalar.value >= 0x30 && scalar.value <= 0x39
+        scalar >= "0" && scalar <= "9"
     }
 
     private static func isIdentifierStart(_ scalar: Unicode.Scalar) -> Bool {
