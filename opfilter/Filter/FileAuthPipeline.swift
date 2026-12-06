@@ -41,6 +41,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let metricsStorage: OSAllocatedUnfairLock<PipelineMetrics>
     private let bundleProtectionEvaluator: BundleProtectionEvaluator
     private let policyGeneration: PolicyGeneration
+    private let policySubjectFactory: PolicySubjectFactory
 
     init(
         processTree: ProcessTreeProtocol,
@@ -77,6 +78,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.metricsStorage = OSAllocatedUnfairLock(initialState: PipelineMetrics())
         self.bundleProtectionEvaluator = bundleProtectionEvaluator
         self.policyGeneration = policyGeneration
+        self.policySubjectFactory = PolicySubjectFactory(processTree: processTree)
     }
 
     // MARK: - Lifecycle
@@ -200,11 +202,11 @@ final class FileAuthPipeline: @unchecked Sendable {
             postRespondHandler(event, .noRuleApplies, ancestors, 0)
 
         case .processLevelOnly where ancestorAllowlist.isEmpty:
-            let responsibleRecord = responsibleRecord(of: event)
+            let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
             let decision = evaluateAccess(
                 rules: rules, allowlist: allowlist, ancestorAllowlist: [],
                 path: event.path, secondaryPath: event.secondaryPath, reach: event.reach,
-                subject: policySubject(for: event, ancestors: [], responsibleRecord: responsibleRecord, responsibleAncestors: []),
+                subject: policySubjectFactory.policySubject(for: event, ancestors: [], responsibleRecord: responsibleRecord, responsibleAncestors: []),
                 accessKind: event.accessKind
             )
             let hotAncestors = processTree.ancestors(of: event.processIdentity)
@@ -264,7 +266,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         let dwellNanoseconds = waitForProcess(event.processIdentity, deadline: event.deadline)
 
         let ancestors = processTree.ancestors(of: event.processIdentity)
-        let responsibleRecord = responsibleRecord(of: event)
+        let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
 
         let faaDecision = evaluateAccess(
             rules: workItem.rules,
@@ -273,11 +275,11 @@ final class FileAuthPipeline: @unchecked Sendable {
             path: event.path,
             secondaryPath: event.secondaryPath,
             reach: event.reach,
-            subject: policySubject(
+            subject: policySubjectFactory.policySubject(
                 for: event,
                 ancestors: ancestors,
                 responsibleRecord: responsibleRecord,
-                responsibleAncestors: responsibleAncestors(of: responsibleRecord)
+                responsibleAncestors: policySubjectFactory.responsibleAncestors(of: responsibleRecord)
             ),
             accessKind: event.accessKind
         )
@@ -304,47 +306,8 @@ final class FileAuthPipeline: @unchecked Sendable {
     }
 
     private func anyRuleChecksResponsibleProcess(of event: FileAuthEvent, rules: [FAARule]) -> Bool {
-        let process = processFacts(of: event)
+        let process = PolicySubjectFactory.processFacts(of: event)
         return rules.contains { $0.checksResponsibleProcess(of: process) }
-    }
-
-    private func processFacts(of event: FileAuthEvent) -> ProcessFacts {
-        ProcessFacts(processPath: event.processPath, teamID: event.teamID, signingID: event.signingID)
-    }
-
-    private func responsibleRecord(of event: FileAuthEvent) -> ProcessRecord? {
-        guard event.responsibleIdentity != event.processIdentity else { return nil }
-        guard let record = processTree.record(of: event.responsibleIdentity) else { return nil }
-        guard record.identity != event.processIdentity else { return nil }
-        return record
-    }
-
-    private func responsibleAncestors(of responsibleRecord: ProcessRecord?) -> [AncestorInfo] {
-        guard let responsibleRecord else { return [] }
-        return processTree.ancestors(of: responsibleRecord.identity)
-    }
-
-    private func policySubject(
-        for event: FileAuthEvent,
-        ancestors: [AncestorInfo],
-        responsibleRecord: ProcessRecord?,
-        responsibleAncestors: [AncestorInfo]
-    ) -> PolicySubject {
-        PolicySubject(
-            process: processFacts(of: event),
-            ancestors: ancestors,
-            responsibleProcess: responsibleProcess(from: responsibleRecord),
-            responsibleAncestors: responsibleAncestors
-        )
-    }
-
-    private func responsibleProcess(from responsibleRecord: ProcessRecord?) -> ResponsibleProcess {
-        guard let responsibleRecord else { return .unknown }
-        return .known(ProcessFacts(
-            processPath: responsibleRecord.path,
-            teamID: responsibleRecord.teamID,
-            signingID: responsibleRecord.signingID
-        ))
     }
 
     private func bundleProtectionDecision(for event: FileAuthEvent, ancestors: [AncestorInfo]) -> PolicyDecision? {
