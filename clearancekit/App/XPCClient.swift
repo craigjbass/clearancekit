@@ -558,6 +558,33 @@ final class XPCClient: NSObject, ObservableObject {
         }
     }
 
+    func setMCPQuietListToolsAccess(_ access: MCPQuietListToolsAccess) async throws {
+        let operation = "setMCPQuietListToolsAccess"
+        let data = try encodeForWrite(access, operation: operation)
+        try await sendRequest(operation, { $0.setMCPQuietListToolsAccess(data, withReply: $1) }) { outcomeData in
+            try Self.requireApplied(Self.decodedMCPQuietListToolsChangeOutcome(outcomeData), operation: operation)
+        }
+    }
+
+    private nonisolated static func decodedMCPQuietListToolsChangeOutcome(_ outcomeData: NSData) throws -> MCPQuietListToolsChangeOutcome {
+        do {
+            return try JSONDecoder().decode(MCPQuietListToolsChangeOutcome.self, from: outcomeData as Data)
+        } catch let error as DecodingError {
+            logger.error("XPCClient: setMCPQuietListToolsAccess reply does not decode: \(String(describing: error), privacy: .private)")
+            throw PolicyServiceError.transportFailure
+        }
+    }
+
+    private nonisolated static func requireApplied(_ outcome: MCPQuietListToolsChangeOutcome, operation: String) throws {
+        switch outcome {
+        case .applied:
+            return
+        case .serviceNotConfigured, .malformedRequest:
+            logger.error("XPCClient: \(operation, privacy: .public) rejected by service: \(outcome.rawValue, privacy: .public)")
+            throw PolicyServiceError.rejectedByService
+        }
+    }
+
     // MARK: - Process list
 
     private func sendProcessListRead(
@@ -799,6 +826,7 @@ extension XPCClient: JailServiceProtocol {}
 extension XPCClient: BundleUpdaterServiceProtocol {}
 extension XPCClient: AuditLogPrivacyServiceProtocol {}
 extension XPCClient: AuditLogAllowDecisionsServiceProtocol {}
+extension XPCClient: MCPQuietListToolsServiceProtocol {}
 
 // MARK: - ClientProtocol
 
@@ -1008,6 +1036,12 @@ extension XPCClient: ClientProtocol {
     nonisolated func auditLogAllowDecisionsUpdated(_ settingData: NSData) {
         decodePush(AuditLogAllowDecisionsSetting.self, from: settingData, describedAs: "audit log allow decisions setting") { setting in
             self.requirePushReceivers().auditLogAllowDecisionsStore.receivedSetting(setting)
+        }
+    }
+
+    nonisolated func mcpQuietListToolsAccessUpdated(_ accessData: NSData) {
+        decodePush(MCPQuietListToolsAccess.self, from: accessData, describedAs: "MCP quiet list tools access") { access in
+            self.requirePushReceivers().mcpQuietListToolsStore.receivedAccess(access)
         }
     }
 

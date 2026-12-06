@@ -275,6 +275,7 @@ private enum ExtensionAction: String, Identifiable {
 struct SetupView: View {
     @EnvironmentObject private var auditLogPrivacyStore: AuditLogPrivacyStore
     @EnvironmentObject private var auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore
+    @EnvironmentObject private var mcpQuietListToolsStore: MCPQuietListToolsStore
     @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var extensionManager: SystemExtensionManager
     @EnvironmentObject private var jailStore: JailStore
@@ -294,6 +295,8 @@ struct SetupView: View {
             AuditLogPrivacyRow(store: auditLogPrivacyStore)
             Divider()
             AuditLogAllowDecisionsRow(store: auditLogAllowDecisionsStore)
+            Divider()
+            MCPQuietListToolsRow(store: mcpQuietListToolsStore)
             Spacer()
             Divider()
             versionRow

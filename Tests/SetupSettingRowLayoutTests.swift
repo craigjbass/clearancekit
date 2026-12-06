@@ -37,6 +37,16 @@ struct SetupSettingRowLayoutTests {
 
         #expect(minimum.height <= maximumRowMinimumHeight)
     }
+
+    @Test("the MCP quiet list tools row keeps a small minimum height after opfilter pushes the setting")
+    func mcpQuietListToolsRowMinimumHeight() {
+        let store = MCPQuietListToolsStore(service: FakeMCPQuietListToolsService(), authenticate: { _ in })
+        store.receivedAccess(.disabled)
+
+        let minimum = NSHostingController(rootView: MCPQuietListToolsRow(store: store)).sizeThatFits(in: unboundedHeight)
+
+        #expect(minimum.height <= maximumRowMinimumHeight)
+    }
 }
 
 @MainActor
@@ -47,4 +57,9 @@ private final class FakeAuditLogPrivacyService: AuditLogPrivacyServiceProtocol {
 @MainActor
 private final class FakeAuditLogAllowDecisionsService: AuditLogAllowDecisionsServiceProtocol {
     func setAuditLogAllowDecisions(_ allowDecisions: AuditLogAllowDecisions) async throws {}
+}
+
+@MainActor
+private final class FakeMCPQuietListToolsService: MCPQuietListToolsServiceProtocol {
+    func setMCPQuietListToolsAccess(_ access: MCPQuietListToolsAccess) async throws {}
 }

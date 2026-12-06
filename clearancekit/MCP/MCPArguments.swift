@@ -84,6 +84,11 @@ struct MCPArguments: Equatable {
         return signatures
     }
 
+    func optionalSignature(_ parameter: MCPParameter) throws -> ProcessSignature? {
+        guard let entry = try optionalString(parameter) else { return nil }
+        return try signature(parameter, from: entry)
+    }
+
     func optionalDoubleStarParentMatching() throws -> DoubleStarParentMatching? {
         guard let name = try optionalString(.doubleStarParentMatching) else { return nil }
         guard let matching = DoubleStarParentMatching(rawValue: name) else {
@@ -118,6 +123,10 @@ struct MCPArguments: Equatable {
         guard let entry = item.stringValue else {
             throw MCPToolFailure.wrongArrayElementType(parameter, received: item.typeName)
         }
+        return try signature(parameter, from: entry)
+    }
+
+    private func signature(_ parameter: MCPParameter, from entry: String) throws -> ProcessSignature {
         guard let colonIndex = entry.firstIndex(of: ":") else {
             throw MCPToolFailure.malformedSignature(parameter, entry: entry)
         }

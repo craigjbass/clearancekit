@@ -435,6 +435,18 @@ final class XPCServer: NSObject, @unchecked Sendable {
         return .applied
     }
 
+    // MARK: - MCP quiet list tools mutations
+
+    fileprivate func setMCPQuietListToolsAccess(_ access: MCPQuietListToolsAccess) -> MCPQuietListToolsChangeOutcome {
+        guard let context else {
+            logger.error("XPCServer: setMCPQuietListToolsAccess rejected — the server is not configured yet")
+            return .serviceNotConfigured
+        }
+        context.policyRepository.setMCPQuietListToolsAccess(access)
+        broadcaster.broadcastToAllClients { $0.mcpQuietListToolsAccessUpdated(context.policyRepository.encodedMCPQuietListToolsAccess()) }
+        return .applied
+    }
+
     // MARK: - Jailed process query
 
     /// Sends the active jailed processes to each client that began the stream.
@@ -590,6 +602,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist())
         proxy.auditLogPrivacyUpdated(context.policyRepository.encodedAuditLogPrivacySetting())
         proxy.auditLogAllowDecisionsUpdated(context.policyRepository.encodedAuditLogAllowDecisionsSetting())
+        proxy.mcpQuietListToolsAccessUpdated(context.policyRepository.encodedMCPQuietListToolsAccess())
         proxy.serviceReady(true)
     }
 }
@@ -1086,6 +1099,32 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
             reply(encodedAuditLogAllowDecisionsChangeOutcome(outcome))
         }
     }
+
+    func setMCPQuietListToolsAccess(_ accessData: NSData, withReply reply: @escaping (NSData) -> Void) {
+        guard let server else {
+            reply(encodedMCPQuietListToolsChangeOutcome(.serviceNotConfigured)); return
+        }
+        let access: MCPQuietListToolsAccess
+        do {
+            access = try JSONDecoder().decode(MCPQuietListToolsAccess.self, from: accessData as Data)
+        } catch let error as DecodingError {
+            logger.error("XPCServer: setMCPQuietListToolsAccess rejected — the request does not decode: \(String(describing: error), privacy: .private)")
+            reply(encodedMCPQuietListToolsChangeOutcome(.malformedRequest)); return
+        } catch {
+            fatalError("XPCServer: JSONDecoder threw an error that is not a DecodingError: \(error)")
+        }
+        server.serverQueue.async {
+            let outcome = server.setMCPQuietListToolsAccess(access)
+            reply(encodedMCPQuietListToolsChangeOutcome(outcome))
+        }
+    }
+}
+
+private func encodedMCPQuietListToolsChangeOutcome(_ outcome: MCPQuietListToolsChangeOutcome) -> NSData {
+    guard let data = try? JSONEncoder().encode(outcome) else {
+        fatalError("XPCServer: Failed to encode an MCP quiet list tools change outcome — this is a bug")
+    }
+    return data as NSData
 }
 
 private func encodedAuditLogAllowDecisionsChangeOutcome(_ outcome: AuditLogAllowDecisionsChangeOutcome) -> NSData {

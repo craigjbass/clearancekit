@@ -1055,6 +1055,103 @@ struct PolicyRepositoryTests {
     }
 }
 
+// MARK: - Feature flags
+
+private let existingAdvancedModeFlag = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
+
+private struct FeatureFlagChange {
+    let repository: PolicyRepository
+    let savedFlags: [FeatureFlag]
+}
+
+private func changeFeatureFlag(
+    from storedFlags: DatabaseLoadResult<FeatureFlag> = .ok([existingAdvancedModeFlag]),
+    by change: (PolicyRepository) -> Void
+) -> FeatureFlagChange {
+    let db = FakeDatabase()
+    db.featureFlagsResult = storedFlags
+    let repository = PolicyRepository(database: db)
+    change(repository)
+    return FeatureFlagChange(repository: repository, savedFlags: db.savedFeatureFlags)
+}
+
+@Suite("PolicyRepository feature flags")
+struct PolicyRepositoryFeatureFlagTests {
+    private let mcpServerOff = FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: false)
+    private let bundleProtectionOn = FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: true)
+    private let advancedModeOff = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: false)
+
+    @Test("enabling the MCP server saves its flag with the other flags")
+    func setMCPEnabledSavesFlag() {
+        let change = changeFeatureFlag { $0.setMCPEnabled(true) }
+
+        #expect(change.savedFlags == [
+            existingAdvancedModeFlag,
+            FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true),
+        ])
+        #expect(change.repository.mcpEnabled)
+    }
+
+    @Test("turning bundle protection off saves its flag with the other flags")
+    func setBundleProtectionEnabledSavesFlag() {
+        let change = changeFeatureFlag { $0.setBundleProtectionEnabled(false) }
+
+        #expect(change.savedFlags == [
+            existingAdvancedModeFlag,
+            FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: false),
+        ])
+        #expect(!change.repository.bundleProtectionEnabled)
+    }
+
+    @Test("enabling advanced mode saves its flag with the other flags")
+    func setAdvancedModeEnabledSavesFlag() {
+        let change = changeFeatureFlag(from: .ok([mcpServerOff])) { $0.setAdvancedModeEnabled(true) }
+
+        #expect(change.savedFlags == [
+            mcpServerOff,
+            FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true),
+        ])
+        #expect(change.repository.advancedModeEnabled)
+    }
+
+    @Test("a setter replaces its stored flag in place")
+    func setterReplacesStoredFlagInPlace() {
+        let change = changeFeatureFlag(from: .ok([mcpServerOff, bundleProtectionOn, advancedModeOff])) {
+            $0.setBundleProtectionEnabled(false)
+        }
+
+        #expect(change.savedFlags == [
+            mcpServerOff,
+            FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: false),
+            advancedModeOff,
+        ])
+    }
+
+    @Test("the audit log setter replaces its stored flag in place")
+    func auditLogSetterReplacesStoredFlagInPlace() {
+        let redacted = FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: false)
+        let change = changeFeatureFlag(from: .ok([redacted, advancedModeOff])) {
+            $0.setUserAuditLogSensitiveFields(.visible)
+        }
+
+        #expect(change.savedFlags == [
+            FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: true),
+            advancedModeOff,
+        ])
+    }
+
+    @Test("a setter after a suspect feature flag table saves the safe defaults with the change")
+    func setterAfterSuspectTableSavesSafeDefaults() {
+        let change = changeFeatureFlag(from: .suspect([])) { $0.setMCPEnabled(true) }
+
+        #expect(change.savedFlags == [
+            FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true),
+            bundleProtectionOn,
+            advancedModeOff,
+        ])
+    }
+}
+
 // MARK: - Audit log privacy
 
 @Suite("PolicyRepository audit log privacy")
@@ -1090,18 +1187,13 @@ struct PolicyRepositoryAuditLogPrivacyTests {
 
     @Test("setting the user value saves the audit log flag with the other flags")
     func setUserValueSavesFlag() {
-        let db = FakeDatabase()
-        let advancedMode = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
-        db.featureFlagsResult = .ok([advancedMode])
-        let repo = PolicyRepository(database: db)
+        let change = changeFeatureFlag { $0.setUserAuditLogSensitiveFields(.visible) }
 
-        repo.setUserAuditLogSensitiveFields(.visible)
-
-        #expect(db.savedFeatureFlags == [
-            advancedMode,
+        #expect(change.savedFlags == [
+            existingAdvancedModeFlag,
             FeatureFlag(id: auditLogFlagID, name: "audit_log_sensitive_fields_public", enabled: true),
         ])
-        #expect(repo.auditLogPrivacySetting().userSensitiveFields == .visible)
+        #expect(change.repository.auditLogPrivacySetting().userSensitiveFields == .visible)
     }
 
     @Test("the managed value from init and resync is part of the setting")
@@ -1159,18 +1251,13 @@ struct PolicyRepositoryAuditLogAllowDecisionsTests {
 
     @Test("setting the user value saves the allow decisions flag with the other flags")
     func setUserValueSavesFlag() {
-        let db = FakeDatabase()
-        let advancedMode = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
-        db.featureFlagsResult = .ok([advancedMode])
-        let repo = PolicyRepository(database: db)
+        let change = changeFeatureFlag { $0.setUserAuditLogAllowDecisions(.logged) }
 
-        repo.setUserAuditLogAllowDecisions(.logged)
-
-        #expect(db.savedFeatureFlags == [
-            advancedMode,
+        #expect(change.savedFlags == [
+            existingAdvancedModeFlag,
             FeatureFlag(id: allowDecisionsFlagID, name: "audit_log_allow_decisions_logged", enabled: true),
         ])
-        #expect(repo.auditLogAllowDecisionsSetting().userAllowDecisions == .logged)
+        #expect(change.repository.auditLogAllowDecisionsSetting().userAllowDecisions == .logged)
     }
 
     @Test("setting the user value twice keeps one allow decisions flag")

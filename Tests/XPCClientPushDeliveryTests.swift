@@ -25,6 +25,7 @@ struct XPCClientPushDeliveryTests {
             bundleUpdaterStore: BundleUpdaterStore(service: client, authenticate: approvedAuth),
             auditLogPrivacyStore: AuditLogPrivacyStore(service: client, authenticate: approvedAuth),
             auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore(service: client, authenticate: approvedAuth),
+            mcpQuietListToolsStore: MCPQuietListToolsStore(service: client, authenticate: approvedAuth),
             authorizationRequestWindow: AuthorizationRequestWindow()
         )
         client.attachPushReceivers(receivers)
@@ -46,6 +47,16 @@ struct XPCClientPushDeliveryTests {
         await yieldUntil { !receivers.policyStore.userRules.isEmpty }
 
         #expect(receivers.policyStore.userRules == [rule])
+    }
+
+    @Test("an MCP quiet list tools push reaches the attached store")
+    func mcpQuietListToolsPushReachesStore() async throws {
+        let pushedAccess = try JSONEncoder().encode(MCPQuietListToolsAccess.enabled) as NSData
+
+        client.mcpQuietListToolsAccessUpdated(pushedAccess)
+        await yieldUntil { receivers.mcpQuietListToolsStore.access != nil }
+
+        #expect(receivers.mcpQuietListToolsStore.access == .enabled)
     }
 
     @Test("a jail enabled push reaches the attached jail store")
