@@ -1127,6 +1127,19 @@ struct PolicyRepositoryFeatureFlagTests {
         ])
     }
 
+    @Test("the audit log setter replaces its stored flag in place")
+    func auditLogSetterReplacesStoredFlagInPlace() {
+        let redacted = FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: false)
+        let change = changeFeatureFlag(from: .ok([redacted, advancedModeOff])) {
+            $0.setUserAuditLogSensitiveFields(.visible)
+        }
+
+        #expect(change.savedFlags == [
+            FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: true),
+            advancedModeOff,
+        ])
+    }
+
     @Test("a setter after a suspect feature flag table saves the safe defaults with the change")
     func setterAfterSuspectTableSavesSafeDefaults() {
         let change = changeFeatureFlag(from: .suspect([])) { $0.setMCPEnabled(true) }

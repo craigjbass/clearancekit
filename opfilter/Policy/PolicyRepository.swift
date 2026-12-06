@@ -228,9 +228,9 @@ final class PolicyRepository: @unchecked Sendable {
             // left out, so the quiet list tools stay disabled.
             logger.warning("PolicyRepository: Signature issue for feature_flags — disabling MCP server, leaving bundle protection enabled, disabling advanced mode, redacting audit log paths, omitting audit log allow decisions, disabling MCP quiet list tools")
             initialState.featureFlags = [
-                FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: false),
-                FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: true),
-                FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: false),
+                FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: Self.mcpServerFlagName, enabled: false),
+                FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: Self.bundleProtectionFlagName, enabled: true),
+                FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: Self.advancedModeFlagName, enabled: false),
             ]
             initialState.mcpEnabled = false
             initialState.bundleProtectionEnabled = true
@@ -529,18 +529,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setMCPEnabled(_ enabled: Bool) {
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.mcpEnabled = enabled
-            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.mcpServerEnabled }) {
-                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: enabled)
-            } else {
-                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: enabled))
-            }
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        let flag = FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: Self.mcpServerFlagName, enabled: enabled)
+        saveFeatureFlag(flag) { $0.mcpEnabled = enabled }
     }
 
     var bundleProtectionEnabled: Bool {
@@ -548,18 +538,8 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setBundleProtectionEnabled(_ enabled: Bool) {
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.bundleProtectionEnabled = enabled
-            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.bundleProtectionEnabled }) {
-                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: enabled)
-            } else {
-                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: "bundle_protection_enabled", enabled: enabled))
-            }
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        let flag = FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: Self.bundleProtectionFlagName, enabled: enabled)
+        saveFeatureFlag(flag) { $0.bundleProtectionEnabled = enabled }
     }
 
     var advancedModeEnabled: Bool {
@@ -567,15 +547,20 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     func setAdvancedModeEnabled(_ enabled: Bool) {
+        let flag = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: Self.advancedModeFlagName, enabled: enabled)
+        saveFeatureFlag(flag) { $0.advancedModeEnabled = enabled }
+    }
+
+    private static let mcpServerFlagName = "mcp_server_enabled"
+    private static let bundleProtectionFlagName = "bundle_protection_enabled"
+    private static let advancedModeFlagName = "advanced_mode_enabled"
+
+    private func saveFeatureFlag(_ flag: FeatureFlag, applying update: (inout State) -> Void) {
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
         let flags = storage.withLock { state -> [FeatureFlag] in
-            state.advancedModeEnabled = enabled
-            if let index = state.featureFlags.firstIndex(where: { $0.id == FeatureFlagID.advancedModeEnabled }) {
-                state.featureFlags[index] = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: enabled)
-            } else {
-                state.featureFlags.append(FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: enabled))
-            }
+            update(&state)
+            state.featureFlags.replaceOrAppend(flag)
             return state.featureFlags
         }
         database.saveFeatureFlags(flags)
@@ -598,15 +583,7 @@ final class PolicyRepository: @unchecked Sendable {
             name: Self.auditLogSensitiveFieldsFlagName,
             enabled: sensitiveFields == .visible
         )
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.userAuditLogSensitiveFields = sensitiveFields
-            state.featureFlags.removeAll { $0.id == FeatureFlagID.auditLogSensitiveFieldsPublic }
-            state.featureFlags.append(flag)
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        saveFeatureFlag(flag) { $0.userAuditLogSensitiveFields = sensitiveFields }
     }
 
     func encodedAuditLogPrivacySetting() -> NSData {
@@ -635,15 +612,7 @@ final class PolicyRepository: @unchecked Sendable {
             name: Self.auditLogAllowDecisionsFlagName,
             enabled: allowDecisions == .logged
         )
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.userAuditLogAllowDecisions = allowDecisions
-            state.featureFlags.removeAll { $0.id == FeatureFlagID.auditLogAllowDecisionsLogged }
-            state.featureFlags.append(flag)
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        saveFeatureFlag(flag) { $0.userAuditLogAllowDecisions = allowDecisions }
     }
 
     func encodedAuditLogAllowDecisionsSetting() -> NSData {
@@ -667,15 +636,7 @@ final class PolicyRepository: @unchecked Sendable {
             name: Self.mcpQuietListToolsFlagName,
             enabled: access == .enabled
         )
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let flags = storage.withLock { state -> [FeatureFlag] in
-            state.mcpQuietListToolsAccess = access
-            state.featureFlags.removeAll { $0.id == FeatureFlagID.mcpQuietListToolsEnabled }
-            state.featureFlags.append(flag)
-            return state.featureFlags
-        }
-        database.saveFeatureFlags(flags)
+        saveFeatureFlag(flag) { $0.mcpQuietListToolsAccess = access }
     }
 
     func encodedMCPQuietListToolsAccess() -> NSData {
@@ -879,4 +840,14 @@ private func auditLogAllowDecisions(from flags: [FeatureFlag]) -> AuditLogAllowD
 private func storedMCPQuietListToolsAccess(from flags: [FeatureFlag]) -> MCPQuietListToolsAccess {
     let isEnabled = flags.first { $0.id == FeatureFlagID.mcpQuietListToolsEnabled }?.enabled ?? false
     return isEnabled ? .enabled : .disabled
+}
+
+private extension Array where Element == FeatureFlag {
+    mutating func replaceOrAppend(_ flag: FeatureFlag) {
+        guard let index = firstIndex(where: { $0.id == flag.id }) else {
+            append(flag)
+            return
+        }
+        self[index] = flag
+    }
 }
