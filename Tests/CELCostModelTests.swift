@@ -65,4 +65,71 @@ struct CELCostModelTests {
         let innerPerAncestor = 1
         #expect(result == CELCost(fixed: 3, perAncestor: innerFixed + innerPerAncestor * CELCostModel.maximumAncestorDepthForCost))
     }
+
+    @Test("cost of an all loop over ancestors matches an exists loop")
+    func allLoopCostsLikeExistsLoop() throws {
+        let result = try cost(of: #"process.ancestors.all(a, a.team_id == "apple")"#)
+
+        #expect(result == CELCost(fixed: 3, perAncestor: 4))
+    }
+
+    @Test("cost of an ancestor loop inside a literal-list loop is multiplied by the list length")
+    func ancestorLoopInsideLiteralListLoop() {
+        let pool = CELConstantPool(values: [.list([.string("a"), .string("b"), .string("c")])], stringSets: [])
+        let inner = CELIR.exists(list: .loadAncestors(.loadVariable(.process)), slot: 1, body: .loadLoopVariable(slot: 1))
+        let outer = CELIR.exists(list: .constant(index: 0), slot: 0, body: inner)
+
+        #expect(cost(of: outer, constants: pool) == CELCost(fixed: 2 + 3 * 3, perAncestor: 3 * 1))
+    }
+
+    @Test("cost of three nested ancestor loops multiplies by the maximum depth at each level")
+    func threeDeepAncestorLoops() {
+        let innermost = CELIR.exists(list: .loadAncestors(.loadVariable(.process)), slot: 2, body: .loadLoopVariable(slot: 2))
+        let middle = CELIR.exists(list: .loadAncestors(.loadVariable(.responsible)), slot: 1, body: innermost)
+        let outer = CELIR.exists(list: .loadAncestors(.loadVariable(.process)), slot: 0, body: middle)
+        let depth = CELCostModel.maximumAncestorDepthForCost
+
+        let innermostCost = CELCost(fixed: 3, perAncestor: 1)
+        let middleCost = CELCost(fixed: 3, perAncestor: innermostCost.perAncestor * depth + innermostCost.fixed)
+        let outerCost = CELCost(fixed: 3, perAncestor: middleCost.perAncestor * depth + middleCost.fixed)
+
+        #expect(outerCost == CELCost(fixed: 3, perAncestor: 4_291))
+        #expect(cost(of: outer, constants: emptyPool) == outerCost)
+    }
+
+    @Test("cost saturates at Int.max instead of trapping when ancestor loops nest deeply")
+    func costSaturatesOnOverflow() throws {
+        let levels = 15
+        var source = "true"
+        for level in (0..<levels).reversed() {
+            source = "process.ancestors.exists(a\(level), \(source))"
+        }
+
+        let result = try cost(of: source)
+
+        #expect(result == CELCost(fixed: 3, perAncestor: Int.max))
+        #expect(result.exceeds(.faaRule))
+    }
+
+    @Test("saturated cost is rejected by the compiler")
+    func compilerRejectsSaturatedCost() {
+        var source = "true"
+        for level in (0..<15).reversed() {
+            source = "process.ancestors.exists(a\(level), \(source))"
+        }
+
+        guard case .failure(.costLimitExceeded(let reported, _)) = CELCompiler.compile(source, expecting: .bool) else {
+            Issue.record("expected costLimitExceeded")
+            return
+        }
+        #expect(reported.perAncestor == Int.max)
+    }
+
+    @Test("cost arithmetic saturates on addition and repetition")
+    func costArithmeticSaturates() {
+        let large = CELCost(fixed: Int.max, perAncestor: Int.max)
+
+        #expect(large.adding(CELCost(fixed: 1, perAncestor: 1)) == large)
+        #expect(CELCost(fixed: 2, perAncestor: 3).repeated(Int.max) == large)
+    }
 }

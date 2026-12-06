@@ -115,4 +115,29 @@ struct CELParserTests {
         let source = Array(repeating: "a", count: 200).joined(separator: "||")
         _ = try parse(source)
     }
+
+    @Test("accepts 64 levels of nesting and rejects 65")
+    func nestingBoundary() throws {
+        let acceptedParentheses = CELParser.maximumNestingDepth - 1
+        let accepted = String(repeating: "(", count: acceptedParentheses) + "1" + String(repeating: ")", count: acceptedParentheses)
+        let rejected = String(repeating: "(", count: acceptedParentheses + 1) + "1" + String(repeating: ")", count: acceptedParentheses + 1)
+
+        #expect(shape(try parse(accepted)) == "int(1)")
+        guard case .failure(.nestingTooDeep(64, _)) = CELParser.parse(rejected) else {
+            Issue.record("expected nestingTooDeep at 65 levels")
+            return
+        }
+    }
+
+    @Test("rejects deep nesting through list items, call arguments and ternary false-branches", arguments: [
+        String(repeating: "[", count: 100) + "1" + String(repeating: "]", count: 100),
+        String(repeating: "f(", count: 100) + "1" + String(repeating: ")", count: 100),
+        String(repeating: "true ? 1 : ", count: 100) + "1"
+    ])
+    func rejectsDeepNestingThroughConstructs(source: String) {
+        guard case .failure(.nestingTooDeep(64, _)) = CELParser.parse(source) else {
+            Issue.record("expected nestingTooDeep")
+            return
+        }
+    }
 }

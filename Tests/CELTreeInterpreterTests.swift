@@ -188,6 +188,13 @@ struct CELTreeInterpreterTests {
         #expect(rule.evaluate(context(processAncestors: FakeAncestryProvider([Self.shell, Self.unsignedTool]))) == .success(.bool(false)))
     }
 
+    @Test("outer loop variable is still readable after an inner loop finishes")
+    func outerVariableSurvivesInnerLoop() throws {
+        let rule = try compile(#"process.ancestors.exists(a, process.ancestors.all(b, b.path != "") && a.path == "/sbin/launchd")"#)
+        #expect(rule.evaluate(context(processAncestors: FakeAncestryProvider([Self.shell, Self.launchd]))) == .success(.bool(true)))
+        #expect(rule.evaluate(context(processAncestors: FakeAncestryProvider([Self.shell]))) == .success(.bool(false)))
+    }
+
     @Test("exists runs over a literal list")
     func existsOverLiteralList() throws {
         let rule = try compile(#"["/etc", "/usr"].exists(prefix, path.startsWith(prefix))"#)
