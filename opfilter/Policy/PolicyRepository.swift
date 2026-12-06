@@ -79,6 +79,19 @@ typealias PolicyDatabaseProtocol = UserRuleStore
 
 // MARK: - PolicyRepository
 
+// A missing feature flag gives the protective value of that flag.
+private enum MissingFeatureFlagValue {
+    case off
+    case on
+
+    var isEnabled: Bool {
+        switch self {
+        case .off: false
+        case .on: true
+        }
+    }
+}
+
 private extension PolicyRepository.State {
     var hasPendingSignatureIssue: Bool {
         pendingSuspectUserRules != nil
@@ -92,32 +105,32 @@ private extension PolicyRepository.State {
     }
 
     var mcpEnabled: Bool {
-        isFeatureFlagEnabled(FeatureFlagID.mcpServerEnabled, whenMissing: false)
+        isFeatureFlagEnabled(FeatureFlagID.mcpServerEnabled, whenMissing: .off)
     }
 
     var bundleProtectionEnabled: Bool {
-        isFeatureFlagEnabled(FeatureFlagID.bundleProtectionEnabled, whenMissing: true)
+        isFeatureFlagEnabled(FeatureFlagID.bundleProtectionEnabled, whenMissing: .on)
     }
 
     var advancedModeEnabled: Bool {
-        isFeatureFlagEnabled(FeatureFlagID.advancedModeEnabled, whenMissing: false)
+        isFeatureFlagEnabled(FeatureFlagID.advancedModeEnabled, whenMissing: .off)
     }
 
     var userAuditLogSensitiveFields: AuditLogSensitiveFields {
-        isFeatureFlagEnabled(FeatureFlagID.auditLogSensitiveFieldsPublic, whenMissing: false) ? .visible : .redacted
+        isFeatureFlagEnabled(FeatureFlagID.auditLogSensitiveFieldsPublic, whenMissing: .off) ? .visible : .redacted
     }
 
     var userAuditLogAllowDecisions: AuditLogAllowDecisions {
-        isFeatureFlagEnabled(FeatureFlagID.auditLogAllowDecisionsLogged, whenMissing: false) ? .logged : .omitted
+        isFeatureFlagEnabled(FeatureFlagID.auditLogAllowDecisionsLogged, whenMissing: .off) ? .logged : .omitted
     }
 
     var mcpQuietListToolsAccess: MCPQuietListToolsAccess {
-        isFeatureFlagEnabled(FeatureFlagID.mcpQuietListToolsEnabled, whenMissing: false) ? .enabled : .disabled
+        isFeatureFlagEnabled(FeatureFlagID.mcpQuietListToolsEnabled, whenMissing: .off) ? .enabled : .disabled
     }
 
-    /// A missing flag gives the protective value of that flag.
-    private func isFeatureFlagEnabled(_ id: UUID, whenMissing: Bool) -> Bool {
-        featureFlags.first(where: { $0.id == id })?.enabled ?? whenMissing
+    private func isFeatureFlagEnabled(_ id: UUID, whenMissing missingValue: MissingFeatureFlagValue) -> Bool {
+        guard let flag = featureFlags.first(where: { $0.id == id }) else { return missingValue.isEnabled }
+        return flag.enabled
     }
 
     /// AR-19: a table that protects as well as allows stays in force with no
