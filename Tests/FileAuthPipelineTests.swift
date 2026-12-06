@@ -1522,20 +1522,19 @@ struct FileAuthPipelineTests {
         #expect(sink.submissions.map(\.rules) == [rules])
     }
 
-    @Test("a globally allowed event whose path matches no rule does not submit")
-    func globallyAllowedNoRuleEventDoesNotSubmit() {
+    @Test("a globally allowed event whose path matches no rule submits without a path classification")
+    func globallyAllowedNoRuleEventSubmits() {
         let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
         let sink = FakeShadowSink()
         let pipeline = shadowPipeline(rules: rules, allowlist: [AllowlistEntry(processPath: "/usr/bin/test")], sink: sink)
         pipeline.start()
         defer { pipeline.stop() }
 
-        pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, _ in })
-        let ruleEvent = fileAuthEvent(path: "/protected/file") { _, _ in }
-        pipeline.submit(ruleEvent)
+        let event = fileAuthEvent(path: "/unprotected/file") { _, _ in }
+        pipeline.submit(event)
 
         #expect(sink.waitForSubmission() == .success)
-        #expect(sink.submissions.map(\.event.correlationID) == [ruleEvent.correlationID])
+        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
     }
 
     @Test("after stop, the loops return and a submitted event is not processed")

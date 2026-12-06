@@ -246,6 +246,17 @@ struct CELShadowEvaluatorTests {
         #expect(harness.evaluator.shadowMetrics().shadowMismatchCount == 1)
     }
 
+    @Test("a submission whose paths no rule covers is not evaluated and not counted")
+    func noRuleAppliesSubmission() {
+        let harness = makeHarness(compileRule: Self.compileAlwaysAllow)
+
+        harness.submitAndDrain(submission(rules: [protectingRule()], path: "/unprotected/file"))
+
+        #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 0)
+        #expect(harness.processTree.ancestryAndRecordReadCount == 0)
+        #expect(harness.buffer.snapshot().isEmpty)
+    }
+
     @Test("flag off means no evaluation and no ancestry read")
     func flagOff() {
         let harness = makeHarness(enabled: false, compileRule: Self.compileAlwaysAllow)

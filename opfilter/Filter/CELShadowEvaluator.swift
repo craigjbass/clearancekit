@@ -100,8 +100,11 @@ final class CELShadowEvaluator: @unchecked Sendable {
 
     // MARK: - Evaluation
 
+    // The pipeline submits without a path classification, so the evaluator
+    // classifies here, off the AUTH path, and skips events that no rule covers.
     private func evaluateNextSubmission() {
         guard let submission = pendingSubmissions.dequeue() else { return }
+        guard submissionHasApplicableRule(submission) else { return }
         let compiledRules = compiledRules(forSubmitted: submission.rules)
         let event = submission.event
         let subject = policySubject(for: event)
@@ -129,6 +132,13 @@ final class CELShadowEvaluator: @unchecked Sendable {
         }
         guard comparison.isMismatch else { return }
         recordMismatch(comparison, submission: submission, subject: subject, compiledRules: compiledRules)
+    }
+
+    private func submissionHasApplicableRule(_ submission: CELShadowSubmission) -> Bool {
+        let event = submission.event
+        let classification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: submission.rules)
+        if case .noRuleApplies = classification { return false }
+        return true
     }
 
     // The current engine and the CEL engine receive the same facts: ancestry is

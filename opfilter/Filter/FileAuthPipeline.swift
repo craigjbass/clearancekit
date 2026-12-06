@@ -207,7 +207,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             let ancestors = processTree.ancestors(of: event.processIdentity)
             postRespondHandler(event, .globallyAllowed, ancestors, 0)
-            submitToShadowIfRuleApplies(event, rules: rules)
+            submitToShadow(event, rules: rules)
             return
         }
 
@@ -323,27 +323,21 @@ final class FileAuthPipeline: @unchecked Sendable {
 
         let logAncestors = processTree.ancestors(of: event.processIdentity)
         if handleDecisionWithAuthorization(decision, event: event, ancestors: logAncestors, dwellNanoseconds: dwellNanoseconds) {
-            submitToShadowIfRuleApplies(event, rules: workItem.rules)
+            submitToShadow(event, rules: workItem.rules)
             return
         }
         event.respond(decision.isAllowed, false)
         postRespondHandler(event, decision, logAncestors, dwellNanoseconds)
-        submitToShadowIfRuleApplies(event, rules: workItem.rules)
+        submitToShadow(event, rules: workItem.rules)
     }
 
     // MARK: - CEL shadow submission
 
     // Shadow submission runs only after the pipeline responds or hands the
     // event to the authorization handler, so it adds no work before respond.
-    // A bundle write reaches the slow path without a path classification,
-    // so the slow path classifies the paths after respond.
-    private func submitToShadowIfRuleApplies(_ event: FileAuthEvent, rules: [FAARule]) {
-        guard shadowEnabled() else { return }
-        let classification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: rules)
-        if case .noRuleApplies = classification { return }
-        shadowSubmit(CELShadowSubmission(event: event, rules: rules))
-    }
-
+    // The pipeline does not classify paths for the shadow: a global allow and
+    // a bundle write reach this point without a classification, and the
+    // evaluator classifies them on its own queue.
     private func submitToShadow(_ event: FileAuthEvent, rules: [FAARule]) {
         guard shadowEnabled() else { return }
         shadowSubmit(CELShadowSubmission(event: event, rules: rules))
