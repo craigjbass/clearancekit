@@ -44,3 +44,29 @@ struct CELTypedExpression: Sendable {
     let constants: CELConstantPool
     let loopSlotCount: Int
 }
+
+extension CELIR {
+    var children: [CELIR] {
+        switch self {
+        case .constant, .loadVariable, .loadLoopVariable:
+            return []
+        case .loadField(let operand, _),
+             .loadAncestors(let operand),
+             .not(let operand),
+             .isNull(let operand),
+             .inStringSet(let operand, _):
+            return [operand]
+        case .and(let left, let right),
+             .or(let left, let right),
+             .compare(_, let left, let right),
+             .inList(let left, let right):
+            return [left, right]
+        case .conditional(let condition, let whenTrue, let whenFalse):
+            return [condition, whenTrue, whenFalse]
+        case .stringFunction(_, let operand, let argument):
+            return argument.map { [operand, $0] } ?? [operand]
+        case .exists(let list, _, let body), .all(let list, _, let body):
+            return [list, body]
+        }
+    }
+}
