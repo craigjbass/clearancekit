@@ -108,7 +108,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         }
     }
 
-    func pushMetrics(_ metrics: PipelineMetrics, jail: JailMetrics, timestamp: Date) {
+    func pushMetrics(_ metrics: PipelineMetrics, jail: JailMetrics, shadow: CELShadowMetrics, timestamp: Date) {
         let snapshot = PipelineMetricsSnapshot(
             eventBufferEnqueueCount: metrics.eventBufferEnqueueCount,
             eventBufferDropCount:    metrics.eventBufferDropCount,
@@ -119,6 +119,12 @@ final class XPCServer: NSObject, @unchecked Sendable {
             slowPathProcessedCount:  metrics.slowPathProcessedCount,
             jailEvaluatedCount:      jail.jailEvaluatedCount,
             jailDenyCount:           jail.jailDenyCount,
+            shadowEvaluatedCount: shadow.shadowEvaluatedCount,
+            shadowMismatchCount: shadow.shadowMismatchCount,
+            shadowErrorCount: shadow.shadowErrorCount,
+            shadowDropCount: shadow.shadowDropCount,
+            shadowCompileFailureCount: shadow.shadowCompileFailureCount,
+            shadowEvaluationNanoseconds: shadow.shadowEvaluationNanoseconds,
             timestamp:               timestamp
         )
         serverQueue.async { [self] in

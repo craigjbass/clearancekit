@@ -64,7 +64,7 @@ let metricsTimer = DispatchSourceMetricsTimer(queue: metricsQueue) {
     let m = sources.pipeline.metrics()
     let jm = sources.jailInteractor.jailMetrics()
     if let server = serverHolder.server {
-        server.pushMetrics(m, jail: jm, timestamp: sampleDate)
+        server.pushMetrics(m, jail: jm, shadow: .zero, timestamp: sampleDate)
     } else {
         metricsLogger.error("pipeline_metrics sample not sent — the XPC server is not set in the holder yet")
     }

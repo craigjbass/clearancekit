@@ -162,6 +162,12 @@ struct MetricsBroadcasterTests {
             slowPathProcessedCount: 0,
             jailEvaluatedCount: 0,
             jailDenyCount: 0,
+            shadowEvaluatedCount: 0,
+            shadowMismatchCount: 0,
+            shadowErrorCount: 0,
+            shadowDropCount: 0,
+            shadowCompileFailureCount: 0,
+            shadowEvaluationNanoseconds: 0,
             timestamp: Date()
         )
     }

@@ -17,6 +17,12 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
     public let slowPathProcessedCount: UInt64
     public let jailEvaluatedCount: UInt64
     public let jailDenyCount: UInt64
+    public let shadowEvaluatedCount: UInt64
+    public let shadowMismatchCount: UInt64
+    public let shadowErrorCount: UInt64
+    public let shadowDropCount: UInt64
+    public let shadowCompileFailureCount: UInt64
+    public let shadowEvaluationNanoseconds: UInt64
     public let timestamp: Date
 
     public init(
@@ -29,6 +35,12 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         slowPathProcessedCount: UInt64,
         jailEvaluatedCount: UInt64,
         jailDenyCount: UInt64,
+        shadowEvaluatedCount: UInt64,
+        shadowMismatchCount: UInt64,
+        shadowErrorCount: UInt64,
+        shadowDropCount: UInt64,
+        shadowCompileFailureCount: UInt64,
+        shadowEvaluationNanoseconds: UInt64,
         timestamp: Date
     ) {
         self.eventBufferEnqueueCount = eventBufferEnqueueCount
@@ -40,6 +52,12 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         self.slowPathProcessedCount  = slowPathProcessedCount
         self.jailEvaluatedCount      = jailEvaluatedCount
         self.jailDenyCount           = jailDenyCount
+        self.shadowEvaluatedCount = shadowEvaluatedCount
+        self.shadowMismatchCount = shadowMismatchCount
+        self.shadowErrorCount = shadowErrorCount
+        self.shadowDropCount = shadowDropCount
+        self.shadowCompileFailureCount = shadowCompileFailureCount
+        self.shadowEvaluationNanoseconds = shadowEvaluationNanoseconds
         self.timestamp               = timestamp
     }
 
@@ -54,6 +72,12 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         slowPathProcessedCount  = UInt64(bitPattern: coder.decodeInt64(forKey: "slowPathProcessedCount"))
         jailEvaluatedCount      = UInt64(bitPattern: coder.decodeInt64(forKey: "jailEvaluatedCount"))
         jailDenyCount           = UInt64(bitPattern: coder.decodeInt64(forKey: "jailDenyCount"))
+        shadowEvaluatedCount = coder.containsValue(forKey: "shadowEvaluatedCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowEvaluatedCount")) : 0
+        shadowMismatchCount = coder.containsValue(forKey: "shadowMismatchCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowMismatchCount")) : 0
+        shadowErrorCount = coder.containsValue(forKey: "shadowErrorCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowErrorCount")) : 0
+        shadowDropCount = coder.containsValue(forKey: "shadowDropCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowDropCount")) : 0
+        shadowCompileFailureCount = coder.containsValue(forKey: "shadowCompileFailureCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowCompileFailureCount")) : 0
+        shadowEvaluationNanoseconds = coder.containsValue(forKey: "shadowEvaluationNanoseconds") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowEvaluationNanoseconds")) : 0
         self.timestamp = timestamp
     }
 
@@ -67,6 +91,12 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         coder.encode(Int64(bitPattern: slowPathProcessedCount),  forKey: "slowPathProcessedCount")
         coder.encode(Int64(bitPattern: jailEvaluatedCount),      forKey: "jailEvaluatedCount")
         coder.encode(Int64(bitPattern: jailDenyCount),           forKey: "jailDenyCount")
+        coder.encode(Int64(bitPattern: shadowEvaluatedCount), forKey: "shadowEvaluatedCount")
+        coder.encode(Int64(bitPattern: shadowMismatchCount), forKey: "shadowMismatchCount")
+        coder.encode(Int64(bitPattern: shadowErrorCount), forKey: "shadowErrorCount")
+        coder.encode(Int64(bitPattern: shadowDropCount), forKey: "shadowDropCount")
+        coder.encode(Int64(bitPattern: shadowCompileFailureCount), forKey: "shadowCompileFailureCount")
+        coder.encode(Int64(bitPattern: shadowEvaluationNanoseconds), forKey: "shadowEvaluationNanoseconds")
         coder.encode(timestamp as NSDate,                         forKey: "timestamp")
     }
 }
