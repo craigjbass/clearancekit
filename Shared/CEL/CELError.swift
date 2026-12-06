@@ -7,4 +7,9 @@ enum CELError: Error, Equatable, Sendable {
     case unexpectedToken(CELTokenKind, CELSourceLocation)
     case nestingTooDeep(limit: Int, CELSourceLocation)
     case expressionTooTall(limit: Int, CELSourceLocation)
+    case unknownIdentifier(String, CELSourceLocation)
+    case unknownField(String, CELSourceLocation)
+    case unknownFunction(String, CELSourceLocation)
+    case typeMismatch(expected: CELType, found: CELType, CELSourceLocation)
+    case unsupportedFeature(String, CELSourceLocation)
 }
