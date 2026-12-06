@@ -60,6 +60,8 @@ final class XPCClient: NSObject, ObservableObject {
     /// Events buffered since the last flush. Not published — only `events` triggers SwiftUI repaints.
     private var pendingEvents: [FolderOpenEvent] = []
     private var pendingTamperEvents: [TamperAttemptEvent] = []
+    private var celShadowMismatchAccumulator = CELShadowMismatchAccumulator()
+    var pendingCELShadowMismatchCount: Int { celShadowMismatchAccumulator.pendingCount }
 
     override init() {
         super.init()
@@ -69,6 +71,7 @@ final class XPCClient: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(3))
                 self.flushPendingEvents()
                 self.flushPendingTamperEvents()
+                self.flushPendingCELShadowMismatches()
             }
         }
     }
@@ -81,6 +84,16 @@ final class XPCClient: NSObject, ObservableObject {
             limit: RetainedHistory.maximumFolderOpenEvents
         )
         pendingEvents.removeAll(keepingCapacity: true)
+    }
+
+    func flushPendingCELShadowMismatches() {
+        guard celShadowMismatchAccumulator.flush() else { return }
+        celShadowMismatches = celShadowMismatchAccumulator.mismatches
+    }
+
+    private func resetCELShadowStream() {
+        celShadowStreamSession.connectionStarted()
+        celShadowMismatchAccumulator.abandonBegin()
     }
 
     private func flushPendingTamperEvents() {
@@ -238,6 +251,7 @@ final class XPCClient: NSObject, ObservableObject {
         }
 
         conn.resume()
+        resetCELShadowStream()
         connection = conn
 
         guard let service = conn.remoteObjectProxyWithErrorHandler({ [weak self] error in
@@ -259,7 +273,6 @@ final class XPCClient: NSObject, ObservableObject {
                     self?.hasServiceVersionMismatch = false
                     self?.stopReconnectTimer()
                     self?.resetReconnectBackoff()
-                    self?.celShadowStreamSession.connectionStarted()
                     self?.fetchVersionInfo()
                     self?.requestResync()
                     self?.fetchPendingSignatureIssueAfterConnect()
@@ -293,6 +306,7 @@ final class XPCClient: NSObject, ObservableObject {
 
         connection?.invalidate()
         connection = nil
+        resetCELShadowStream()
         isConnected = false
         activeJailedProcessesStore.connectionLost()
 
@@ -302,6 +316,7 @@ final class XPCClient: NSObject, ObservableObject {
     private func handleDisconnection() {
         connection?.invalidate()
         connection = nil
+        resetCELShadowStream()
         isConnected = false
         isServiceReady = false
         activeJailedProcessesStore.connectionLost()
@@ -314,6 +329,7 @@ final class XPCClient: NSObject, ObservableObject {
         hasServiceVersionMismatch = true
         connection?.invalidate()
         connection = nil
+        resetCELShadowStream()
         isConnected = false
         activeJailedProcessesStore.connectionLost()
 
@@ -732,22 +748,25 @@ final class XPCClient: NSObject, ObservableObject {
     }
 
     private func sendBeginCELShadowStream() {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
+        guard let service = connection?.remoteObjectProxyWithErrorHandler({ [weak self] error in
             logger.error("XPCClient: beginCELShadowStream error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.beginCELShadowStream { state in
             Task { @MainActor in
-                self.celShadowMismatches = RetainedHistory.keepingNewest(
-                    state.mismatches,
-                    ordered: .oldestFirst,
-                    limit: RetainedHistory.maximumCELShadowMismatches
-                )
+                self?.celShadowMismatchAccumulator.abandonBegin()
+            }
+        }) as? ServiceProtocol else { return }
+        celShadowMismatchAccumulator.beginRequested()
+        service.beginCELShadowStream { [weak self] state in
+            Task { @MainActor in
+                guard let self else { return }
+                self.celShadowMismatchAccumulator.receiveReply(state.mismatches)
+                self.celShadowMismatches = self.celShadowMismatchAccumulator.mismatches
                 self.celShadowCompileFailures = state.compileFailures
             }
         }
     }
 
     private func sendEndCELShadowStream() {
+        celShadowMismatchAccumulator.abandonBegin()
         guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
             logger.error("XPCClient: endCELShadowStream error: \(error.localizedDescription, privacy: .public)")
         }) as? ServiceProtocol else { return }
@@ -1035,11 +1054,7 @@ extension XPCClient: ClientProtocol {
 
     nonisolated func celShadowMismatchRecorded(_ mismatch: CELShadowMismatch) {
         Task { @MainActor in
-            celShadowMismatches = RetainedHistory.keepingNewest(
-                celShadowMismatches + [mismatch],
-                ordered: .oldestFirst,
-                limit: RetainedHistory.maximumCELShadowMismatches
-            )
+            celShadowMismatchAccumulator.receivePush(mismatch)
         }
     }
 

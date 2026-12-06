@@ -136,4 +136,28 @@ struct CELShadowStreamSessionTests {
 
         #expect(sender.beginCount == 1)
     }
+
+    @Test("begin after a reset and before the build is reported sends nothing")
+    func beginAfterResetWaitsForBuild() {
+        let session = makeSession()
+        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.begin()
+
+        session.connectionStarted()
+        session.begin()
+
+        #expect(sender.beginCount == 1)
+    }
+
+    @Test("end after a reset sends nothing")
+    func endAfterResetSendsNothing() {
+        let session = makeSession()
+        session.serviceBuildReported(serviceBuild: appBuild, appBuild: appBuild)
+        session.begin()
+
+        session.connectionStarted()
+        session.end()
+
+        #expect(sender.endCount == 0)
+    }
 }

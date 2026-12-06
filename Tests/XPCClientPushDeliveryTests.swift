@@ -5,6 +5,7 @@
 
 import Testing
 import Foundation
+import Combine
 
 @Suite("XPCClient push delivery")
 @MainActor
@@ -56,18 +57,22 @@ struct XPCClientPushDeliveryTests {
         #expect(receivers.jailStore.isEnabled)
     }
 
-    @Test("a pushed mismatch is kept and the list drops the oldest past the limit")
-    func pushedMismatchesKeepNewest() async {
-        let total = RetainedHistory.maximumCELShadowMismatches + 1
-        for index in 0..<total {
+    @Test("a burst of mismatch pushes publishes once per flush")
+    func burstOfMismatchPushesPublishesOnce() async {
+        var publishCount = 0
+        let subscription = client.$celShadowMismatches.dropFirst().sink { _ in publishCount += 1 }
+        defer { subscription.cancel() }
+        let burstSize = 20
+        for index in 0..<burstSize {
             client.celShadowMismatchRecorded(Self.makeMismatch(path: "/\(index)"))
         }
-        await yieldUntil { client.celShadowMismatches.count == RetainedHistory.maximumCELShadowMismatches
-            && client.celShadowMismatches.last?.path == "/\(total - 1)" }
+        await yieldUntil { client.pendingCELShadowMismatchCount == burstSize }
+        #expect(publishCount == 0)
 
-        #expect(client.celShadowMismatches.count == RetainedHistory.maximumCELShadowMismatches)
-        #expect(client.celShadowMismatches.first?.path == "/1")
-        #expect(client.celShadowMismatches.last?.path == "/\(total - 1)")
+        client.flushPendingCELShadowMismatches()
+
+        #expect(publishCount == 1)
+        #expect(client.celShadowMismatches.count == burstSize)
     }
 
     @Test("a compile failures push replaces the list")
@@ -103,5 +108,15 @@ struct XPCClientPushDeliveryTests {
             celAppliesSource: nil,
             celEvaluationSource: "DENY"
         )
+    }
+
+    @Test("a disconnect resets the CEL shadow stream gate until the new build is reported")
+    func disconnectResetsShadowStreamGate() {
+        client.celShadowStreamSession.serviceBuildReported(serviceBuild: "abc123", appBuild: "abc123")
+        #expect(client.celShadowStreamSession.availability == .available)
+
+        client.disconnect()
+
+        #expect(client.celShadowStreamSession.availability == .unknown)
     }
 }
