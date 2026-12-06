@@ -40,6 +40,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let postRespondHandler: @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void
     private let authorizationGate: AuthorizationGate
     private let authorizationHandler: @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void
+    private let shadowEnabled: @Sendable () -> Bool
     private let shadowSubmit: @Sendable (CELShadowSubmission) -> Void
     private let hotPathQueue: DispatchQueue
     private let slowWorkerQueue: DispatchQueue
@@ -67,6 +68,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         slowWorkerSemaphore: DispatchSemaphore = DispatchSemaphore(value: 2),
         eventSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
         slowSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
+        shadowEnabled: @escaping @Sendable () -> Bool,
         shadowSubmit: @escaping @Sendable (CELShadowSubmission) -> Void,
         bundleProtectionEvaluator: BundleProtectionEvaluator,
         policyGeneration: PolicyGeneration = PolicyGeneration()
@@ -80,6 +82,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.postRespondHandler = postRespond
         self.authorizationGate = authorizationGate
         self.authorizationHandler = authorizationHandler
+        self.shadowEnabled = shadowEnabled
         self.shadowSubmit = shadowSubmit
         self.hotPathQueue = hotPathQueue
         self.slowWorkerQueue = slowWorkerQueue
@@ -335,12 +338,14 @@ final class FileAuthPipeline: @unchecked Sendable {
     // A bundle write reaches the slow path without a path classification,
     // so the slow path classifies the paths after respond.
     private func submitToShadowIfRuleApplies(_ event: FileAuthEvent, rules: [FAARule]) {
+        guard shadowEnabled() else { return }
         let classification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: rules)
         if case .noRuleApplies = classification { return }
-        submitToShadow(event, rules: rules)
+        shadowSubmit(CELShadowSubmission(event: event, rules: rules))
     }
 
     private func submitToShadow(_ event: FileAuthEvent, rules: [FAARule]) {
+        guard shadowEnabled() else { return }
         shadowSubmit(CELShadowSubmission(event: event, rules: rules))
     }
 

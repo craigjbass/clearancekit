@@ -191,6 +191,7 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     slowWorkerSemaphore: slowWorkerSemaphore,
     eventSignal: eventSignal,
     slowSignal: slowSignal,
+    shadowEnabled: { policyRepository.celShadowModeEnabled },
     shadowSubmit: { celShadowEvaluator.submit($0) },
     bundleProtectionEvaluator: bundleProtectionEvaluator,
     policyGeneration: policyGeneration
