@@ -1,0 +1,42 @@
+//
+//  CELEventBinding.swift
+//  opfilter
+//
+
+enum CELEventBinding {
+    static func request(for event: FileAuthEvent, subject: PolicySubject) -> CELPolicyRequest {
+        CELPolicyRequest(
+            path: event.path,
+            secondaryPath: event.secondaryPath,
+            reach: event.reach,
+            access: celAccessKind(of: event.accessKind),
+            operation: event.operation.rawValue,
+            process: celProcessFacts(of: subject.process),
+            responsible: celResponsibleFacts(of: subject.responsibleProcess),
+            processAncestors: { subject.ancestors.map(celProcessFacts) },
+            responsibleAncestors: { subject.responsibleAncestors.map(celProcessFacts) }
+        )
+    }
+
+    private static func celAccessKind(of accessKind: AccessKind) -> CELAccessKind {
+        switch accessKind {
+        case .read: return .read
+        case .write: return .write
+        }
+    }
+
+    private static func celResponsibleFacts(of responsibleProcess: ResponsibleProcess) -> CELProcessFacts? {
+        switch responsibleProcess {
+        case .known(let facts): return celProcessFacts(of: facts)
+        case .unknown: return nil
+        }
+    }
+
+    private static func celProcessFacts(of facts: ProcessFacts) -> CELProcessFacts {
+        CELProcessFacts(path: facts.processPath, teamID: facts.teamID, signingID: facts.signingID)
+    }
+
+    private static func celProcessFacts(of ancestor: AncestorInfo) -> CELProcessFacts {
+        CELProcessFacts(path: ancestor.path, teamID: ancestor.teamID, signingID: ancestor.signingID)
+    }
+}

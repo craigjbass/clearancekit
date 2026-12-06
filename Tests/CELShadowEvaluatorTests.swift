@@ -1,0 +1,284 @@
+//
+//  CELShadowEvaluatorTests.swift
+//  clearancekitTests
+//
+
+import Foundation
+import Testing
+import os
+
+@Suite("CELShadowEvaluator")
+struct CELShadowEvaluatorTests {
+
+    // MARK: - Fakes
+
+    private final class FakeProcessTree: @unchecked Sendable, ProcessTreeProtocol {
+        private let readCounts = OSAllocatedUnfairLock(initialState: 0)
+
+        var ancestryAndRecordReadCount: Int {
+            readCounts.withLock { $0 }
+        }
+
+        func insert(_ record: ProcessRecord) {}
+        func replaceImage(previousImage: ProcessIdentity, newImage: ProcessRecord) {}
+        func remove(identity: ProcessIdentity) {}
+        func contains(identity: ProcessIdentity) -> Bool { true }
+
+        func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] {
+            readCounts.withLock { $0 += 1 }
+            return []
+        }
+
+        func record(of identity: ProcessIdentity) -> ProcessRecord? {
+            readCounts.withLock { $0 += 1 }
+            return nil
+        }
+
+        func allRecords() -> [ProcessRecord] { [] }
+    }
+
+    private struct FakeFailingExpression: CELCompiledExpression {
+        let resultType = CELType.decision
+
+        func evaluate(_ context: CELEvaluationContext) -> Result<CELValue, CELError> {
+            .failure(.evaluationFailed("fake failure"))
+        }
+    }
+
+    private final class Recorder: @unchecked Sendable {
+        private let mismatches = OSAllocatedUnfairLock(initialState: [CELShadowMismatch]())
+        private let compileFailureReports = OSAllocatedUnfairLock(initialState: [[CELShadowCompileFailure]]())
+
+        var recordedMismatches: [CELShadowMismatch] { mismatches.withLock { $0 } }
+        var recordedCompileFailureReports: [[CELShadowCompileFailure]] { compileFailureReports.withLock { $0 } }
+
+        func record(_ mismatch: CELShadowMismatch) {
+            mismatches.withLock { $0.append(mismatch) }
+        }
+
+        func record(_ failures: [CELShadowCompileFailure]) {
+            compileFailureReports.withLock { $0.append(failures) }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private static let protectedPath = "/protected"
+    private static let allowedProcessPath = "/usr/bin/allowed"
+
+    private struct Harness {
+        let evaluator: CELShadowEvaluator
+        let processTree: FakeProcessTree
+        let buffer: CELShadowMismatchBuffer
+        let recorder: Recorder
+        let queue: DispatchQueue
+
+        func submitAndDrain(_ submission: CELShadowSubmission) {
+            evaluator.submit(submission)
+            queue.sync {}
+        }
+    }
+
+    private func makeHarness(
+        enabled: Bool = true,
+        compileRule: @escaping @Sendable (FAARule) -> Result<CELRule, CELError> = FAARuleTranslator.compile,
+        queueCapacity: Int = 256
+    ) -> Harness {
+        let processTree = FakeProcessTree()
+        let buffer = CELShadowMismatchBuffer()
+        let recorder = Recorder()
+        let queue = DispatchQueue(label: "test.cel-shadow")
+        let evaluator = CELShadowEvaluator(
+            processTree: processTree,
+            enabledProvider: { enabled },
+            buffer: buffer,
+            onMismatch: { recorder.record($0) },
+            onCompileFailures: { recorder.record($0) },
+            compileRule: compileRule,
+            queueCapacity: queueCapacity,
+            queue: queue
+        )
+        return Harness(evaluator: evaluator, processTree: processTree, buffer: buffer, recorder: recorder, queue: queue)
+    }
+
+    private func protectingRule(id: UUID = UUID(), allowedProcessPaths: [String] = [allowedProcessPath]) -> FAARule {
+        FAARule(id: id, protectedPathPrefix: Self.protectedPath, allowedProcessPaths: allowedProcessPaths)
+    }
+
+    private func submission(rules: [FAARule], path: String = "\(protectedPath)/file") -> CELShadowSubmission {
+        CELShadowSubmission(event: fileAuthEvent(path: path), rules: rules)
+    }
+
+    private func fileAuthEvent(path: String) -> FileAuthEvent {
+        FileAuthEvent(
+            correlationID: UUID(),
+            operation: .open,
+            accessKind: .write,
+            path: path,
+            secondaryPath: nil,
+            movedEntryKind: .noDirectory,
+            processIdentity: ProcessIdentity(pid: 100, pidVersion: 1),
+            responsibleIdentity: ProcessIdentity(pid: 100, pidVersion: 1),
+            processID: 100,
+            parentPID: 1,
+            parentPIDVersion: 0,
+            processPath: "/usr/bin/test",
+            teamID: "",
+            signingID: "",
+            uid: 501,
+            gid: 20,
+            ttyPath: nil,
+            deadline: 0,
+            respond: { _, _ in }
+        )
+    }
+
+    private static func compileAlwaysAllow(_ rule: FAARule) -> Result<CELRule, CELError> {
+        CELCompiler.compile("ALLOW", expecting: .decision).map { celRule(for: rule, evaluation: $0) }
+    }
+
+    private static func compileAlwaysFailing(_ rule: FAARule) -> Result<CELRule, CELError> {
+        CELCompiler.compile("DENY", expecting: .decision).map { compiled in
+            let failing = CELCompiledProgram(
+                expression: FakeFailingExpression(),
+                analysis: compiled.analysis,
+                cost: compiled.cost,
+                source: compiled.source
+            )
+            return celRule(for: rule, evaluation: failing)
+        }
+    }
+
+    private static func celRule(for rule: FAARule, evaluation: CELCompiledProgram) -> CELRule {
+        CELRule(
+            id: rule.id,
+            source: rule.source,
+            appliesPath: rule.protectedPathPrefix,
+            doubleStarParentMatching: rule.doubleStarParentMatching,
+            appliesCondition: nil,
+            evaluation: evaluation,
+            authorizationSessionDuration: rule.authorizationSessionDuration
+        )
+    }
+
+    // MARK: - Tests
+
+    @Test("a matching decision writes no mismatch and counts one evaluation")
+    func matchingDecision() {
+        let harness = makeHarness()
+
+        harness.submitAndDrain(submission(rules: [protectingRule()]))
+
+        #expect(harness.buffer.snapshot().isEmpty)
+        #expect(harness.recorder.recordedMismatches.isEmpty)
+        #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 1)
+        #expect(harness.evaluator.shadowMetrics().shadowMismatchCount == 0)
+    }
+
+    @Test("a different decision writes one mismatch to the buffer and calls onMismatch")
+    func differentDecision() {
+        let harness = makeHarness(compileRule: Self.compileAlwaysAllow)
+        let rule = protectingRule()
+
+        harness.submitAndDrain(submission(rules: [rule]))
+
+        let mismatches = harness.buffer.snapshot()
+        #expect(mismatches.count == 1)
+        #expect(mismatches.first?.ruleID == rule.id)
+        #expect(mismatches.first?.currentDecisionKind == CELShadowDecisionKind.denied.rawValue)
+        #expect(mismatches.first?.celDecisionKind == CELShadowDecisionKind.allowed.rawValue)
+        #expect(mismatches.first?.celEvaluationSource == "ALLOW")
+        #expect(harness.recorder.recordedMismatches.count == 1)
+        #expect(harness.evaluator.shadowMetrics().shadowMismatchCount == 1)
+        #expect(harness.evaluator.shadowMetrics().shadowErrorCount == 0)
+    }
+
+    @Test("a CEL evaluation error counts as a mismatch of kind error")
+    func evaluationError() {
+        let harness = makeHarness(compileRule: Self.compileAlwaysFailing)
+
+        harness.submitAndDrain(submission(rules: [protectingRule()]))
+
+        let mismatches = harness.buffer.snapshot()
+        #expect(mismatches.count == 1)
+        #expect(mismatches.first?.celDecisionKind == CELShadowDecisionKind.error.rawValue)
+        #expect(mismatches.first?.celError != nil)
+        #expect(harness.evaluator.shadowMetrics().shadowErrorCount == 1)
+        #expect(harness.evaluator.shadowMetrics().shadowMismatchCount == 1)
+    }
+
+    @Test("flag off means no evaluation and no ancestry read")
+    func flagOff() {
+        let harness = makeHarness(enabled: false, compileRule: Self.compileAlwaysAllow)
+
+        harness.submitAndDrain(submission(rules: [protectingRule()]))
+
+        #expect(harness.processTree.ancestryAndRecordReadCount == 0)
+        #expect(harness.buffer.snapshot().isEmpty)
+        #expect(harness.recorder.recordedCompileFailureReports.isEmpty)
+        #expect(harness.evaluator.shadowMetrics() == .zero)
+    }
+
+    @Test("a full queue drops the submission and counts the drop")
+    func fullQueue() {
+        let harness = makeHarness(queueCapacity: 1)
+        let rules = [protectingRule()]
+
+        harness.queue.suspend()
+        harness.evaluator.submit(submission(rules: rules))
+        harness.evaluator.submit(submission(rules: rules))
+        #expect(harness.evaluator.shadowMetrics().shadowDropCount == 1)
+        harness.queue.resume()
+        harness.queue.sync {}
+
+        #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 1)
+    }
+
+    @Test("a rule that fails to compile is reported once per rule array and is left out of the CEL policy")
+    func compileFailure() {
+        let failingRule = protectingRule()
+        let harness = makeHarness(compileRule: { rule in
+            guard rule.id == failingRule.id else { return FAARuleTranslator.compile(rule) }
+            return .failure(.unknownIdentifier("fake", CELSourceLocation(offset: 0, line: 1, column: 1)))
+        })
+        let rules = [failingRule]
+
+        harness.submitAndDrain(submission(rules: rules))
+        harness.submitAndDrain(submission(rules: rules))
+
+        let reports = harness.recorder.recordedCompileFailureReports
+        #expect(reports.count == 1)
+        #expect(reports.first?.map(\.ruleID) == [failingRule.id])
+        #expect(reports.first?.first?.stage == CELShadowCompileStage.typeCheck.rawValue)
+        #expect(harness.evaluator.compileFailures().map(\.ruleID) == [failingRule.id])
+        #expect(harness.evaluator.shadowMetrics().shadowCompileFailureCount == 1)
+        #expect(harness.buffer.snapshot().map(\.celDecisionKind) == Array(repeating: CELShadowDecisionKind.noRuleApplies.rawValue, count: 2))
+    }
+
+    @Test("a rule over the cost limit is reported with the costLimit stage")
+    func costLimitFailure() {
+        let harness = makeHarness(compileRule: { _ in
+            .failure(.costLimitExceeded(CELCost(fixed: 2, perAncestor: 0), CELCostLimit(fixed: 1, perAncestor: 0)))
+        })
+
+        harness.submitAndDrain(submission(rules: [protectingRule()]))
+
+        #expect(harness.evaluator.compileFailures().map(\.stage) == [CELShadowCompileStage.costLimit.rawValue])
+    }
+
+    @Test("both engines use the rules carried in the submission, not the current rules")
+    func rulesFromSubmission() {
+        let harness = makeHarness()
+        let ruleArrayA = [protectingRule(allowedProcessPaths: [Self.allowedProcessPath])]
+        let ruleArrayB = [protectingRule(allowedProcessPaths: ["/usr/bin/test"])]
+
+        harness.queue.suspend()
+        harness.evaluator.submit(submission(rules: ruleArrayA))
+        harness.evaluator.submit(submission(rules: ruleArrayB))
+        harness.queue.resume()
+        harness.queue.sync {}
+
+        #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 2)
+        #expect(harness.buffer.snapshot().isEmpty)
+    }
+}
