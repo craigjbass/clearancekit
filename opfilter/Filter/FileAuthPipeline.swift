@@ -21,6 +21,13 @@ private struct SlowWorkItem: @unchecked Sendable {
     let ancestorAllowlist: [AncestorAllowlistEntry]
 }
 
+// MARK: - PipelineRunState
+
+private enum PipelineRunState {
+    case running
+    case stopped
+}
+
 // MARK: - FileAuthPipeline
 
 final class FileAuthPipeline: @unchecked Sendable {
@@ -40,6 +47,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let eventSignal: DispatchSemaphore
     private let slowSignal: DispatchSemaphore
     private let metricsStorage: OSAllocatedUnfairLock<PipelineMetrics>
+    private let runState = OSAllocatedUnfairLock(initialState: PipelineRunState.running)
     private let bundleProtectionEvaluator: BundleProtectionEvaluator
     private let policyGeneration: PolicyGeneration
     private let policySubjectFactory: PolicySubjectFactory
@@ -93,6 +101,19 @@ final class FileAuthPipeline: @unchecked Sendable {
         slowWorkerQueue.async { [weak self] in
             self?.slowDispatchLoop()
         }
+    }
+
+    // Tests use stop() to release the worker threads that the loops hold.
+    // Events that are still queued are not processed.
+    func stop() {
+        runState.withLock { $0 = .stopped }
+        eventSignal.signal()
+        slowSignal.signal()
+        slowWorkerSemaphore.signal()
+    }
+
+    private var isStopped: Bool {
+        runState.withLock { $0 == .stopped }
     }
 
     // MARK: - Submit
@@ -164,6 +185,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private func hotPathLoop() {
         while true {
             eventSignal.wait()
+            guard !isStopped else { return }
             guard let event = eventBuffer.dequeue() else { continue }
             processHotPath(event)
         }
@@ -253,7 +275,9 @@ final class FileAuthPipeline: @unchecked Sendable {
     private func slowDispatchLoop() {
         while true {
             slowSignal.wait()
+            guard !isStopped else { return }
             slowWorkerSemaphore.wait()
+            guard !isStopped else { return }
             guard let workItem = slowQueue.dequeue() else {
                 slowWorkerSemaphore.signal()
                 continue

@@ -41,6 +41,11 @@ private final class FakeProcessTree: @unchecked Sendable, ProcessTreeProtocol {
     func allRecords() -> [ProcessRecord] { [] }
 }
 
+private struct FAAInteractorHarness {
+    let interactor: FAAFilterInteractor
+    let pipeline: FileAuthPipeline
+}
+
 private func makeFAAInteractor(
     rules: [FAARule] = [],
     allowlist: [AllowlistEntry] = [],
@@ -48,7 +53,7 @@ private func makeFAAInteractor(
     processTree: ProcessTreeProtocol,
     processTreeQueue: DispatchQueue = DispatchQueue(label: "test.process-tree"),
     policyGeneration: PolicyGeneration = PolicyGeneration()
-) -> FAAFilterInteractor {
+) -> FAAInteractorHarness {
     let allowlistState = AllowlistState(initialAllowlist: allowlist, initialAncestorAllowlist: ancestorAllowlist)
     let postRespondHandler = PostRespondHandler(
         quietListProvider: { [] },
@@ -82,7 +87,7 @@ private func makeFAAInteractor(
     )
     ref.value = interactor
     pipeline.start()
-    return interactor
+    return FAAInteractorHarness(interactor: interactor, pipeline: pipeline)
 }
 
 private func identity(pid: pid_t, version: UInt32 = 1) -> ProcessIdentity {
@@ -175,7 +180,9 @@ struct FAAFilterInteractorTests {
     func forkInsertsChild() {
         let tree = FakeProcessTree()
         let queue = DispatchQueue(label: "test.process-tree")
-        let interactor = makeFAAInteractor(processTree: tree, processTreeQueue: queue)
+        let harness = makeFAAInteractor(processTree: tree, processTreeQueue: queue)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
         let child = record(pid: 200, parentPID: 100, path: "/usr/bin/child")
 
         interactor.handleFork(child: child)
@@ -188,7 +195,9 @@ struct FAAFilterInteractorTests {
     func execReplacesPreviousImage() {
         let tree = FakeProcessTree()
         let queue = DispatchQueue(label: "test.process-tree")
-        let interactor = makeFAAInteractor(processTree: tree, processTreeQueue: queue)
+        let harness = makeFAAInteractor(processTree: tree, processTreeQueue: queue)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
         let previousImage = ProcessIdentity(pid: 200, pidVersion: 1)
         let newImage = ProcessRecord(
             identity: ProcessIdentity(pid: 200, pidVersion: 2),
@@ -212,7 +221,9 @@ struct FAAFilterInteractorTests {
     func exitRemovesIdentity() {
         let tree = FakeProcessTree()
         let queue = DispatchQueue(label: "test.process-tree")
-        let interactor = makeFAAInteractor(processTree: tree, processTreeQueue: queue)
+        let harness = makeFAAInteractor(processTree: tree, processTreeQueue: queue)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
         let processIdentity = identity(pid: 200)
 
         interactor.handleExit(identity: processIdentity)
@@ -226,7 +237,9 @@ struct FAAFilterInteractorTests {
     @Test("openFile with no matching rule allows access")
     func openFileNoRuleAllows() async {
         let tree = FakeProcessTree()
-        let interactor = makeFAAInteractor(processTree: tree)
+        let harness = makeFAAInteractor(processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(path: "/tmp/file.txt") { result in
@@ -245,7 +258,9 @@ struct FAAFilterInteractorTests {
             allowedSignatures: [ProcessSignature(teamID: "TEAM1", signingID: "com.example.app")]
         )
         let tree = FakeProcessTree()
-        let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(
@@ -268,7 +283,9 @@ struct FAAFilterInteractorTests {
             allowedSignatures: [ProcessSignature(teamID: "TEAM1", signingID: "com.example.app")]
         )
         let tree = FakeProcessTree()
-        let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(
@@ -292,7 +309,9 @@ struct FAAFilterInteractorTests {
         )
         let tree = FakeProcessTree()
         tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/terminal", teamID: "", signingID: "")]]
-        let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(path: "/protected/file.txt") { result in
@@ -311,7 +330,9 @@ struct FAAFilterInteractorTests {
             allowedAncestorProcessPaths: ["/usr/bin/terminal"]
         )
         let tree = FakeProcessTree()
-        let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(path: "/protected/file.txt", deadline: 0) { result in
@@ -331,7 +352,9 @@ struct FAAFilterInteractorTests {
         )
         let tree = FakeProcessTree()
         tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/other", teamID: "", signingID: "")]]
-        let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(path: "/protected/file.txt") { result in
@@ -351,7 +374,9 @@ struct FAAFilterInteractorTests {
         )
         let allowlistEntry = AllowlistEntry(signingID: "com.example.allowlisted", teamID: "ALLOWLISTED")
         let tree = FakeProcessTree()
-        let interactor = makeFAAInteractor(rules: [rule], allowlist: [allowlistEntry], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], allowlist: [allowlistEntry], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(
@@ -370,7 +395,9 @@ struct FAAFilterInteractorTests {
     func globallyAllowlistedProcessCaches() async {
         let allowlistEntry = AllowlistEntry(signingID: "com.example.allowlisted", teamID: "ALLOWLISTED")
         let tree = FakeProcessTree()
-        let interactor = makeFAAInteractor(allowlist: [allowlistEntry], processTree: tree)
+        let harness = makeFAAInteractor(allowlist: [allowlistEntry], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let cached: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEventCapturingCache(
@@ -395,7 +422,9 @@ struct FAAFilterInteractorTests {
         let ancestorEntry = AncestorAllowlistEntry(processPath: "/usr/bin/trusted-shell")
         let tree = FakeProcessTree()
         tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/trusted-shell", teamID: "", signingID: "")]]
-        let interactor = makeFAAInteractor(rules: [rule], ancestorAllowlist: [ancestorEntry], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], ancestorAllowlist: [ancestorEntry], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(
@@ -420,7 +449,9 @@ struct FAAFilterInteractorTests {
         let ancestorEntry = AncestorAllowlistEntry(processPath: "/usr/bin/trusted-shell")
         let tree = FakeProcessTree()
         tree.ancestorsByIdentity = [identity(pid: 100): [AncestorInfo(path: "/usr/bin/evil-shell", teamID: "", signingID: "")]]
-        let interactor = makeFAAInteractor(rules: [rule], ancestorAllowlist: [ancestorEntry], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], ancestorAllowlist: [ancestorEntry], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(
@@ -444,7 +475,9 @@ struct FAAFilterInteractorTests {
             allowedAncestorProcessPaths: ["/usr/bin/terminal"]
         )
         let tree = FakeProcessTree()
-        let interactor = makeFAAInteractor(rules: [rule], processTree: tree)
+        let harness = makeFAAInteractor(rules: [rule], processTree: tree)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
 
         let allowed: Bool = await withCheckedContinuation { continuation in
             interactor.handleFileAuth(openFileEvent(
@@ -467,7 +500,9 @@ struct FAAFilterInteractorPolicyGenerationTests {
     @Test("a policy update changes the policy generation")
     func policyUpdateChangesGeneration() {
         let policyGeneration = PolicyGeneration()
-        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let harness = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
         let before = policyGeneration.snapshot()
 
         interactor.updatePolicy([])
@@ -478,7 +513,9 @@ struct FAAFilterInteractorPolicyGenerationTests {
     @Test("an allowlist update changes the policy generation")
     func allowlistUpdateChangesGeneration() {
         let policyGeneration = PolicyGeneration()
-        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let harness = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
         let before = policyGeneration.snapshot()
 
         interactor.updateAllowlist([])
@@ -489,7 +526,9 @@ struct FAAFilterInteractorPolicyGenerationTests {
     @Test("an ancestor allowlist update changes the policy generation")
     func ancestorAllowlistUpdateChangesGeneration() {
         let policyGeneration = PolicyGeneration()
-        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let harness = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
         let before = policyGeneration.snapshot()
 
         interactor.updateAncestorAllowlist([])
@@ -500,7 +539,9 @@ struct FAAFilterInteractorPolicyGenerationTests {
     @Test("a bundle protection change changes the policy generation")
     func bundleProtectionChangeChangesGeneration() {
         let policyGeneration = PolicyGeneration()
-        let interactor = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        let harness = makeFAAInteractor(processTree: FakeProcessTree(), policyGeneration: policyGeneration)
+        defer { harness.pipeline.stop() }
+        let interactor = harness.interactor
         let before = policyGeneration.snapshot()
 
         interactor.bundleProtectionSettingChanged()

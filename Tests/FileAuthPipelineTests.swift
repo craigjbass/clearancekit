@@ -174,6 +174,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/any/path") { allowed, cache in
             allowedResult = allowed
@@ -216,6 +217,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/unprotected/file") { allowed, _ in
             allowedResult = allowed
@@ -254,6 +256,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/protected/file") { allowed, _ in
             allowedResult = allowed
@@ -306,6 +309,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/protected/file", accessKind: .read) { allowed, cache in
             allowedResult = allowed
@@ -348,6 +352,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/protected/file") { allowed, _ in
             allowedResult = allowed
@@ -425,6 +430,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let firstResponded = DispatchSemaphore(value: 0)
         let secondResponded = DispatchSemaphore(value: 0)
@@ -510,6 +516,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(fileAuthEvent(path: "/protected/a") { _, _ in })
         Thread.sleep(forTimeInterval: 0.05)
@@ -580,6 +587,7 @@ struct FileAuthPipelineTests {
             policyGeneration: policyGeneration
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, cache in
             cached.withLock { $0 = cache }
@@ -607,6 +615,7 @@ struct FileAuthPipelineTests {
             policyGeneration: PolicyGeneration()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, cache in
             cached.withLock { $0 = cache }
@@ -641,6 +650,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         for _ in 0..<3 {
             let event = fileAuthEvent(path: "/any") { _, _ in }
@@ -676,6 +686,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = FileAuthEvent(
             correlationID: UUID(),
@@ -754,6 +765,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(
             path: "/Applications/Foo.app/Contents/MacOS/Foo",
@@ -798,6 +810,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(
             path: "/Applications/Foo.app/Contents/MacOS/Foo",
@@ -840,6 +853,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(
             path: "/Applications/Foo.app/Contents/MacOS/Foo",
@@ -877,6 +891,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(
             operation: .rename,
@@ -917,6 +932,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(
             operation: .rename,
@@ -961,6 +977,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(
             operation: operation,
@@ -1004,6 +1021,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: evaluator
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(
             operation: operation,
@@ -1059,6 +1077,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: makeBundleEvaluator(allowExternalUpdater: false)
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(
             operation: operation,
@@ -1095,6 +1114,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: operation, path: "/Users/develop/goal", secondaryPath: "/private/tmp/ck_clone_out", movedEntryKind: .directory) { allowed, _ in
             allowedResult.withLock { $0 = allowed }
@@ -1126,6 +1146,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: .rename, path: "/Users/develop/goal", secondaryPath: "/private/tmp/out", movedEntryKind: .directory) { allowed, _ in
             allowedResult.withLock { $0 = allowed }
@@ -1156,6 +1177,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: .open, path: "/Users/develop/goal", secondaryPath: nil, movedEntryKind: .noDirectory) { allowed, cache in
             result.withLock { $0 = (allowed, cache) }
@@ -1190,6 +1212,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: .rename, path: "/Users/develop/goal", secondaryPath: "/Users/develop/goal2", movedEntryKind: .noDirectory) { allowed, _ in
             allowedResult.withLock { $0 = allowed }
@@ -1223,6 +1246,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: .rename, path: "/Users/develop/planted-file", secondaryPath: "/Users/develop/goal", movedEntryKind: .directory) { allowed, _ in
             allowedResult.withLock { $0 = allowed }
@@ -1252,6 +1276,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: .rename, path: "/Users/develop/other", secondaryPath: "/Users/develop/other2", movedEntryKind: .directory) { allowed, cache in
             result.withLock { $0 = (allowed, cache) }
@@ -1282,6 +1307,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: .rename, path: "/Users/develop/goal", secondaryPath: "/private/tmp/out", movedEntryKind: .directory) { allowed, cache in
             result.withLock { $0 = (allowed, cache) }
@@ -1312,6 +1338,7 @@ struct FileAuthPipelineTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryOperationEvent(operation: .rename, path: "/Users/develop/other.txt", secondaryPath: "/Users/develop/other2.txt", movedEntryKind: .noDirectory) { allowed, cache in
             result.withLock { $0 = (allowed, cache) }
@@ -1355,6 +1382,7 @@ struct FileAuthPipelineTests {
         let respondedBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
         let pipeline = shadowPipeline(rules: rules, sink: sink)
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/protected/file") { _, _ in
             respondedBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
@@ -1376,6 +1404,7 @@ struct FileAuthPipelineTests {
         let respondedBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
         let pipeline = shadowPipeline(processTree: processTree, rules: rules, sink: sink)
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/protected/file") { _, _ in
             respondedBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
@@ -1398,6 +1427,7 @@ struct FileAuthPipelineTests {
             handedToAuthorizationBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
         })
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/protected/file", teamID: "ABCDE12345", signingID: "com.example.app") { _, _ in
             Issue.record("the pipeline responded instead of asking for authorization")
@@ -1416,6 +1446,7 @@ struct FileAuthPipelineTests {
         let sink = FakeShadowSink()
         let pipeline = shadowPipeline(rules: rules, sink: sink)
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, _ in })
         let ruleEvent = fileAuthEvent(path: "/protected/file") { _, _ in }
@@ -1435,6 +1466,7 @@ struct FileAuthPipelineTests {
         pipeline.submit(queuedEvent)
         pipeline.submit(fileAuthEvent(path: "/protected/second") { _, _ in })
         pipeline.start()
+        defer { pipeline.stop() }
 
         #expect(sink.waitForSubmission() == .success)
         #expect(sink.submissions.map(\.event.correlationID) == [queuedEvent.correlationID])
@@ -1447,6 +1479,7 @@ struct FileAuthPipelineTests {
         let sink = FakeShadowSink()
         let pipeline = shadowPipeline(rules: rules, allowlist: [AllowlistEntry(processPath: "/usr/bin/test")], sink: sink)
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = fileAuthEvent(path: "/protected/file") { _, _ in }
         pipeline.submit(event)
@@ -1462,6 +1495,7 @@ struct FileAuthPipelineTests {
         let sink = FakeShadowSink()
         let pipeline = shadowPipeline(rules: rules, allowlist: [AllowlistEntry(processPath: "/usr/bin/test")], sink: sink)
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, _ in })
         let ruleEvent = fileAuthEvent(path: "/protected/file") { _, _ in }
@@ -1469,6 +1503,43 @@ struct FileAuthPipelineTests {
 
         #expect(sink.waitForSubmission() == .success)
         #expect(sink.submissions.map(\.event.correlationID) == [ruleEvent.correlationID])
+    }
+
+    @Test("after stop, the loops return and a submitted event is not processed")
+    func stopReturnsLoopsAndLeavesSubmittedEventUnprocessed() {
+        let hotPathQueue = DispatchQueue(label: "test.pipeline.hot")
+        let slowWorkerQueue = DispatchQueue(label: "test.pipeline.slow", attributes: .concurrent)
+        let responded = OSAllocatedUnfairLock(initialState: false)
+        let pipeline = FileAuthPipeline(
+            processTree: FakePipelineProcessTree(),
+            rulesProvider: { [] },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            hotPathQueue: hotPathQueue,
+            slowWorkerQueue: slowWorkerQueue,
+            shadowSubmit: { _ in },
+            bundleProtectionEvaluator: disabledBundleProtection()
+        )
+        pipeline.start()
+        pipeline.stop()
+
+        let loopsReturned = DispatchGroup()
+        loopsReturned.enter()
+        hotPathQueue.async { loopsReturned.leave() }
+        loopsReturned.enter()
+        slowWorkerQueue.async(flags: .barrier) { loopsReturned.leave() }
+        guard loopsReturned.wait(timeout: .now() + .seconds(2)) == .success else {
+            Issue.record("the pipeline loops did not return after stop")
+            return
+        }
+
+        pipeline.submit(fileAuthEvent(path: "/file") { _, _ in responded.withLock { $0 = true } })
+        hotPathQueue.sync {}
+
+        #expect(responded.withLock { $0 } == false)
+        #expect(pipeline.metrics().hotPathProcessedCount == 0)
     }
 }
 
@@ -1528,6 +1599,7 @@ private func runPipeline(
         bundleProtectionEvaluator: disabledBundleProtection()
     )
     pipeline.start()
+    defer { pipeline.stop() }
 
     pipeline.submit(makeEvent { allowed, cache in
         response.withLock { $0 = (allowed, cache) }

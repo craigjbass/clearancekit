@@ -105,6 +105,7 @@ struct FileAuthPipelineAuthorizationTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryMoveEvent { _, _ in })
         #expect(handlerCalled.wait(timeout: .now() + .seconds(2)) == .success)
@@ -134,6 +135,7 @@ struct FileAuthPipelineAuthorizationTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(directoryMoveEvent { result, _ in
             allowed.withLock { $0 = result }
@@ -170,6 +172,7 @@ struct FileAuthPipelineAuthorizationTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = authorizationEvent(pid: 4242, pidVersion: 3) { allowed, _ in
             allowedResult = allowed
@@ -208,6 +211,7 @@ struct FileAuthPipelineAuthorizationTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         let event = authorizationEvent(pid: 4242, pidVersion: 3) { _, _ in }
 
@@ -241,6 +245,7 @@ struct FileAuthPipelineAuthorizationTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(networkingEvent { _, _ in })
 
@@ -281,6 +286,7 @@ struct FileAuthPipelineAuthorizationTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(networkingEvent { allowed, _ in
             allowedResult.withLock { $0 = allowed }
@@ -315,6 +321,7 @@ struct FileAuthPipelineAuthorizationTests {
             bundleProtectionEvaluator: disabledBundleProtection()
         )
         pipeline.start()
+        defer { pipeline.stop() }
 
         pipeline.submit(networkingEvent { _, _ in })
 
