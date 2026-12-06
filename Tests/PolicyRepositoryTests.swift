@@ -135,6 +135,7 @@ private func makeLeastProtectiveFeatureFlags() -> [FeatureFlag] {
         FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true),
         FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: true),
         FeatureFlag(id: FeatureFlagID.auditLogAllowDecisionsLogged, name: "audit_log_allow_decisions_logged", enabled: true),
+        FeatureFlag(id: FeatureFlagID.mcpQuietListToolsEnabled, name: "mcp_quiet_list_tools_enabled", enabled: true),
     ]
 }
 
@@ -157,13 +158,15 @@ private struct FeatureFlagValues: Equatable {
     let advancedModeEnabled: Bool
     let sensitiveFields: AuditLogSensitiveFields
     let allowDecisions: AuditLogAllowDecisions
+    let quietListToolsAccess: MCPQuietListToolsAccess
 
     static let protective = FeatureFlagValues(
         mcpEnabled: false,
         bundleProtectionEnabled: true,
         advancedModeEnabled: false,
         sensitiveFields: .redacted,
-        allowDecisions: .omitted
+        allowDecisions: .omitted,
+        quietListToolsAccess: .disabled
     )
 
     static let leastProtective = FeatureFlagValues(
@@ -171,7 +174,8 @@ private struct FeatureFlagValues: Equatable {
         bundleProtectionEnabled: false,
         advancedModeEnabled: true,
         sensitiveFields: .visible,
-        allowDecisions: .logged
+        allowDecisions: .logged,
+        quietListToolsAccess: .enabled
     )
 }
 
@@ -182,7 +186,8 @@ private extension FeatureFlagValues {
             bundleProtectionEnabled: repository.bundleProtectionEnabled,
             advancedModeEnabled: repository.advancedModeEnabled,
             sensitiveFields: repository.auditLogPrivacySetting().userSensitiveFields,
-            allowDecisions: repository.auditLogAllowDecisionsSetting().userAllowDecisions
+            allowDecisions: repository.auditLogAllowDecisionsSetting().userAllowDecisions,
+            quietListToolsAccess: repository.mcpQuietListToolsAccess
         )
     }
 }
