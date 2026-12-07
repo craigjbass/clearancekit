@@ -50,6 +50,11 @@ protocol UserJailRuleStore: AnyObject {
     func saveUserJailRules(_ rules: [JailRule])
 }
 
+protocol UserCELRuleStore: AnyObject {
+    func loadUserCELRulesResult() -> DatabaseLoadResult<CELRuleDefinition>
+    func saveUserCELRules(_ rules: [CELRuleDefinition])
+}
+
 protocol FeatureFlagStore: AnyObject {
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag>
     func saveFeatureFlags(_ flags: [FeatureFlag])
@@ -73,6 +78,7 @@ typealias PolicyDatabaseProtocol = UserRuleStore
     & UserAncestorAllowlistStore
     & UserQuietListStore
     & UserJailRuleStore
+    & UserCELRuleStore
     & FeatureFlagStore
     & BundleUpdaterSignatureStore
     & UserDisabledBaselineAllowlistStore
@@ -733,6 +739,7 @@ final class PolicyRepository: @unchecked Sendable {
                 userAncestorAllowlist: tableReplacement(forSuspect: state.pendingSuspectUserAncestorAllowlist, decision: decision),
                 userQuietList: tableReplacement(forSuspect: state.pendingSuspectUserQuietList, decision: decision),
                 userJailRules: tableReplacement(forSuspect: state.pendingSuspectUserJailRules, decision: decision),
+                userCELRules: .keep,
                 bundleUpdaterSignatures: tableReplacement(forSuspect: state.pendingSuspectBundleUpdaterSignatures, decision: decision),
                 userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision),
                 featureFlags: tableReplacement(forSuspect: state.pendingSuspectFeatureFlags, decision: decision)

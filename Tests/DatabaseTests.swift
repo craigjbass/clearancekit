@@ -101,6 +101,27 @@ private func makeRule(prefix: String = "/Users/test/protected") -> FAARule {
     )
 }
 
+private func makeCELRule(title: String = "Protect test folder", evaluation: String = "true") -> CELRuleDefinition {
+    CELRuleDefinition(
+        id: UUID(),
+        title: title,
+        ruleDescription: "Test rule",
+        mitreTechniqueIDs: [],
+        appliesPath: "/Users/test/protected",
+        appliesCondition: nil,
+        evaluation: evaluation,
+        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+    )
+}
+
+private func storedDefinitionJSON(_ definition: CELRuleDefinition) -> String {
+    guard let encoded = try? JSONEncoder().encode(definition) else {
+        Issue.record("could not encode CEL rule definition")
+        return ""
+    }
+    return String(decoding: encoded, as: UTF8.self)
+}
+
 private func storedEpoch(_ database: Database, table: String) -> Int? {
     var epoch: Int?
     database.query("SELECT epoch FROM data_signatures WHERE table_name = ?", bindings: [.text(table)]) { stmt in
@@ -376,6 +397,7 @@ struct DatabaseTests {
             userAncestorAllowlist: .keep,
             userQuietList: .keep,
             userJailRules: .keep,
+            userCELRules: .keep,
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .keep
@@ -402,6 +424,7 @@ struct DatabaseTests {
             userAncestorAllowlist: .replace([]),
             userQuietList: .replace([]),
             userJailRules: .replace(jailRules),
+            userCELRules: .keep,
             bundleUpdaterSignatures: .replace(updaters),
             userDisabledBaselineSigningIDs: .replace([]),
             featureFlags: .keep
@@ -433,11 +456,120 @@ struct DatabaseTests {
             userAncestorAllowlist: .keep,
             userQuietList: .keep,
             userJailRules: .keep,
+            userCELRules: .keep,
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .keep
         ))
 
         #expect(isOK(fixture.openDatabase().loadUserRulesResult()))
+    }
+
+    @Test("user CEL rules round trip through save and reopen")
+    func userCELRulesRoundTrip() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let rules = [makeCELRule(title: "First"), makeCELRule(title: "Second")]
+
+        database.saveUserCELRules(rules)
+        let reopened = fixture.openDatabase()
+
+        let result = reopened.loadUserCELRulesResult()
+        #expect(isOK(result))
+        #expect(loadedRows(result) == rules)
+    }
+
+    @Test("a changed CEL rule row fails signature verification")
+    func changedCELRuleRowFailsVerification() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let rule = makeCELRule(evaluation: "false")
+        database.saveUserCELRules([rule])
+        let changed = CELRuleDefinition(
+            id: rule.id,
+            title: rule.title,
+            ruleDescription: rule.ruleDescription,
+            mitreTechniqueIDs: rule.mitreTechniqueIDs,
+            appliesPath: rule.appliesPath,
+            appliesCondition: rule.appliesCondition,
+            evaluation: "true",
+            authorizationSessionDuration: rule.authorizationSessionDuration
+        )
+
+        database.execute("UPDATE user_cel_rules SET definition = ?", bindings: [.text(storedDefinitionJSON(changed))])
+
+        let result = database.loadUserCELRulesResult()
+        #expect(isSuspect(result))
+        #expect(loadedRows(result) == [changed])
+    }
+
+    @Test("a CEL rule row that does not decode is skipped and the table loads as suspect")
+    func undecodableCELRuleRowIsSkipped() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let kept = makeCELRule(title: "Kept")
+        let broken = makeCELRule(title: "Broken")
+        database.saveUserCELRules([kept, broken])
+
+        database.execute("UPDATE user_cel_rules SET definition = '{}' WHERE id = ?", bindings: [.text(broken.id.uuidString)])
+
+        let result = database.loadUserCELRulesResult()
+        #expect(isSuspect(result))
+        #expect(loadedRows(result) == [kept])
+    }
+
+    @Test("an empty user_cel_rules table with no signature is not suspect")
+    func emptyUserCELRulesTableIsNotSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+
+        let result = database.loadUserCELRulesResult()
+
+        #expect(isOK(result))
+        #expect(loadedRows(result).isEmpty)
+    }
+
+    @Test("upgrade from schema 15 keeps user_rules verified and creates an empty CEL table")
+    func upgradeFromSchema15KeepsSignedTablesVerified() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let rules = [makeRule(prefix: "/a")]
+        let allowlist = [AllowlistEntry(id: UUID(), signingID: "com.example.a", processPath: "", platformBinary: false, teamID: "TEAM123456")]
+        let ancestors = [AncestorAllowlistEntry(id: UUID(), signingID: "com.example.b", processPath: "", platformBinary: true, teamID: "")]
+        let quietList = [QuietListEntry(id: UUID(), signingID: "com.example.c", processPath: "", platformBinary: false, teamID: "TEAM123456")]
+        let jailRules = [JailRule(id: UUID(), name: "Jail", source: .user, jailedSignature: ProcessSignature(teamID: "TEAM123456", signingID: "com.example.d"), allowedPathPrefixes: ["/tmp"])]
+        let flags = [FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true)]
+        let updaters = [BundleUpdaterSignature(id: UUID(), teamID: "TEAM123456", signingID: "com.example.updater")]
+        let disabledBaseline = ["com.apple.a"]
+        database.saveUserRules(rules)
+        database.saveUserAllowlist(allowlist)
+        database.saveUserAncestorAllowlist(ancestors)
+        database.saveUserQuietList(quietList)
+        database.saveUserJailRules(jailRules)
+        database.saveFeatureFlags(flags)
+        database.saveBundleUpdaterSignatures(updaters)
+        database.saveUserDisabledBaselineSigningIDs(disabledBaseline)
+        database.execute("DROP TABLE user_cel_rules")
+        database.execute("DELETE FROM schema_migrations WHERE version = 16")
+
+        let upgraded = fixture.openDatabase()
+
+        #expect(isOK(upgraded.loadUserRulesResult()))
+        #expect(loadedRows(upgraded.loadUserRulesResult()) == rules)
+        #expect(isOK(upgraded.loadUserAllowlistResult()))
+        #expect(isOK(upgraded.loadUserAncestorAllowlistResult()))
+        #expect(isOK(upgraded.loadUserQuietListResult()))
+        #expect(isOK(upgraded.loadUserJailRulesResult()))
+        #expect(isOK(upgraded.loadFeatureFlagsResult()))
+        #expect(loadedRows(upgraded.loadFeatureFlagsResult()) == flags)
+        #expect(isOK(upgraded.loadBundleUpdaterSignaturesResult()))
+        #expect(isOK(upgraded.loadUserDisabledBaselineSigningIDsResult()))
+        #expect(isOK(upgraded.loadUserCELRulesResult()))
+        #expect(loadedRows(upgraded.loadUserCELRulesResult()).isEmpty)
     }
 }

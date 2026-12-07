@@ -223,6 +223,7 @@ final class Database {
         case .userAncestorAllowlist:         canonicalJSON(readUserAncestorAllowlist(), id: \.id)
         case .userQuietList:                 canonicalJSON(readUserQuietList(), id: \.id)
         case .userJailRules:                 canonicalJSON(readUserJailRules(), id: \.id)
+        case .userCELRules:                  canonicalJSON(readUserCELRules(), id: \.id)
         case .featureFlags:                  canonicalJSON(readFeatureFlags(), id: \.id)
         case .bundleUpdaterSignatures:       canonicalJSON(readBundleUpdaterSignatures(), id: \.id)
         case .userDisabledBaselineAllowlist: canonicalDisabledBaselineJSON(readUserDisabledBaselineSigningIDs())
@@ -540,6 +541,50 @@ final class Database {
         return ProcessSignature(teamID: teamID, signingID: signingID)
     }
 
+    // MARK: - User CEL Rules
+
+    func loadUserCELRulesResult() -> DatabaseLoadResult<CELRuleDefinition> {
+        let rules = readUserCELRules()
+        return loadResult(.userCELRules, rows: rules, content: canonicalJSON(rules, id: \.id))
+    }
+
+    func saveUserCELRules(_ rules: [CELRuleDefinition]) {
+        replace(.userCELRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertCELRule) }
+    }
+
+    private func readUserCELRules() -> [CELRuleDefinition] {
+        var rules: [CELRuleDefinition] = []
+        query("SELECT id, definition FROM user_cel_rules ORDER BY rowid") { stmt in
+            if let rule = celRuleFromRow(stmt) {
+                rules.append(rule)
+            }
+        }
+        return rules
+    }
+
+    private func insertCELRule(_ rule: CELRuleDefinition) {
+        execute(
+            "INSERT INTO user_cel_rules (id, definition) VALUES (?, ?)",
+            bindings: [.text(rule.id.uuidString), .text(encodeCELRuleDefinition(rule))]
+        )
+    }
+
+    private func celRuleFromRow(_ stmt: OpaquePointer) -> CELRuleDefinition? {
+        let rowID = columnText(stmt, 0)
+        guard let rule = try? JSONDecoder().decode(CELRuleDefinition.self, from: Data(columnText(stmt, 1).utf8)) else {
+            logger.warning("Database: Skipping CEL rule row '\(rowID, privacy: .public)' with a definition that does not decode")
+            return nil
+        }
+        return rule
+    }
+
+    private func encodeCELRuleDefinition(_ rule: CELRuleDefinition) -> String {
+        guard let encoded = try? JSONEncoder().encode(rule) else {
+            fatalError("Database: Failed to JSON-encode CEL rule definition — CELRuleDefinition must always be encodable")
+        }
+        return String(decoding: encoded, as: UTF8.self)
+    }
+
     // MARK: - Feature Flags
 
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> {
@@ -677,6 +722,7 @@ final class Database {
             try replaceRows(of: .bundleUpdaterSignatures, with: resolution.bundleUpdaterSignatures, content: { canonicalJSON($0, id: \.id) }, insert: insertBundleUpdaterSignature)
             try replaceRows(of: .userDisabledBaselineAllowlist, with: resolution.userDisabledBaselineSigningIDs, content: canonicalDisabledBaselineJSON, insert: insertDisabledBaselineSigningID)
             try replaceRows(of: .featureFlags, with: resolution.featureFlags, content: { canonicalJSON($0, id: \.id) }, insert: insertFeatureFlag)
+            try replaceRows(of: .userCELRules, with: resolution.userCELRules, content: { canonicalJSON($0, id: \.id) }, insert: insertCELRule)
         }
     }
 
@@ -885,7 +931,7 @@ final class Database {
         case .featureFlags:
             canonicalJSON(featureFlagsSeededByMigrations, id: \.id)
         case .userRules, .userAllowlist, .userAncestorAllowlist, .userQuietList,
-             .userJailRules, .bundleUpdaterSignatures, .userDisabledBaselineAllowlist:
+             .userJailRules, .userCELRules, .bundleUpdaterSignatures, .userDisabledBaselineAllowlist:
             nil
         }
     }

@@ -47,6 +47,7 @@ let allMigrations: [Migration] = [
     Migration(version: 13, name: "Create user quiet list table", up: migration013CreateQuietList),
     Migration(version: 14, name: "Add responsible_process_checks column to user_rules", up: migration014AddResponsibleProcessChecksColumn),
     Migration(version: 15, name: "Create user disabled baseline allowlist table", up: migration015CreateUserDisabledBaselineAllowlist),
+    Migration(version: 16, name: "Create user CEL rules table", up: migration016CreateUserCELRules),
 ]
 
 /// The rows that migrations 005, 009 and 010 insert into feature_flags. The
@@ -411,4 +412,19 @@ private func migration015CreateUserDisabledBaselineAllowlist(_ db: Database) {
         )
     """)
     logger.info("Migration 015: Created user_disabled_baseline_allowlist table")
+}
+
+// MARK: - Migration 016: Create user CEL rules table
+//
+// The migration creates an empty table and writes no rows. A row written
+// here would carry no signature and would load as suspect on upgrade.
+
+private func migration016CreateUserCELRules(_ db: Database) {
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS user_cel_rules (
+            id TEXT PRIMARY KEY,
+            definition TEXT NOT NULL
+        )
+    """)
+    logger.info("Migration 016: Created user_cel_rules table")
 }

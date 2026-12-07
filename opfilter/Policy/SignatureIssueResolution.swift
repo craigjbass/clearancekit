@@ -24,6 +24,7 @@ struct SignatureIssueResolution {
     let userAncestorAllowlist: TableReplacement<AncestorAllowlistEntry>
     let userQuietList: TableReplacement<QuietListEntry>
     let userJailRules: TableReplacement<JailRule>
+    let userCELRules: TableReplacement<CELRuleDefinition>
     let bundleUpdaterSignatures: TableReplacement<BundleUpdaterSignature>
     let userDisabledBaselineSigningIDs: TableReplacement<String>
     let featureFlags: TableReplacement<FeatureFlag>

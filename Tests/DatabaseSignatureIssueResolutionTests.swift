@@ -88,6 +88,19 @@ private func makeRule(prefix: String = "/Users/test/protected") -> FAARule {
     )
 }
 
+private func makeCELRule(title: String) -> CELRuleDefinition {
+    CELRuleDefinition(
+        id: UUID(),
+        title: title,
+        ruleDescription: "Test rule",
+        mitreTechniqueIDs: [],
+        appliesPath: "/Users/test/protected",
+        appliesCondition: nil,
+        evaluation: "true",
+        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+    )
+}
+
 private func isOK<T>(_ result: DatabaseLoadResult<T>) -> Bool {
     if case .ok = result { return true }
     return false
@@ -110,6 +123,7 @@ private struct ResolutionOfEveryTable {
     let updaters = [BundleUpdaterSignature(id: UUID(), teamID: "TEAM123456", signingID: "order-f-updater")]
     let disabledBaselineSigningIDs = ["order-g-baseline"]
     let featureFlags = [FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "order-h-flags", enabled: true)]
+    let celRules = [makeCELRule(title: "order-i-cel")]
 
     var signatureIssueResolution: SignatureIssueResolution {
         SignatureIssueResolution(
@@ -118,6 +132,7 @@ private struct ResolutionOfEveryTable {
             userAncestorAllowlist: .replace(ancestorAllowlist),
             userQuietList: .replace(quietList),
             userJailRules: .replace(jailRules),
+            userCELRules: .replace(celRules),
             bundleUpdaterSignatures: .replace(updaters),
             userDisabledBaselineSigningIDs: .replace(disabledBaselineSigningIDs),
             featureFlags: .replace(featureFlags)
@@ -126,7 +141,7 @@ private struct ResolutionOfEveryTable {
 
     static func marker(in payload: Data) -> String {
         let text = String(decoding: payload, as: UTF8.self)
-        guard let range = text.range(of: "order-[a-h]-[a-z]+", options: .regularExpression) else { return "no marker" }
+        guard let range = text.range(of: "order-[a-i]-[a-z]+", options: .regularExpression) else { return "no marker" }
         return String(text[range])
     }
 }
@@ -166,6 +181,7 @@ struct DatabaseSignatureIssueResolutionTests {
             userAncestorAllowlist: .keep,
             userQuietList: .keep,
             userJailRules: .keep,
+            userCELRules: .keep,
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .replace(suspectFlags)
@@ -204,6 +220,8 @@ struct DatabaseSignatureIssueResolutionTests {
         #expect(loadedRows(reopened.loadUserDisabledBaselineSigningIDsResult()) == resolution.disabledBaselineSigningIDs)
         #expect(isOK(reopened.loadFeatureFlagsResult()))
         #expect(loadedRows(reopened.loadFeatureFlagsResult()) == resolution.featureFlags)
+        #expect(isOK(reopened.loadUserCELRulesResult()))
+        #expect(loadedRows(reopened.loadUserCELRulesResult()) == resolution.celRules)
     }
 
     @Test("a signature issue resolution signs the replaced tables in a fixed order")
@@ -225,6 +243,7 @@ struct DatabaseSignatureIssueResolutionTests {
             "order-f-updater",
             "order-g-baseline",
             "order-h-flags",
+            "order-i-cel",
         ])
     }
 
@@ -243,6 +262,7 @@ struct DatabaseSignatureIssueResolutionTests {
             userAncestorAllowlist: .keep,
             userQuietList: .keep,
             userJailRules: .keep,
+            userCELRules: .keep,
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .keep
@@ -250,5 +270,31 @@ struct DatabaseSignatureIssueResolutionTests {
 
         #expect(storedSignatureRows(database) == signaturesBefore)
         #expect(fixture.signingKey.signedPayloads.count == payloadCountBefore)
+    }
+
+    @Test("approving a signature issue writes suspect CEL rules back with a new signature")
+    func approvingSignatureIssueWritesSuspectCELRulesBack() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.saveUserCELRules([makeCELRule(title: "Original")])
+        database.execute("DELETE FROM data_signatures WHERE table_name = 'user_cel_rules'")
+        let suspectRules = loadedRows(database.loadUserCELRulesResult())
+
+        database.saveSignatureIssueResolution(SignatureIssueResolution(
+            userRules: .keep,
+            userAllowlist: .keep,
+            userAncestorAllowlist: .keep,
+            userQuietList: .keep,
+            userJailRules: .keep,
+            userCELRules: .replace(suspectRules),
+            bundleUpdaterSignatures: .keep,
+            userDisabledBaselineSigningIDs: .keep,
+            featureFlags: .keep
+        ))
+        let reloaded = fixture.openDatabase().loadUserCELRulesResult()
+
+        #expect(isOK(reloaded))
+        #expect(loadedRows(reloaded) == suspectRules)
     }
 }

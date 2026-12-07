@@ -24,6 +24,7 @@ private final class FakeFeatureFlagDatabase: PolicyDatabaseProtocol {
     func loadUserAncestorAllowlistResult() -> DatabaseLoadResult<AncestorAllowlistEntry> { .ok([]) }
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { .ok([]) }
     func loadUserJailRulesResult() -> DatabaseLoadResult<JailRule> { .ok([]) }
+    func loadUserCELRulesResult() -> DatabaseLoadResult<CELRuleDefinition> { .ok([]) }
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { .ok([]) }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { .ok([]) }
 
@@ -32,6 +33,7 @@ private final class FakeFeatureFlagDatabase: PolicyDatabaseProtocol {
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { recordUnexpectedSave("user_ancestor_allowlist") }
     func saveUserQuietList(_ entries: [QuietListEntry]) { recordUnexpectedSave("user_quiet_list") }
     func saveUserJailRules(_ rules: [JailRule]) { recordUnexpectedSave("user_jail_rules") }
+    func saveUserCELRules(_ rules: [CELRuleDefinition]) { recordUnexpectedSave("user_cel_rules") }
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) { recordUnexpectedSave("bundle_updater_signatures") }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { recordUnexpectedSave("user_disabled_baseline_allowlist") }
     func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) { savedResolutions.append(resolution) }

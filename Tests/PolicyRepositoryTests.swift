@@ -13,6 +13,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     var userAllowlistResult: DatabaseLoadResult<AllowlistEntry> = .ok([])
     var userAncestorAllowlistResult: DatabaseLoadResult<AncestorAllowlistEntry> = .ok([])
     var userJailRulesResult: DatabaseLoadResult<JailRule> = .ok([])
+    var userCELRulesResult: DatabaseLoadResult<CELRuleDefinition> = .ok([])
     var featureFlagsResult: DatabaseLoadResult<FeatureFlag> = .ok([])
     var userQuietListResult: DatabaseLoadResult<QuietListEntry> = .ok([])
     var userDisabledBaselineResult: DatabaseLoadResult<String> = .ok([])
@@ -22,6 +23,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     private(set) var savedAllowlist: [AllowlistEntry] = []
     private(set) var savedAncestorAllowlist: [AncestorAllowlistEntry] = []
     private(set) var savedJailRules: [JailRule] = []
+    private(set) var savedCELRules: [CELRuleDefinition] = []
     private(set) var savedFeatureFlags: [FeatureFlag] = []
     private(set) var savedQuietList: [QuietListEntry] = []
     private(set) var savedUserDisabledBaseline: [String] = []
@@ -34,6 +36,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry> { userAllowlistResult }
     func loadUserAncestorAllowlistResult() -> DatabaseLoadResult<AncestorAllowlistEntry> { userAncestorAllowlistResult }
     func loadUserJailRulesResult() -> DatabaseLoadResult<JailRule> { userJailRulesResult }
+    func loadUserCELRulesResult() -> DatabaseLoadResult<CELRuleDefinition> { userCELRulesResult }
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { featureFlagsResult }
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { bundleUpdaterSignaturesResult }
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { userQuietListResult }
@@ -47,6 +50,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func saveUserAllowlist(_ entries: [AllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_allowlist"); savedAllowlist = entries }
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
     func saveUserJailRules(_ rules: [JailRule]) { requireUniqueIDs(rules.map(\.id), table: "user_jail_rules"); savedJailRules = rules }
+    func saveUserCELRules(_ rules: [CELRuleDefinition]) { requireUniqueIDs(rules.map(\.id), table: "user_cel_rules"); savedCELRules = rules }
     func saveFeatureFlags(_ flags: [FeatureFlag]) {
         let hook = beforeFeatureFlagsSave
         beforeFeatureFlagsSave = nil
@@ -69,6 +73,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
         savedAncestorAllowlist = resolution.userAncestorAllowlist.rows(replacing: savedAncestorAllowlist)
         savedQuietList = resolution.userQuietList.rows(replacing: savedQuietList)
         savedJailRules = resolution.userJailRules.rows(replacing: savedJailRules)
+        savedCELRules = resolution.userCELRules.rows(replacing: savedCELRules)
         savedBundleUpdaterSignatures = resolution.bundleUpdaterSignatures.rows(replacing: savedBundleUpdaterSignatures)
         savedUserDisabledBaseline = resolution.userDisabledBaselineSigningIDs.rows(replacing: savedUserDisabledBaseline)
         savedFeatureFlags = resolution.featureFlags.rows(replacing: savedFeatureFlags)
