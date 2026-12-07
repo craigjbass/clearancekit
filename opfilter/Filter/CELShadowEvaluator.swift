@@ -109,6 +109,8 @@ final class CELShadowEvaluator: @unchecked Sendable {
         let event = submission.event
         let subject = policySubject(for: event)
 
+        let clock = ContinuousClock()
+        let currentEngineStart = clock.now
         let currentDecision = checkFAAPolicy(
             rules: submission.rules,
             path: event.path,
@@ -117,8 +119,8 @@ final class CELShadowEvaluator: @unchecked Sendable {
             subject: subject,
             accessKind: event.accessKind
         )
+        let currentEngineElapsed = currentEngineStart.duration(to: clock.now)
         let request = CELEventBinding.request(for: event, subject: subject)
-        let clock = ContinuousClock()
         let start = clock.now
         let celDecision = compiledRules.policy.decide(request)
         let elapsed = start.duration(to: clock.now)
@@ -127,6 +129,8 @@ final class CELShadowEvaluator: @unchecked Sendable {
         metricsStorage.withLock { metrics in
             metrics.shadowEvaluatedCount += 1
             metrics.shadowEvaluationNanoseconds += elapsed.wholeNanoseconds
+            metrics.currentEngineEvaluationNanoseconds += currentEngineElapsed.wholeNanoseconds
+            metrics.activeRuleCount = UInt64(submission.rules.count)
             if comparison.celDecisionKind == .error { metrics.shadowErrorCount += 1 }
             if comparison.isMismatch { metrics.shadowMismatchCount += 1 }
         }

@@ -214,6 +214,18 @@ struct CELShadowEvaluatorTests {
         #expect(harness.evaluator.shadowMetrics().shadowMismatchCount == 0)
     }
 
+    @Test("both engines' times are totalled and the active rule count is the submitted rule count")
+    func engineTimesAndActiveRuleCount() {
+        let harness = makeHarness()
+
+        harness.submitAndDrain(submission(rules: [protectingRule(), protectingRule()]))
+
+        let metrics = harness.evaluator.shadowMetrics()
+        #expect(metrics.shadowEvaluationNanoseconds > 0)
+        #expect(metrics.currentEngineEvaluationNanoseconds > 0)
+        #expect(metrics.activeRuleCount == 2)
+    }
+
     @Test("a different decision writes one mismatch to the buffer and calls onMismatch")
     func differentDecision() {
         let harness = makeHarness(compileRule: Self.compileAlwaysAllow)

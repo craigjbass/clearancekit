@@ -44,3 +44,20 @@ enum CELShadowEvaluationTime {
         self = .mean(nanoseconds: totalNanoseconds / evaluatedCount)
     }
 }
+
+extension CELShadowEvaluationTime {
+    private static let nanosecondsPerMicrosecond: UInt64 = 1_000
+    private static let notMeasuredText = "—"
+
+    var text: String {
+        switch self {
+        case .notMeasured:
+            return Self.notMeasuredText
+        case .mean(let nanoseconds) where nanoseconds >= Self.nanosecondsPerMicrosecond:
+            let tenthsOfMicroseconds = nanoseconds / (Self.nanosecondsPerMicrosecond / 10)
+            return "\(tenthsOfMicroseconds / 10).\(tenthsOfMicroseconds % 10) µs"
+        case .mean(let nanoseconds):
+            return "\(nanoseconds) ns"
+        }
+    }
+}

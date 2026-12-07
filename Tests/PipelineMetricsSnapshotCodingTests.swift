@@ -28,6 +28,8 @@ struct PipelineMetricsSnapshotCodingTests {
             shadowDropCount: 13,
             shadowCompileFailureCount: 14,
             shadowEvaluationNanoseconds: 15,
+            currentEngineEvaluationNanoseconds: 16,
+            activeRuleCount: 17,
             timestamp: Date(timeIntervalSince1970: 1_700_000_000)
         )
 
@@ -42,6 +44,8 @@ struct PipelineMetricsSnapshotCodingTests {
         #expect(decoded?.shadowDropCount == 13)
         #expect(decoded?.shadowCompileFailureCount == 14)
         #expect(decoded?.shadowEvaluationNanoseconds == 15)
+        #expect(decoded?.currentEngineEvaluationNanoseconds == 16)
+        #expect(decoded?.activeRuleCount == 17)
     }
 
     @Test("a payload without shadow counters decodes with zero shadow counters")
@@ -56,6 +60,8 @@ struct PipelineMetricsSnapshotCodingTests {
         #expect(decoded?.jailDenyCount == 9)
         #expect(decoded?.shadowEvaluatedCount == 0)
         #expect(decoded?.shadowEvaluationNanoseconds == 0)
+        #expect(decoded?.currentEngineEvaluationNanoseconds == 0)
+        #expect(decoded?.activeRuleCount == 0)
     }
 
     @Test("a payload without a timestamp does not decode")

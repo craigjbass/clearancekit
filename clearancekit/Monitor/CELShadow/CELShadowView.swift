@@ -56,7 +56,9 @@ struct CELShadowView: View {
             counter("Errors", snapshot.map { "\($0.shadowErrorCount)" })
             counter("Dropped", snapshot.map { "\($0.shadowDropCount)" })
             counter("Compile failures", snapshot.map { "\($0.shadowCompileFailureCount)" })
-            counter("Mean time", snapshot.map(meanEvaluationText))
+            counter("CEL mean", snapshot.map(celMeanText))
+            counter("Current engine mean", snapshot.map(currentEngineMeanText))
+            counter("Rules", snapshot.map { "\($0.activeRuleCount)" })
         }
         .padding(.vertical, 8)
     }
@@ -72,19 +74,18 @@ struct CELShadowView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func meanEvaluationText(_ snapshot: PipelineMetricsSnapshot) -> String {
-        let time = CELShadowEvaluationTime(
+    private func celMeanText(_ snapshot: PipelineMetricsSnapshot) -> String {
+        CELShadowEvaluationTime(
             evaluatedCount: snapshot.shadowEvaluatedCount,
             totalNanoseconds: snapshot.shadowEvaluationNanoseconds
-        )
-        switch time {
-        case .notMeasured:
-            return "—"
-        case .mean(let nanoseconds) where nanoseconds >= 1_000:
-            return String(format: "%.1f µs", Double(nanoseconds) / 1_000)
-        case .mean(let nanoseconds):
-            return "\(nanoseconds) ns"
-        }
+        ).text
+    }
+
+    private func currentEngineMeanText(_ snapshot: PipelineMetricsSnapshot) -> String {
+        CELShadowEvaluationTime(
+            evaluatedCount: snapshot.shadowEvaluatedCount,
+            totalNanoseconds: snapshot.currentEngineEvaluationNanoseconds
+        ).text
     }
 
     // MARK: - Lists

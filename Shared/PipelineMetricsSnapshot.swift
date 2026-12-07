@@ -23,6 +23,8 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
     public let shadowDropCount: UInt64
     public let shadowCompileFailureCount: UInt64
     public let shadowEvaluationNanoseconds: UInt64
+    public let currentEngineEvaluationNanoseconds: UInt64
+    public let activeRuleCount: UInt64
     public let timestamp: Date
 
     public init(
@@ -41,6 +43,8 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         shadowDropCount: UInt64,
         shadowCompileFailureCount: UInt64,
         shadowEvaluationNanoseconds: UInt64,
+        currentEngineEvaluationNanoseconds: UInt64,
+        activeRuleCount: UInt64,
         timestamp: Date
     ) {
         self.eventBufferEnqueueCount = eventBufferEnqueueCount
@@ -58,6 +62,8 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         self.shadowDropCount = shadowDropCount
         self.shadowCompileFailureCount = shadowCompileFailureCount
         self.shadowEvaluationNanoseconds = shadowEvaluationNanoseconds
+        self.currentEngineEvaluationNanoseconds = currentEngineEvaluationNanoseconds
+        self.activeRuleCount = activeRuleCount
         self.timestamp               = timestamp
     }
 
@@ -78,6 +84,8 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         shadowDropCount = coder.containsValue(forKey: "shadowDropCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowDropCount")) : 0
         shadowCompileFailureCount = coder.containsValue(forKey: "shadowCompileFailureCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowCompileFailureCount")) : 0
         shadowEvaluationNanoseconds = coder.containsValue(forKey: "shadowEvaluationNanoseconds") ? UInt64(bitPattern: coder.decodeInt64(forKey: "shadowEvaluationNanoseconds")) : 0
+        currentEngineEvaluationNanoseconds = coder.containsValue(forKey: "currentEngineEvaluationNanoseconds") ? UInt64(bitPattern: coder.decodeInt64(forKey: "currentEngineEvaluationNanoseconds")) : 0
+        activeRuleCount = coder.containsValue(forKey: "activeRuleCount") ? UInt64(bitPattern: coder.decodeInt64(forKey: "activeRuleCount")) : 0
         self.timestamp = timestamp
     }
 
@@ -97,6 +105,8 @@ public final class PipelineMetricsSnapshot: NSObject, NSSecureCoding {
         coder.encode(Int64(bitPattern: shadowDropCount), forKey: "shadowDropCount")
         coder.encode(Int64(bitPattern: shadowCompileFailureCount), forKey: "shadowCompileFailureCount")
         coder.encode(Int64(bitPattern: shadowEvaluationNanoseconds), forKey: "shadowEvaluationNanoseconds")
+        coder.encode(Int64(bitPattern: currentEngineEvaluationNanoseconds), forKey: "currentEngineEvaluationNanoseconds")
+        coder.encode(Int64(bitPattern: activeRuleCount), forKey: "activeRuleCount")
         coder.encode(timestamp as NSDate,                         forKey: "timestamp")
     }
 }

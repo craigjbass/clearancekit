@@ -129,6 +129,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
             shadowDropCount: shadow.shadowDropCount,
             shadowCompileFailureCount: shadow.shadowCompileFailureCount,
             shadowEvaluationNanoseconds: shadow.shadowEvaluationNanoseconds,
+            currentEngineEvaluationNanoseconds: shadow.currentEngineEvaluationNanoseconds,
+            activeRuleCount: shadow.activeRuleCount,
             timestamp:               timestamp
         )
         serverQueue.async { [self] in

@@ -10,6 +10,8 @@ struct CELShadowMetrics: Equatable, Sendable {
     var shadowDropCount: UInt64 = 0
     var shadowCompileFailureCount: UInt64 = 0
     var shadowEvaluationNanoseconds: UInt64 = 0
+    var currentEngineEvaluationNanoseconds: UInt64 = 0
+    var activeRuleCount: UInt64 = 0
 
     static let zero = CELShadowMetrics()
 }

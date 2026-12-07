@@ -126,4 +126,30 @@ struct CELShadowEvaluationTimeTests {
             return
         }
     }
+
+    @Test("the current engine mean uses the same division as the CEL mean")
+    func currentEngineMeanDividesTotalByCount() {
+        let time = CELShadowEvaluationTime(evaluatedCount: 5, totalNanoseconds: 12_500)
+
+        guard case .mean(let nanoseconds) = time else {
+            Issue.record("expected a mean")
+            return
+        }
+        #expect(nanoseconds == 2_500)
+    }
+
+    @Test("a mean under one microsecond formats in nanoseconds")
+    func formatsNanoseconds() {
+        #expect(CELShadowEvaluationTime.mean(nanoseconds: 950).text == "950 ns")
+    }
+
+    @Test("a mean of one microsecond or more formats in microseconds with one decimal")
+    func formatsMicroseconds() {
+        #expect(CELShadowEvaluationTime.mean(nanoseconds: 412_900).text == "412.9 µs")
+    }
+
+    @Test("no measurement formats as a dash")
+    func formatsNotMeasured() {
+        #expect(CELShadowEvaluationTime.notMeasured.text == "—")
+    }
 }

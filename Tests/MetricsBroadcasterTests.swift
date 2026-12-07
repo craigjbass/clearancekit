@@ -168,6 +168,8 @@ struct MetricsBroadcasterTests {
             shadowDropCount: 0,
             shadowCompileFailureCount: 0,
             shadowEvaluationNanoseconds: 0,
+            currentEngineEvaluationNanoseconds: 0,
+            activeRuleCount: 0,
             timestamp: Date()
         )
     }
