@@ -96,10 +96,20 @@ let celShadowBroadcaster = CELShadowMismatchBroadcaster(
     compileFailureSnapshot: { celShadowEvaluatorReference.withLock { $0 }?.compileFailures() ?? [] }
 )
 
+// The repository is built after the server, and a GUI client can begin the CEL
+// rule stream while start-up runs. The stream reads the repository through this
+// lock; configure(_:) broadcasts the stored state once the repository is set.
+let policyRepositoryReference = OSAllocatedUnfairLock<PolicyRepository?>(initialState: nil)
+let celRuleBroadcaster = CELRuleBroadcaster(stateSnapshot: {
+    guard let repository = policyRepositoryReference.withLock({ $0 }) else { return CELRuleListState.notConfigured }
+    return CELRuleListState.current(from: repository)
+})
+
 let server = XPCServer(
     broadcaster: broadcaster,
     metricsBroadcaster: metricsBroadcaster,
     celShadowBroadcaster: celShadowBroadcaster,
+    celRuleBroadcaster: celRuleBroadcaster,
     serverQueue: xpcServerQueue
 )
 serverHolder.server = server
@@ -137,6 +147,7 @@ let policyRepository = PolicyRepository(
     managedAuditLogSensitiveFields: managedAuditLogSensitiveFields,
     managedAuditLogAllowDecisions: managedAuditLogAllowDecisions
 )
+policyRepositoryReference.withLock { $0 = policyRepository }
 
 let postRespondHandler: PostRespondHandler = PostRespondHandler(
     quietListProvider: { policyRepository.mergedQuietList() },

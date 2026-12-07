@@ -30,6 +30,11 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var bundleProtectionEnabled = true
     @Published private(set) var advancedModeEnabled = false
     @Published private(set) var celShadowModeEnabled = false
+    @Published private(set) var userCELRules: [CELRuleDefinition] = []
+    @Published private(set) var managedCELRules: [CELRuleDefinition] = []
+    @Published private(set) var celRuleCompileFailures: [CELRuleCompileFailure] = []
+    @Published private(set) var celEngineDecides = true
+    @Published private(set) var celRuleListAvailability = CELRuleListAvailability.awaitingFirstState
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
     private(set) lazy var activeJailedProcessesStore = ActiveJailedProcessesStore(
@@ -51,6 +56,11 @@ final class XPCClient: NSObject, ObservableObject {
         sendBegin: { [unowned self] in self.sendBeginCELShadowStream() },
         sendEnd: { [unowned self] in self.sendEndCELShadowStream() }
     )
+
+    private(set) lazy var celRuleStreamSession = CELRuleStreamSession(
+        sendBegin: { [unowned self] in self.sendBeginCELRuleStream() }
+    )
+    private var celRuleListStateGate = CELRuleListStateGate()
 
     private var pushReceivers: XPCPushReceivers?
     private var connection: NSXPCConnection?
@@ -98,6 +108,13 @@ final class XPCClient: NSObject, ObservableObject {
         celShadowMismatchAccumulator.connectionReset()
         celShadowMismatches = []
         celShadowCompileFailures = []
+        celRuleStreamSession.connectionStarted()
+        celRuleListStateGate.connectionReset()
+        userCELRules = []
+        managedCELRules = []
+        celRuleCompileFailures = []
+        celEngineDecides = true
+        celRuleListAvailability = .awaitingFirstState
     }
 
     private func flushPendingTamperEvents() {
@@ -181,6 +198,24 @@ final class XPCClient: NSObject, ObservableObject {
             argumentIndex: 0,
             ofReply: true
         )
+        remoteInterface.setClasses(
+            CELRuleXPCClasses.saveOutcome,
+            for: #selector(ServiceProtocol.addCELRule(_:withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
+        remoteInterface.setClasses(
+            CELRuleXPCClasses.saveOutcome,
+            for: #selector(ServiceProtocol.updateCELRule(_:withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
+        remoteInterface.setClasses(
+            CELRuleXPCClasses.listState,
+            for: #selector(ServiceProtocol.beginCELRuleStream(withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
         conn.remoteObjectInterface = remoteInterface
 
         conn.exportedInterface = NSXPCInterface(with: ClientProtocol.self)
@@ -213,6 +248,12 @@ final class XPCClient: NSObject, ObservableObject {
         conn.exportedInterface?.setClasses(
             CELShadowXPCClasses.compileFailures,
             for: #selector(ClientProtocol.celShadowCompileFailuresUpdated(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        conn.exportedInterface?.setClasses(
+            CELRuleXPCClasses.listState,
+            for: #selector(ClientProtocol.celRulesUpdated(_:)),
             argumentIndex: 0,
             ofReply: false
         )
@@ -399,6 +440,10 @@ final class XPCClient: NSObject, ObservableObject {
         let compatibility = ServiceBuildCompatibility(serviceBuild: serviceBuild, appBuild: appBuild)
         serviceBuildCompatibility = compatibility
         celShadowStreamSession.serviceBuildReported(compatibility)
+        if compatibility != .sameBuild {
+            celRuleListAvailability = .serviceBuildNotConfirmed
+        }
+        celRuleStreamSession.serviceBuildReported(compatibility)
         await activeJailedProcessesStore.load(from: ActiveJailedProcessSource(compatibility))
     }
 
@@ -450,6 +495,8 @@ final class XPCClient: NSObject, ObservableObject {
                         try accept(reply)
                         continuation.resume()
                     } catch let error as PolicyServiceError {
+                        continuation.resume(throwing: error)
+                    } catch let error as CELRuleSaveFailure {
                         continuation.resume(throwing: error)
                     } catch {
                         fatalError("XPCClient: a reply check threw an error that is not a PolicyServiceError: \(error)")
@@ -555,6 +602,43 @@ final class XPCClient: NSObject, ObservableObject {
             throw PolicyServiceError.serviceBuildNotConfirmed
         }
         try await sendWrite("setCELShadowModeEnabled") { $0.setCELShadowModeEnabled(enabled, withReply: $1) }
+    }
+
+    // MARK: - CEL rule writes
+
+    private func requireSameServiceBuild(_ operation: String) throws {
+        guard serviceBuildCompatibility == .sameBuild else {
+            logger.error("XPCClient: \(operation, privacy: .public) not sent: the service build is not confirmed as the app build")
+            throw PolicyServiceError.serviceBuildNotConfirmed
+        }
+    }
+
+    func addCELRule(_ definition: CELRuleDefinition) async throws {
+        let operation = "addCELRule"
+        try requireSameServiceBuild(operation)
+        let data = try encodeForWrite(definition, operation: operation)
+        try await sendRequest(operation, { $0.addCELRule(data, withReply: $1) }) { outcome in
+            try outcome.requireSaved()
+        }
+    }
+
+    func updateCELRule(_ definition: CELRuleDefinition) async throws {
+        let operation = "updateCELRule"
+        try requireSameServiceBuild(operation)
+        let data = try encodeForWrite(definition, operation: operation)
+        try await sendRequest(operation, { $0.updateCELRule(data, withReply: $1) }) { outcome in
+            try outcome.requireSaved()
+        }
+    }
+
+    func removeCELRule(ruleID: UUID) async throws {
+        try requireSameServiceBuild("removeCELRule")
+        try await sendWrite("removeCELRule") { $0.removeCELRule(ruleID as NSUUID, withReply: $1) }
+    }
+
+    func setCELEngineDecides(_ enabled: Bool) async throws {
+        try requireSameServiceBuild("setCELEngineDecides")
+        try await sendWrite("setCELEngineDecides") { $0.setCELEngineDecides(enabled, withReply: $1) }
     }
 
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws {
@@ -814,6 +898,44 @@ final class XPCClient: NSObject, ObservableObject {
         service.endCELShadowStream { success in
             if !success { logger.error("XPCClient: endCELShadowStream rejected by service") }
         }
+    }
+
+    // MARK: - CEL rule stream
+
+    private func sendBeginCELRuleStream() {
+        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
+            logger.error("XPCClient: beginCELRuleStream error: \(error.localizedDescription, privacy: .public)")
+        }) as? ServiceProtocol else { return }
+        let generation = celRuleListStateGate.beginRequested()
+        service.beginCELRuleStream { [weak self] state in
+            Task { @MainActor in
+                guard let self else { return }
+                guard self.celRuleListStateGate.receiveReply(generation: generation) == .apply else { return }
+                self.applyCELRuleListState(state)
+            }
+        }
+    }
+
+    private func applyCELRuleListState(_ state: CELRuleListState) {
+        let userRules: [CELRuleDefinition]
+        let managedRules: [CELRuleDefinition]
+        let compileFailures: [CELRuleCompileFailure]
+        do {
+            userRules = try state.decodedUserRules()
+            managedRules = try state.decodedManagedRules()
+            compileFailures = try state.decodedCompileFailures()
+        } catch let error as DecodingError {
+            logger.fault("XPCClient: Failed to decode the CEL rule list — \(String(describing: error), privacy: .public) — version mismatch, invalidating connection")
+            handleServiceVersionMismatch()
+            return
+        } catch {
+            preconditionFailure("JSONDecoder.decode threw a non-DecodingError: \(error)")
+        }
+        userCELRules = userRules
+        managedCELRules = managedRules
+        celRuleCompileFailures = compileFailures
+        celEngineDecides = state.celEngineDecides
+        celRuleListAvailability = .received
     }
 
     // MARK: - Signature issue resolution
@@ -1103,6 +1225,13 @@ extension XPCClient: ClientProtocol {
     nonisolated func celShadowCompileFailuresUpdated(_ failures: [CELShadowCompileFailure]) {
         Task { @MainActor in
             celShadowCompileFailures = failures
+        }
+    }
+
+    nonisolated func celRulesUpdated(_ state: CELRuleListState) {
+        Task { @MainActor in
+            guard celRuleListStateGate.receivePush() == .apply else { return }
+            applyCELRuleListState(state)
         }
     }
 

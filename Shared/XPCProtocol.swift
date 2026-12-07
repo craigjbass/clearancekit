@@ -471,6 +471,22 @@ public protocol ServiceProtocol {
     func beginCELShadowStream(withReply reply: @escaping (CELShadowStreamState) -> Void)
     func endCELShadowStream(withReply reply: @escaping (Bool) -> Void)
 
+    // CEL rule mutations (GUI → opfilter). The NSData holds the Codable encoding
+    // of a CELRuleDefinition. opfilter compiles the rule before it stores it and
+    // replies with the outcome. The app calls these, beginCELRuleStream and
+    // setCELEngineDecides only when opfilter has the same build as the app
+    // (ADR-A11).
+    func addCELRule(_ definition: NSData, withReply reply: @escaping (CELRuleSaveOutcome) -> Void)
+    func updateCELRule(_ definition: NSData, withReply reply: @escaping (CELRuleSaveOutcome) -> Void)
+    func removeCELRule(_ ruleID: NSUUID, withReply reply: @escaping (Bool) -> Void)
+    // CEL rule stream: replies with the current user and MDM CEL rules, their
+    // compile failures and the engine flag, then opfilter pushes
+    // celRulesUpdated to this client until the connection closes.
+    func beginCELRuleStream(withReply reply: @escaping (CELRuleListState) -> Void)
+    // Sets the cel_engine_decides feature flag. The new value reaches the GUI
+    // in celRulesUpdated.
+    func setCELEngineDecides(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void)
+
     // Database signature issue resolution. The GUI calls one of these after it
     // presents the issue to the user and obtains Touch ID authorisation.
     // approveSignatureIssue: opfilter re-signs each suspect table and loads it.
@@ -578,6 +594,9 @@ public protocol ClientProtocol {
     // beginCELShadowStream (ADR-A11).
     func celShadowMismatchRecorded(_ mismatch: CELShadowMismatch)
     func celShadowCompileFailuresUpdated(_ failures: [CELShadowCompileFailure])
+    // Opfilter pushes the CEL rule list state when it changes, only to clients
+    // that called beginCELRuleStream (ADR-A11).
+    func celRulesUpdated(_ state: CELRuleListState)
     // Opfilter calls this when a tamper attempt against the opfilter process is denied.
     func tamperAttemptDenied(_ event: TamperAttemptEvent)
     // Opfilter pushes the complete list of active jailed processes after a process

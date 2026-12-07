@@ -41,6 +41,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     private let broadcaster: EventBroadcaster
     private let metricsBroadcaster: MetricsBroadcaster
     private let celShadowBroadcaster: CELShadowMismatchBroadcaster
+    private let celRuleBroadcaster: CELRuleBroadcaster
     fileprivate let serverQueue: DispatchQueue
     /// Protected by contextLock so it can be read from main.swift after configure()
     /// without waiting for the serverQueue dispatch to complete.
@@ -54,11 +55,13 @@ final class XPCServer: NSObject, @unchecked Sendable {
         broadcaster: EventBroadcaster,
         metricsBroadcaster: MetricsBroadcaster,
         celShadowBroadcaster: CELShadowMismatchBroadcaster,
+        celRuleBroadcaster: CELRuleBroadcaster,
         serverQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.xpc-server", qos: .userInitiated)
     ) {
         self.broadcaster = broadcaster
         self.metricsBroadcaster = metricsBroadcaster
         self.celShadowBroadcaster = celShadowBroadcaster
+        self.celRuleBroadcaster = celRuleBroadcaster
         self.serverQueue = serverQueue
         super.init()
     }
@@ -79,6 +82,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             broadcaster.broadcastToAllClients { [self] proxy in
                 pushPolicySnapshot(to: proxy, context: context)
             }
+            celRuleBroadcaster.broadcastCurrentState()
         }
     }
 
@@ -204,6 +208,14 @@ final class XPCServer: NSObject, @unchecked Sendable {
         return .applied
     }
 
+    fileprivate func setCELEngineDecides(_ enabled: Bool) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("setCELEngineDecides") }
+        context.policyRepository.setCELEngineDecides(enabled)
+        applyPolicyToFilter()
+        celRuleBroadcaster.broadcastCurrentState()
+        return .applied
+    }
+
     fileprivate func setAdvancedModeEnabled(_ enabled: Bool) -> ServerMutationOutcome {
         guard let context else { return notConfigured("setAdvancedModeEnabled") }
         context.policyRepository.setAdvancedModeEnabled(enabled)
@@ -240,6 +252,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         _ = broadcaster.addClient(connection)
         _ = metricsBroadcaster.addClient(connection)
         celShadowBroadcaster.addClient(connection)
+        celRuleBroadcaster.addClient(connection)
         guard let context else {
             connection.clientProxy(for: "serviceReady")?.serviceReady(false)
             return
@@ -256,6 +269,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         _ = broadcaster.removeClient(connection)
         _ = metricsBroadcaster.removeClient(connection)
         celShadowBroadcaster.removeClient(connection)
+        celRuleBroadcaster.removeClient(connection)
     }
 
     fileprivate func beginAllowStream(for connection: NSXPCConnection) {
@@ -288,6 +302,10 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func endCELShadowStream(for connection: NSXPCConnection) {
         celShadowBroadcaster.endStream(for: connection)
+    }
+
+    fileprivate func beginCELRuleStream(for connection: NSXPCConnection) -> CELRuleListState {
+        celRuleBroadcaster.beginStream(for: connection)
     }
 
     fileprivate func recentEvents(for connection: NSXPCConnection) -> [FolderOpenEvent] {
@@ -335,6 +353,39 @@ final class XPCServer: NSObject, @unchecked Sendable {
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
         return .applied
+    }
+
+    // MARK: - CEL rule mutations
+
+    fileprivate func applyAddCELRule(_ definition: CELRuleDefinition) -> CELRuleSaveOutcome {
+        guard let context else { return celRuleNotConfigured("applyAddCELRule") }
+        return applyCELRuleSave(context.policyRepository.addCELRule(definition))
+    }
+
+    fileprivate func applyUpdateCELRule(_ definition: CELRuleDefinition) -> CELRuleSaveOutcome {
+        guard let context else { return celRuleNotConfigured("applyUpdateCELRule") }
+        return applyCELRuleSave(context.policyRepository.updateCELRule(definition))
+    }
+
+    private func applyCELRuleSave(_ saveResult: CELRuleSaveResult) -> CELRuleSaveOutcome {
+        let outcome = CELRuleSaveOutcome(saveResult: saveResult)
+        guard outcome.kind == .saved else { return outcome }
+        applyPolicyToFilter()
+        celRuleBroadcaster.broadcastCurrentState()
+        return outcome
+    }
+
+    fileprivate func applyRemoveCELRule(ruleID: UUID) -> ServerMutationOutcome {
+        guard let context else { return notConfigured("applyRemoveCELRule") }
+        context.policyRepository.removeCELRule(ruleID: ruleID)
+        applyPolicyToFilter()
+        celRuleBroadcaster.broadcastCurrentState()
+        return .applied
+    }
+
+    private func celRuleNotConfigured(_ mutation: String) -> CELRuleSaveOutcome {
+        logNotConfigured(mutation)
+        return CELRuleSaveOutcome(kind: .notConfigured)
     }
 
     // MARK: - Allowlist mutations
@@ -557,6 +608,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         context.faaInteractor.bundleProtectionSettingChanged()
         context.adapter.clearCache()
         broadcaster.broadcastToAllClients { pushPolicySnapshot(to: $0, context: context) }
+        celRuleBroadcaster.broadcastCurrentState()
     }
 
     // MARK: - Resync
@@ -599,6 +651,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             applyPolicyToFilter()
             applyAllowlistToFilter()
             applyJailRulesToFilter()
+            celRuleBroadcaster.broadcastCurrentState()
             guard let proxy = requestingConnection.clientProxy(for: "policy snapshot") else { reply(); return }
             pushPolicySnapshot(to: proxy, context: context)
             reply()
@@ -682,6 +735,24 @@ extension XPCServer: NSXPCListenerDelegate {
             argumentIndex: 0,
             ofReply: true
         )
+        exportedInterface.setClasses(
+            CELRuleXPCClasses.saveOutcome,
+            for: #selector(ServiceProtocol.addCELRule(_:withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
+        exportedInterface.setClasses(
+            CELRuleXPCClasses.saveOutcome,
+            for: #selector(ServiceProtocol.updateCELRule(_:withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
+        exportedInterface.setClasses(
+            CELRuleXPCClasses.listState,
+            for: #selector(ServiceProtocol.beginCELRuleStream(withReply:)),
+            argumentIndex: 0,
+            ofReply: true
+        )
         newConnection.exportedInterface = exportedInterface
         newConnection.exportedObject = ConnectionHandler(server: self, connection: newConnection)
 
@@ -713,6 +784,12 @@ extension XPCServer: NSXPCListenerDelegate {
         remoteInterface.setClasses(
             CELShadowXPCClasses.compileFailures,
             for: #selector(ClientProtocol.celShadowCompileFailuresUpdated(_:)),
+            argumentIndex: 0,
+            ofReply: false
+        )
+        remoteInterface.setClasses(
+            CELRuleXPCClasses.listState,
+            for: #selector(ClientProtocol.celRulesUpdated(_:)),
             argumentIndex: 0,
             ofReply: false
         )
@@ -826,6 +903,36 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.applyRemoveRule(ruleID: ruleID as UUID)
+            reply(outcome.xpcReply)
+        }
+    }
+
+    func addCELRule(_ definition: NSData, withReply reply: @escaping (CELRuleSaveOutcome) -> Void) {
+        guard let server else { reply(CELRuleSaveOutcome(kind: .notConfigured)); return }
+        guard let rule = XPCPayloadDecoder.decode(CELRuleDefinition.self, from: definition, operation: "addCELRule") else {
+            reply(CELRuleSaveOutcome(kind: .invalidPayload))
+            return
+        }
+        server.serverQueue.async {
+            reply(server.applyAddCELRule(rule))
+        }
+    }
+
+    func updateCELRule(_ definition: NSData, withReply reply: @escaping (CELRuleSaveOutcome) -> Void) {
+        guard let server else { reply(CELRuleSaveOutcome(kind: .notConfigured)); return }
+        guard let rule = XPCPayloadDecoder.decode(CELRuleDefinition.self, from: definition, operation: "updateCELRule") else {
+            reply(CELRuleSaveOutcome(kind: .invalidPayload))
+            return
+        }
+        server.serverQueue.async {
+            reply(server.applyUpdateCELRule(rule))
+        }
+    }
+
+    func removeCELRule(_ ruleID: NSUUID, withReply reply: @escaping (Bool) -> Void) {
+        guard let server else { reply(false); return }
+        server.serverQueue.async {
+            let outcome = server.applyRemoveCELRule(ruleID: ruleID as UUID)
             reply(outcome.xpcReply)
         }
     }
@@ -1009,6 +1116,16 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
     }
 
+    func beginCELRuleStream(withReply reply: @escaping (CELRuleListState) -> Void) {
+        guard let conn = connection, let server else {
+            reply(CELRuleListState.notConfigured)
+            return
+        }
+        server.serverQueue.async {
+            reply(server.beginCELRuleStream(for: conn))
+        }
+    }
+
     func fetchProcessList(withReply reply: @escaping ([RunningProcessInfo]) -> Void) {
         guard let server else { reply([]); return }
         server.serverQueue.async {
@@ -1105,6 +1222,14 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.setCELShadowModeEnabled(enabled)
+            reply(outcome.xpcReply)
+        }
+    }
+
+    func setCELEngineDecides(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
+        guard let server else { reply(false); return }
+        server.serverQueue.async {
+            let outcome = server.setCELEngineDecides(enabled)
             reply(outcome.xpcReply)
         }
     }
