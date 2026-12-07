@@ -364,6 +364,36 @@ struct CELPolicyTests {
         #expect(verdict.checkedProcess == .unknownResponsible)
     }
 
+    @Test("a ternary branch that is not taken and reads responsible reports itself")
+    func untakenTernaryBranchThatReadsResponsibleReportsItself() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "access == WRITE ? (responsible == null ? DENY : ALLOW) : ALLOW")])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts", access: .read, responsible: nil)))
+
+        #expect(verdict.decision == .allow)
+        #expect(verdict.checkedProcess == .itself)
+    }
+
+    @Test("a short-circuited && that reads responsible on its right side reports itself")
+    func shortCircuitedAndThatReadsResponsibleReportsItself() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "(false && responsible != null) ? DENY : ALLOW")])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts", responsible: nil)))
+
+        #expect(verdict.decision == .allow)
+        #expect(verdict.checkedProcess == .itself)
+    }
+
+    @Test("a responsible load inside exists reports the responsible process")
+    func responsibleLoadInsideExistsReportsResponsible() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "process.ancestors.exists(ancestor, responsible != null) ? ALLOW : DENY")])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts", responsible: Self.host, processAncestors: { [Self.editor] })))
+
+        #expect(verdict.decision == .allow)
+        #expect(verdict.checkedProcess == .responsible(Self.host))
+    }
+
     @Test("the verdict carries title, source, applies path and session duration")
     func verdictCarriesRuleIdentityAndSessionDuration() throws {
         let titled = CELRule(

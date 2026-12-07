@@ -53,15 +53,19 @@ enum CELRuleDefinitionCompiler {
     static func compileFailures(of definitions: [CELRuleDefinition], source: RuleSource) -> [CELRuleCompileFailure] {
         definitions.compactMap { definition in
             guard case .failure(let error) = compile(definition, source: source) else { return nil }
-            return CELRuleCompileFailure(
-                ruleID: definition.id,
-                source: source,
-                title: definition.title,
-                appliesPath: definition.appliesPath,
-                errorText: String(describing: error),
-                enforcement: error.enforcement
-            )
+            return compileFailure(of: definition, source: source, error: error)
         }
+    }
+
+    static func compileFailure(of definition: CELRuleDefinition, source: RuleSource, error: CELRuleCompileError) -> CELRuleCompileFailure {
+        CELRuleCompileFailure(
+            ruleID: definition.id,
+            source: source,
+            title: definition.title,
+            appliesPath: definition.appliesPath,
+            errorText: String(describing: error),
+            enforcement: error.enforcement
+        )
     }
 
     private static func validatePath(_ path: String) -> Result<Void, CELRuleCompileError> {
