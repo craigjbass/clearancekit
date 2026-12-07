@@ -32,7 +32,8 @@ struct CELPolicyTests {
             expression: FakeExpression(resultType: type, outcome: outcome),
             analysis: compiled.analysis,
             cost: compiled.cost,
-            source: compiled.source
+            source: compiled.source,
+            stringConstants: compiled.stringConstants
         )
     }
 
@@ -44,6 +45,7 @@ struct CELPolicyTests {
         CELRule(
             id: UUID(),
             source: .user,
+            title: appliesPath,
             appliesPath: appliesPath,
             doubleStarParentMatching: .allNestedDirectories,
             appliesCondition: appliesCondition,
@@ -64,6 +66,7 @@ struct CELPolicyTests {
         CELRule(
             id: UUID(),
             source: .user,
+            title: appliesPath,
             appliesPath: appliesPath,
             doubleStarParentMatching: .allNestedDirectories,
             appliesCondition: try appliesCondition.map { try CELCompiler.compile($0, expecting: .bool).get() },

@@ -178,7 +178,8 @@ struct CELShadowEvaluatorTests {
                 expression: FakeFailingExpression(),
                 analysis: compiled.analysis,
                 cost: compiled.cost,
-                source: compiled.source
+                source: compiled.source,
+                stringConstants: compiled.stringConstants
             )
             return celRule(for: rule, evaluation: failing)
         }
@@ -192,6 +193,7 @@ struct CELShadowEvaluatorTests {
         CELRule(
             id: rule.id,
             source: rule.source,
+            title: rule.protectedPathPrefix,
             appliesPath: rule.protectedPathPrefix,
             doubleStarParentMatching: rule.doubleStarParentMatching,
             appliesCondition: nil,
@@ -338,7 +340,8 @@ struct CELShadowEvaluatorTests {
                     expression: compiled.expression,
                     analysis: compiled.analysis,
                     cost: compiled.cost,
-                    source: longSource
+                    source: longSource,
+                    stringConstants: compiled.stringConstants
                 )
                 return Self.celRule(for: rule, evaluation: longProgram)
             }

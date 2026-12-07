@@ -1,0 +1,114 @@
+import Foundation
+
+struct MITRETechniqueID: Hashable, Sendable, Codable {
+    private static let prefix: Character = "T"
+    private static let subTechniqueSeparator: Character = "."
+    private static let techniqueDigitCount = 4
+    private static let subTechniqueDigitCount = 3
+
+    let identifier: String
+
+    init?(_ identifier: String) {
+        guard Self.isWellFormed(identifier) else { return nil }
+        self.identifier = identifier
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let text = try container.decode(String.self)
+        guard let techniqueID = MITRETechniqueID(text) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "\"\(text)\" is not a MITRE ATT&CK technique ID")
+        }
+        self = techniqueID
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(identifier)
+    }
+
+    private static func isWellFormed(_ identifier: String) -> Bool {
+        guard identifier.first == prefix else { return false }
+        let parts = identifier.dropFirst().split(separator: subTechniqueSeparator, omittingEmptySubsequences: false)
+        switch parts.count {
+        case 1:
+            return isDigits(parts[0], count: techniqueDigitCount)
+        case 2:
+            return isDigits(parts[0], count: techniqueDigitCount) && isDigits(parts[1], count: subTechniqueDigitCount)
+        default:
+            return false
+        }
+    }
+
+    private static func isDigits(_ text: Substring, count: Int) -> Bool {
+        text.count == count && text.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+}
+
+struct CELRuleDefinition: Equatable, Sendable, Codable {
+    static let defaultAuthorizationSessionDuration: TimeInterval = 300
+
+    let id: UUID
+    let title: String
+    let ruleDescription: String
+    let mitreTechniqueIDs: [MITRETechniqueID]
+    let appliesPath: String
+    let appliesCondition: String?
+    let evaluation: String
+    let authorizationSessionDuration: TimeInterval
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case title
+        case ruleDescription
+        case mitreTechniqueIDs
+        case appliesPath
+        case appliesCondition
+        case evaluation
+        case authorizationSessionDuration
+    }
+
+    init(
+        id: UUID,
+        title: String,
+        ruleDescription: String,
+        mitreTechniqueIDs: [MITRETechniqueID],
+        appliesPath: String,
+        appliesCondition: String?,
+        evaluation: String,
+        authorizationSessionDuration: TimeInterval
+    ) {
+        self.id = id
+        self.title = title
+        self.ruleDescription = ruleDescription
+        self.mitreTechniqueIDs = mitreTechniqueIDs
+        self.appliesPath = appliesPath
+        self.appliesCondition = appliesCondition
+        self.evaluation = evaluation
+        self.authorizationSessionDuration = authorizationSessionDuration
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        ruleDescription = try container.decode(String.self, forKey: .ruleDescription)
+        mitreTechniqueIDs = try container.decode([MITRETechniqueID].self, forKey: .mitreTechniqueIDs)
+        appliesPath = try container.decode(String.self, forKey: .appliesPath)
+        appliesCondition = try container.decodeIfPresent(String.self, forKey: .appliesCondition)
+        evaluation = try container.decode(String.self, forKey: .evaluation)
+        authorizationSessionDuration = try container.decode(TimeInterval.self, forKey: .authorizationSessionDuration)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encode(ruleDescription, forKey: .ruleDescription)
+        try container.encode(mitreTechniqueIDs, forKey: .mitreTechniqueIDs)
+        try container.encode(appliesPath, forKey: .appliesPath)
+        try container.encodeIfPresent(appliesCondition, forKey: .appliesCondition)
+        try container.encode(evaluation, forKey: .evaluation)
+        try container.encode(authorizationSessionDuration, forKey: .authorizationSessionDuration)
+    }
+}

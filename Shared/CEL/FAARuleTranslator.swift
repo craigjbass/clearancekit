@@ -16,6 +16,7 @@ enum FAARuleTranslator {
                 CELRule(
                     id: rule.id,
                     source: rule.source,
+                    title: rule.protectedPathPrefix,
                     appliesPath: rule.protectedPathPrefix,
                     doubleStarParentMatching: rule.doubleStarParentMatching,
                     appliesCondition: appliesCondition,

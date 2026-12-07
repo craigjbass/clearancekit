@@ -3,6 +3,7 @@ struct CELCompiledProgram: Sendable {
     let analysis: CELAnalysis
     let cost: CELCost
     let source: String
+    let stringConstants: Set<String>
 }
 
 struct CELCompiler {
@@ -33,7 +34,30 @@ struct CELCompiler {
             expression: CELTreeInterpreter(typed),
             analysis: CELAnalysis(typed),
             cost: cost,
-            source: source
+            source: source,
+            stringConstants: stringConstants(in: typed.constants)
         ))
+    }
+
+    private static func stringConstants(in pool: CELConstantPool) -> Set<String> {
+        var constants = pool.stringSets.reduce(into: Set<String>()) { $0.formUnion($1) }
+        for value in pool.values {
+            switch value {
+            case .string(let text):
+                constants.insert(text)
+            case .list(let elements):
+                constants.formUnion(elements.compactMap(\.stringConstant))
+            default:
+                break
+            }
+        }
+        return constants
+    }
+}
+
+private extension CELValue {
+    var stringConstant: String? {
+        guard case .string(let text) = self else { return nil }
+        return text
     }
 }
