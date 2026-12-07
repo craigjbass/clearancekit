@@ -23,7 +23,7 @@
 - Flag `cel_engine_decides`: missing row reads **true**. Suspect `feature_flags` table gives **true**.
 - ADR-A11: the app sends every new selector only when `ServiceBuildCompatibility` is `.sameBuild`. opfilter sends a new client selector only to a client that subscribed.
 - Rule UUIDs: the app creates a user rule UUID with `UUID()`. Code UUIDs (the flag ID) come from `uuidgen`. Never write a UUID by hand.
-- Rule order at equal specificity: built-in `FAARule`s → MDM `FAARule`s → MDM CEL rules → user `FAARule`s (including presets) → user CEL rules.
+- Rule order at equal specificity: rules with an applies condition first (as `checkFAAPolicy` puts `enforceOnWriteOnly` rules first), then built-in `FAARule`s → MDM `FAARule`s → MDM CEL rules → user `FAARule`s (including presets) → user CEL rules.
 - `ruleName` of a CEL decision is the rule's `appliesPath`. `matchedCriterion` is `"CEL: <title>"`.
 - New CEL rules use `DoubleStarParentMatching.allNestedDirectories`. Translated `FAARule`s keep their stored value.
 - Tests: Swift Testing (`@Suite`, `@Test`, `#expect`). Fakes are `Fake…`, private, nested in the test file. TDD: one failing assertion at a time. No `@testable import clearancekit` in `Tests/`. Every test that starts a `FileAuthPipeline` calls `stop()` at the end.
@@ -33,7 +33,7 @@
 
 ## Review Focus
 
-1. **An `appliesPath` that is empty, relative, `/` or contains `//`**, from MDM, a tampered row or a locked-down suspect row. A deny-all rule on `""` matches every path (`pathIsProtected` trims to an empty prefix). Expected: the rule is left out of the policy and listed as a compile failure that is not enforced, and the MDM parser skips it. Tests in Task 8 and Task 11.
+1. **An `appliesPath` that is empty, relative, `/` or contains `//`**, from MDM, a tampered row or a locked-down suspect row. A deny-all rule on `""` matches every path (`pathIsProtected` trims to an empty prefix). Expected: the rule is left out of the policy and listed as a compile failure that is not enforced. As built, the MDM parser keeps such a rule so that the policy builder lists it. Tests in Task 8 and Task 11.
 2. **JSON values with the wrong JSON type or a hidden duplicate**: `"authorizationSessionSeconds": true`, `"title": 1`, `"mitre": "T1556"`, a duplicate key inside `applies`, and `"title"` next to `"title"`. Expected: `wrongType` or `duplicateKey` with the exact path. Test in Task 4.
 3. **Integer literals at the edge**: `-9223372036854775808`, `- -9223372036854775808`, `-(9223372036854775808)`. Expected: the first is valid; the others give `integerOverflow`, with no trap. Test in Task 1.
 4. **`REQUIRE_AUTHORIZATION` from the null-responsible branch** (`responsible == null ? REQUIRE_AUTHORIZATION : DENY`). Expected: a deny with checked process `.unknownResponsible`. Touch ID is not offered to the process itself. Test in Task 11.
@@ -94,6 +94,8 @@ Conformance table: change `"-9223372036854775808 < 0"` to `isTrue`. Add `"-92233
 
 ### Task 2: Shared path pattern validator
 
+> **As built:** one trailing `/` is valid (`/etc/pam.d/` and the shipped preset path `/etc/ssh/` are accepted), because `pathIsProtected` accepts it. `/` alone and an empty component before the end (`/etc//pam.d`) are invalid. The test list below that rejects `/etc/pam.d/` is out of date.
+
 **Files:**
 - Create: `Shared/PathPatternValidator.swift`
 - Test: `Tests/PathPatternValidatorTests.swift`
@@ -113,7 +115,8 @@ struct PathPatternValidatorTests {
     func acceptsValid(pattern: String) { #expect(PathPatternValidator.validity(of: pattern) == .valid) }
     @Test("rejects the empty pattern")                 // "" → .invalid(.empty)
     @Test("rejects a relative pattern")                // "etc/pam.d" → .invalid(.notAbsolute)
-    @Test("rejects empty components", arguments: ["/", "/etc//pam.d", "/etc/pam.d/"])   // → .invalid(.emptyComponent)
+    @Test("rejects empty components", arguments: ["/", "/etc//pam.d"])   // → .invalid(.emptyComponent)
+    @Test("accepts one trailing slash")                 // "/etc/pam.d/" → .valid
 }
 ```
 
@@ -125,6 +128,8 @@ struct PathPatternValidatorTests {
 ---
 
 ### Task 3: CEL rule model and definition compiler
+
+> **As built:** `CELRuleCompileError` also has `case appliesConditionIssue(CELAppliesConditionIssue)` (`.deniesAllAccess`), and `CELRuleDefinition` has `appliesConditionIssue: CELAppliesConditionIssue?`, set only by the MDM parser and encoded only when present (Task 8). `CELRule` stores `readsAncestors` and `readsResponsible`, worked out once in its `init` from the analyses of the applies condition and the evaluation, so the AUTH path reads stored values.
 
 **Files:**
 - Create: `Shared/CEL/CELRuleDefinition.swift`, `Shared/CEL/CELRuleDefinitionCompiler.swift`
@@ -178,6 +183,8 @@ struct CELRuleDefinitionCompilerTests {
 
 ### Task 4: JSON rule codec (app)
 
+> **As built:** `encode` returns `Result<String, CELRuleJSONError>`: a definition that does not encode (for example a session length that is not finite) gives `.failure`, and Edit and View as JSON show it. `decode` rejects a document larger than 65,536 bytes, then runs an iterative nesting-depth check (limit 32) before `JSONSerialization`, which recursed and failed on deep nesting. The key scanner is linear in the input.
+
 **Files:**
 - Create: `clearancekit/Configure/CELRules/CELRuleJSONCodec.swift`, `clearancekit/Configure/CELRules/CELRuleJSONError.swift`, `clearancekit/Configure/CELRules/CELRuleJSONKeyScanner.swift`, `Tests/SplitMix64.swift` (move `SplitMix64` out of `Tests/CELFuzzTests.swift`, make it internal)
 - Test: `Tests/CELRuleJSONCodecTests.swift`, `Tests/CELRuleJSONCodecFuzzTests.swift`
@@ -226,6 +233,8 @@ Fuzz suite: 5,000 inputs from `SplitMix64(seed: 0xC0DEC)`: random bytes, random 
 ---
 
 ### Task 5: Allow-risk probes for CEL rules
+
+> **As built:** `AllowRisk` gained `.tooManyIdentitiesToCheck` (subject "too many process identities for the risk check to test"; `AllowRiskGate` title "Save a rule that could not be checked?"). The probes test at most `maximumProbeIdentities = 64` identities; above that the result is `.tooManyIdentitiesToCheck`. Identities also come from the applies-condition string constants. A Spotlight path identity is team `apple` and signing ID `com.apple.<name>`. Expected-value rule 2 below also counts `allowedProcessPaths`: an app allowed by path is a real responsible process for WebKit services, so `.responsibleProcessAllow` is the result.
 
 **Files:**
 - Create: `Shared/CEL/CELAllowRisk.swift`
@@ -288,6 +297,8 @@ The last test builds the `FAARule` fixtures of `Tests/AllowRiskTests.swift` (rul
 
 ### Task 6: `user_cel_rules` table
 
+> **As built:** a `user_cel_rules` row that does not decode makes the load `.suspect` (fail closed), not only a skipped row.
+
 **Files:**
 - Modify: `opfilter/Database/DatabaseMigrations.swift`, `opfilter/Database/SignedTable.swift`, `opfilter/Database/Database.swift`, `opfilter/Policy/SignatureIssueResolution.swift`, `opfilter/Policy/PolicyRepository.swift` (protocol and typealias only), every `SignatureIssueResolution(...)` call site and test fake
 - Test: `Tests/DatabaseTests.swift`, `Tests/DatabaseSignatureIssueResolutionTests.swift`
@@ -322,6 +333,8 @@ The last test builds the `FAARule` fixtures of `Tests/AllowRiskTests.swift` (rul
 
 ### Task 7: Repository: CEL rules, lockdown, engine flag and FAARule compile gate
 
+> **As built:** the lexer source limit is `CELLexer.maximumSourceLength` (262,144), so the too-long test expects `.sourceTooLong(limit: 262_144)`, not 16,384. `CELRuleSaveResult` also has `.invalidAuthorizationSessionDuration`: add and update reject a session length that is not finite or not greater than zero before any encode. Approving a signature issue runs the same check on each suspect CEL row and drops a row that fails, with a log line. `updateRule` of an unknown `FAARule` ID replies `true` (existing behaviour). The final review added the managed `CELEngineDecides` lock: `init` and `resync` take `managedCELEngineManagement: CELEngineManagement`, `celEngineDecides` is `true` while it is `.lockedOnByProfile`, and `setCELEngineDecides(_:)` returns `CELEngineSettingSaveResult` (`.saved` or `.refusedByManagedSetting`, which saves nothing).
+
 **Files:**
 - Create: `Shared/CEL/CELPolicySources.swift`
 - Modify: `opfilter/Policy/PolicyRepository.swift`, `opfilter/Policy/SuspectRuleLockdown.swift`, `Shared/FeatureFlag.swift`, `Shared/XPCProtocol.swift` (`SignatureIssueNotification.suspectCELRulesData`), `opfilter/XPC/XPCServer.swift` (`applyAddRule`, `applyUpdateRule`), `clearancekit/App/PendingSignatureIssue.swift`
@@ -352,7 +365,7 @@ The last test builds the `FAARule` fixtures of `Tests/AllowRiskTests.swift` (rul
 @Test("suspect CEL rules raise a signature issue and appear in the notification")
 @Test("policy sources keep built-in, managed and user rules apart")    // builtinRules == faaPolicy; userRules ends with locked-down suspect FAARules
 @Test("addRule rejects a user FAARule whose CEL source is too long")
-// FAARule with 1,000 allowedSignatures "TEAM<nnnn>X:com.example.app<nnnn>" → .compileFailed(.sourceTooLong(limit: 16_384)); save count 0
+// FAARule with enough allowedSignatures to pass CELLexer.maximumSourceLength → .compileFailed(.sourceTooLong(limit: 262_144)); save count 0
 @Test("updateRule rejects a user FAARule that fails CEL compile")
 ```
 
@@ -369,6 +382,8 @@ There are no MCP CEL tools. MCP `FAARule` saves reach opfilter through `addRule`
 
 ### Task 8: MDM CEL rules
 
+> **As built:** the parser keeps an `AppliesPath` that is not valid, and the policy builder lists the rule as not enforced. An `AppliesWhen` that is present but not a string sets `appliesConditionIssue = .notText`, so the rule fails closed: deny-all on its `AppliesPath`, listed as a compile failure. Duplicate MDM CEL rule IDs are both enforced (no de-duplication). A session length that is not finite or not greater than zero gives 300. The final review added the managed `CELEngineDecides` key (`ManagedCELEngineDecidesParser.swift`, `ManagedCELEngineDecidesLoader.swift`): `true` locks the CEL engine on; `false`, a value that is not a plist boolean and an absent key are ignored. `main.swift` and `requestResync` load it.
+
 **Files:**
 - Create: `opfilter/Policy/ManagedCELRuleParser.swift`, `opfilter/Policy/ManagedCELRuleLoader.swift`
 - Modify: `opfilter/Policy/ManagedListPreference.swift`, `opfilter/main.swift`, `opfilter/XPC/XPCServer.swift` (`requestResync`)
@@ -380,7 +395,7 @@ There are no MCP CEL tools. MCP `FAARule` saves reach opfilter through `addRule`
   - `func parseManagedCELRule(_ dict: [String: Any]) -> CELRuleDefinition?`
   - `func parseManagedCELRules(_ preferenceValue: Any?) -> ManagedListPreference<CELRuleDefinition>`
   - `enum ManagedCELRuleLoader { static func load() -> ManagedListPreference<CELRuleDefinition>; static func loadWithSync() -> ManagedListPreference<CELRuleDefinition> }`, preference key `CELRules`.
-  - Keys: `ID`, `Title`, `Description`, `MITRE`, `AppliesPath`, `AppliesWhen`, `Evaluate`, `AuthorizationSessionSeconds`. Required: non-empty `Title` string, `AppliesPath` string that is `.valid`, `Evaluate` string. `ID` absent or not a UUID → `uuidV5(namespace: uuidV5URLNamespace, name: "\(appliesPath)\n\(title)")`.
+  - Keys: `ID`, `Title`, `Description`, `MITRE`, `AppliesPath`, `AppliesWhen`, `Evaluate`, `AuthorizationSessionSeconds`. Required: non-empty `Title` string, `AppliesPath` string, `Evaluate` string. `ID` absent or not a UUID → `uuidV5(namespace: uuidV5URLNamespace, name: "\(appliesPath)\n\(title)")`.
   - The parser does not compile CEL. A compile failure is the policy builder's job (Task 11).
 
 - [ ] **Step 1: Write failing tests**
@@ -389,7 +404,8 @@ There are no MCP CEL tools. MCP `FAARule` saves reach opfilter through `addRule`
 @Test("parses every key")
 @Test("skips a dictionary with a missing required key", arguments: ["Title", "AppliesPath", "Evaluate"])  // nil
 @Test("skips an empty title and a required key with the wrong type")
-@Test("skips an applies path that is not valid", arguments: ["", "etc", "/", "/etc//pam.d"])   // Review Focus 1
+@Test("keeps an applies path that is not valid so the policy lists the rule as not enforced", arguments: ["", "etc", "/", "/etc//pam.d"])   // Review Focus 1
+@Test("fails closed on an applies condition that is not text", arguments: ["<integer>1</integer>", "<array><string>true</string></array>"])
 @Test("derives the ID from AppliesPath and Title when ID is absent")   // == uuidV5(namespace: uuidV5URLNamespace, name: "/etc/pam.d\nProtect PAM")
 @Test("keeps the rule and drops an invalid MITRE ID")                  // ["T1556.003", "bad"] → [T1556.003]
 @Test("uses 300 seconds for a session length that is missing, not a number, or not above zero")
@@ -404,6 +420,8 @@ There are no MCP CEL tools. MCP `FAARule` saves reach opfilter through `addRule`
 ---
 
 ### Task 9: XPC selectors, CEL rule stream and app client
+
+> **As built:** `CELRuleListState` also carries `readiness: CELRuleListReadiness` (`configured`, `serviceNotConfigured`) and, from the final review, `celEngineManagement: CELEngineManagement` (`userSetting`, `lockedOnByProfile`). A rule that does not encode is left out of the state with a fault log. `setCELEngineDecides` replies `false` when the profile lock refuses it.
 
 **Files:**
 - Create: `Shared/CELRuleXPCTypes.swift`, `opfilter/XPC/CELRuleBroadcaster.swift`, `clearancekit/App/CELRuleStreamSession.swift`
@@ -444,6 +462,8 @@ There are no MCP CEL tools. MCP `FAARule` saves reach opfilter through `addRule`
 ---
 
 ### Task 10: CEL decision details
+
+> **As built:** a `REQUIRE_AUTHORIZATION` result whose checked process is `.unknownResponsible` becomes a deny when the verdict is built, before the combine step. The checked process includes loads in the applies condition, so a rule whose applies condition alone reads a null `responsible` also denies.
 
 **Files:**
 - Create: `Shared/CEL/CELPolicyDecision.swift` (move `CELPolicyDecision` out of `CELPolicy.swift`)
@@ -490,6 +510,8 @@ Session rule, the same as `requiringSessions(of:)` in `Shared/FAAPolicy.swift:78
 ---
 
 ### Task 11: Deciding policy and decision mapping
+
+> **As built:** at equal specificity, `CELPolicy` puts rules with an applies condition first (the same as `checkFAAPolicy` puts `enforceOnWriteOnly` first), then the tier order below. A user rule with a condition therefore wins over an MDM rule without one at equal specificity. A definition with `appliesConditionIssue` fails closed like a CEL error. MDM definitions with an invalid path reach the builder and are listed as `.notEnforced`. `readsAncestors` and `readsResponsible` are stored on `CELRule` (Task 3).
 
 **Files:**
 - Create: `Shared/CEL/CELDecidingPolicy.swift`, `Shared/CEL/CELPolicyDecisionMapping.swift`
@@ -559,6 +581,8 @@ Mapping (`criterion` is `"CEL: \(title)"`):
 
 ### Task 12: Pipeline decides with the enforced policy
 
+> **As built:** a false applies condition gives `noRuleApplies` with an allow that is **not** cached: a cached read allow under `access == WRITE` would let a later write skip the rule. The test name below that says "a cacheable allow" is out of date. The final review added a test: a globally allowed event under `.cel` with an MDM or user CEL rule that reads `responsible` responds with `cache == false`.
+
 **Files:**
 - Create: `opfilter/Filter/EnforcedPolicy.swift`, `opfilter/Filter/PolicyDecider.swift`
 - Modify: `opfilter/Filter/FileAuthPipeline.swift`, `opfilter/Filter/FAAFilterInteractor.swift`, `opfilter/Filter/CELEventBinding.swift`, `opfilter/Filter/CELShadowEvaluator.swift`, `opfilter/Filter/CELShadowMetrics.swift`, `Shared/PipelineMetricsSnapshot.swift`, `opfilter/XPC/XPCServer.swift` (`pushMetrics`, `currentRules()` call sites), `opfilter/main.swift` (`policyProvider`)
@@ -600,10 +624,11 @@ Pipeline changes:
 @Test("a CEL-only rule allows and the allow is not cacheable")
 @Test("REQUIRE_AUTHORIZATION on the process hands the process subject to the authorization handler")
 @Test("REQUIRE_AUTHORIZATION on the responsible process hands the responsible subject to the authorization handler")
-@Test("a false applies condition gives noRuleApplies and a cacheable allow")
+@Test("a false applies condition gives noRuleApplies and an allow that is not cached")
 @Test("an evaluation error denies")                       // CELDecidingPolicy memberwise init with a rule whose evaluation is a FakeFailingExpression
 @Test("a CEL rule that reads ancestors goes to the slow path")
 @Test("a user CEL rule that reads responsible makes a noRuleApplies allow not cacheable")
+@Test("an MDM or user CEL rule that reads responsible makes a globally allowed allow not cacheable")
 @Test("without a CEL rule that reads responsible, cacheability equals the current engine")
 @Test("a dropped event on a CEL-only path is denied with the CEL rule ID and path")
 @Test("the slow path decides with the policy captured at classification")   // Review Focus 5: provider returns A (CEL deny, ancestry) then B (allow)
@@ -652,6 +677,8 @@ Update every `FileAuthPipeline(...)` call site in the tests from `rulesProvider:
 ---
 
 ### Task 14: App screens
+
+> **As built:** turning "CEL engine decides" OFF needs Touch ID (`CELRuleStore.setEngineMode`); turning it ON does not. When `CELRuleListState.celEngineManagement` is `.lockedOnByProfile`, the toggle is disabled and the app says that the organization manages the setting. No MCP CEL tools were built; the allow-risk check runs in the app JSON screen only.
 
 **Files:**
 - Create: `clearancekit/Configure/CELRules/CELRuleServiceProtocol.swift`, `clearancekit/Configure/CELRules/CELRuleStore.swift`, `clearancekit/Configure/CELRules/CELRuleTemplate.swift`, `clearancekit/Configure/CELRules/TranslatedRuleDisplay.swift`, `clearancekit/Configure/CELRules/CELRulesView.swift`, `clearancekit/Configure/CELRules/CELRuleJSONEditorView.swift`, `clearancekit/Configure/CELRules/FAARuleJSONView.swift`

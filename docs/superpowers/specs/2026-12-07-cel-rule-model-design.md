@@ -50,6 +50,8 @@ This work makes CEL the engine that decides, and lets the owner write rules in C
 
 The #201 benchmark met the per-rule evaluation target (mean 1.08 µs, p99 2.42 µs), so no bytecode VM is needed before CEL decides. The ~200 µs per decision on the owner's machine is mostly `pathIsProtected`, which both engines pay; that is a separate fix.
 
+**As built:** the glob matchers (`pathIsProtected`, `pathContainsProtectedPaths`, `globMatches` in `Shared/FAAPolicy.swift`) do not use recursion. A table walk bounds the work to O(path components × pattern components) component checks, and O(component length × pattern length) character checks for each component. Before this change, the pattern `/**/**/**/**/**/**/**/**/nomatch` against a 24-component path took 2.88 s for one call (`swiftc -O`). The results are the same as the old recursive matchers (`Tests/GlobMatcherEquivalenceTests.swift`). This fix applies to `FAARule` paths and CEL paths. Each compiled `CELRule` also stores `readsAncestors` and `readsResponsible` when the rule is built, so the AUTH path does not build an analysis array for each applying rule.
+
 ## Decisions taken with the owner
 
 | Decision | Choice |
@@ -97,12 +99,14 @@ The #201 benchmark met the per-rule evaluation target (mean 1.08 µs, p99 2.42 �
 | `title` | `String` | Required, not empty. |
 | `ruleDescription` | `String` | Optional in JSON (`description`), empty string when absent. |
 | `mitreTechniqueIDs` | `[MITRETechniqueID]` | `T` + 4 digits, optional `.` + 3 digits. Empty array allowed. |
-| `appliesPath` | `String` | Existing path pattern syntax (`*`, `**`, `?`). Not empty. |
+| `appliesPath` | `String` | Existing path pattern syntax (`*`, `**`, `?`). Absolute and not empty. One trailing `/` is valid (`/etc/ssh/`); `/` alone and an empty component before the end (`//`) are not. |
 | `appliesCondition` | `String?` | CEL source, boolean result. |
 | `evaluation` | `String` | CEL source, decision result. |
 | `authorizationSessionDuration` | `TimeInterval` | Default 300. Used when the result is `REQUIRE_AUTHORIZATION`. |
 
 `source` (`RuleSource`: user, mdm, builtin) is set by the store, not by the definition.
+
+**As built:** `appliesConditionIssue: CELAppliesConditionIssue?` (case `notText`) is set only by the MDM parser when `AppliesWhen` is present but is not a string. It is encoded only when present, so stored user rows and their signatures do not change. A definition with an issue fails to compile with `CELRuleCompileError.appliesConditionIssue` and fails closed.
 
 ### JSON format (app only)
 
@@ -125,10 +129,11 @@ The #201 benchmark met the per-rule evaluation target (mean 1.08 µs, p99 2.42 �
 - One rule per document. The minimal screen edits one rule.
 - `clearancekit/Configure/CELRules/CELRuleJSONCodec.swift` (new):
   - `decode(_ text: String) -> Result<CELRuleDefinition, CELRuleJSONError>`
-  - `encode(_ definition: CELRuleDefinition) -> String` (`.prettyPrinted`, `.sortedKeys`, `.withoutEscapingSlashes`)
+  - `encode(_ definition: CELRuleDefinition) -> Result<String, CELRuleJSONError>` (`.prettyPrinted`, `.sortedKeys`, `.withoutEscapingSlashes`). A definition that does not encode (for example a session length that is not finite, from MDM) gives `.failure`; Edit and View as JSON show it.
+  - Input limits: `decode` rejects a document larger than 64 KiB (65,536 bytes), then runs an iterative nesting-depth check (limit 32) before `JSONSerialization`, because `JSONSerialization` recurses and failed on deep nesting.
 - Strict check before decode: walk the `JSONSerialization` object; reject unknown keys and duplicate keys. Duplicate detection needs a scan of the raw text per object, because `JSONSerialization` keeps one value per key; the builder chooses the method.
 - `CELRuleJSONError` cases: `syntax(line:column:message:)`, `unknownKey(path:)`, `duplicateKey(path:)`, `missingField(path:)`, `wrongType(path:expected:)`, `invalidValue(path:reason:)`, `celError(field:CELError)`. A path looks like `applies.when`.
-- After JSON decode, the codec compiles `applies.when` (expecting `.bool`) and `evaluate` (expecting `.decision`) with `CELCompiler`, and validates `applies.path` with a new shared validator (`Shared/`, used by the codec and by opfilter on save): absolute path, not empty, no empty components. There is no existing shared path validator. Any error is returned with its field.
+- After JSON decode, the codec compiles `applies.when` (expecting `.bool`) and `evaluate` (expecting `.decision`) with `CELCompiler`, and validates `applies.path` with a new shared validator (`Shared/`, used by the codec and by opfilter on save): absolute path, not empty, no empty component before the end. One trailing `/` is valid, because `pathIsProtected` accepts it and a shipped preset uses `/etc/ssh/`. There is no existing shared path validator. Any error is returned with its field.
 
 ### Translated FAA rules as JSON (read-only)
 
@@ -140,13 +145,21 @@ The #201 benchmark met the per-rule evaluation target (mean 1.08 µs, p99 2.42 �
 - New table `user_cel_rules` through a new migration. The migration creates an empty table only; no seed rows, so no signed table changes during upgrade.
 - `CELRuleDefinition` is `Codable` with its own `CodingKeys` (separate from the user-facing JSON names). Rows store the definition, and the table is signed with the existing `canonicalJSON(_:id:)` over the decoded rows.
 - Signed through the existing `loadSignedTable` / `canonicalJSON(_:id:)` helpers, the same as other user tables.
-- **Suspect table (my call):** same as suspect `user_rules` today (`SuspectRuleLockdown`): each suspect CEL rule is enforced in locked-down form, a deny-all rule on its `appliesPath` with no applies condition, until the GUI resolves the signature issue. The path stays protected.
+- **Suspect table (my call):** same as suspect `user_rules` today (`SuspectRuleLockdown`): each suspect CEL rule is enforced in locked-down form, a deny-all rule on its `appliesPath` with no applies condition, until the GUI resolves the signature issue. The path stays protected. **Exception:** a suspect CEL rule whose `appliesPath` is not valid is listed as not enforced, never as deny-all, because a deny-all rule on an empty or invalid pattern denies far more than the rule names.
+- **As built:** a `user_cel_rules` row that does not decode makes the whole table suspect (fail closed), so the user sees the signature issue prompt.
+- **As built:** opfilter rejects a user CEL rule save whose `authorizationSessionDuration` is not finite or not greater than zero (`CELRuleSaveResult.invalidAuthorizationSessionDuration`), before any encode. When the user approves a signature issue, each suspect CEL row passes the same save check; a row that fails is dropped and logged.
 - `PolicyRepository` gains `userCELRules`, `managedCELRules`, add/update/remove, and includes them in the policy snapshot.
 
 ### MDM
 
 - New managed key `CELRules`: array of dictionaries with keys `ID`, `Title`, `Description`, `MITRE`, `AppliesPath`, `AppliesWhen`, `Evaluate`, `AuthorizationSessionSeconds`.
 - `opfilter/Policy/ManagedCELRuleParser.swift` + `ManagedCELRuleLoader.swift`, same pattern as `ManagedPolicyParser`. A dictionary with a missing required key is skipped and logged. `ID` absent → `uuidV5` of `AppliesPath` + `Title`.
+- **As built:**
+  - An `AppliesPath` string that is not a valid pattern is kept. The policy builder lists the rule as a compile failure that is not enforced, the same as a user rule. It never becomes a deny-all rule.
+  - An `AppliesWhen` value that is present but not a string (for example a number or an array) fails closed: the rule denies every access on its `AppliesPath` and is listed as a compile failure, the same as a CEL compile error.
+  - Duplicate MDM CEL rule IDs are both enforced. There is no de-duplication, the same as managed `FAARule`s; enforcing both is never less restrictive.
+  - `AuthorizationSessionSeconds` that is not a finite number greater than zero gives 300.
+- **As built:** managed key `CELEngineDecides` (boolean, `ManagedCELEngineDecidesParser.swift` + `ManagedCELEngineDecidesLoader.swift`). `true` locks the CEL engine on: `PolicyRepository.celEngineDecides` is `true` whatever the stored flag says, and `setCELEngineDecides(false)` returns `.refusedByManagedSetting` and saves nothing. `false`, a value that is not a plist boolean, and an absent key leave the stored flag in force; a profile can only lock the engine on. `requestResync` reloads the key. The lock travels to the app as `CELRuleListState.celEngineManagement` (`userSetting` or `lockedOnByProfile`).
 
 ### XPC
 
@@ -156,18 +169,21 @@ The #201 benchmark met the per-rule evaluation target (mean 1.08 µs, p99 2.42 �
 - The app calls every new selector only when `ServiceBuildCompatibility` is `.sameBuild`.
 - **Saving a CEL rule requires Touch ID**, the same as saving an `FAARule` (`PolicyStore` pattern), and passes through `AllowRiskGate` (see "Allow-risk checks for CEL rules").
 - opfilter also compiles every **user `FAARule`** save (from the app and from MCP) through `FAARuleTranslator.compile` in `PolicyRepository`, and rejects a save that fails. This keeps a user `FAARule` from turning into a deny-all rule under fail closed.
+- **As built:** `updateRule` of an `FAARule` with an unknown ID (`RuleSaveResult.ruleNotFound`) replies `true`, the same as before the compile gate (existing behaviour).
 
 ### Enforcement
 
 - New flag `FeatureFlagID.celEngineDecides` (UUID from `uuidgen`), name `cel_engine_decides`. A missing row reads **true**. Fail-closed value for a suspect `feature_flags` table: **true** (CEL decides; the owner chose CEL as the default). No migration seeds it.
-- New domain function in `Shared/CEL/` that builds the deciding policy, compiled once per policy change, off the AUTH path. **Rule order (my call)**, which sets the tie-break at equal specificity: built-in `FAARule`s → MDM `FAARule`s → MDM CEL rules → user `FAARule`s (including presets) → user CEL rules. MDM rules always come before user rules, whatever their type.
+- New domain function in `Shared/CEL/` that builds the deciding policy, compiled once per policy change, off the AUTH path. **Rule order (my call)**, which sets the tie-break at equal specificity: rules **with** an applies condition come first, the same as `checkFAAPolicy` puts `enforceOnWriteOnly` rules first. Within each group, the tier order is built-in `FAARule`s → MDM `FAARule`s → MDM CEL rules → user `FAARule`s (including presets) → user CEL rules. So at equal specificity a user rule with an applies condition comes before an MDM rule without one.
 - **Compile failure in opfilter (fail closed):** the rule enters the policy as a deny-all rule for its `appliesPath` with no applies condition. It is listed as a compile failure on the CEL screen.
 - **Evaluation error at AUTH time (fail closed):** `CELPolicyDecision.failed` maps to a deny.
 - `FileAuthPipeline` decides with `CELPolicy` when the flag is on and with `checkFAAPolicy` when it is off. The global allowlist and the ancestor allowlist checks in `evaluateAccess` stay in front of both engines, unchanged.
 - **Hot path or slow path:** `classifyPaths` today asks `FAARule.requiresAncestry`. With CEL deciding, a rule needs the slow path when its `CELAnalysis` reads process or responsible ancestors. The classification uses the analysis of the compiled rules.
+- **Engine toggle:** turning "CEL engine decides" OFF needs Touch ID, because it stops enforcement of every CEL rule. Turning it ON does not. The managed key `CELEngineDecides` locks it on (see MDM).
 - **Cache:** rule-decided allows are never cached today (`respond(_, false)`); only `globallyAllowed` and `noRuleApplies` allows can be cached, gated by `cachesAllowResponse` and by "no rule checks the responsible process of this process" (`FileAuthPipeline.swift` ~349-358). With CEL deciding:
   - The gate keeps using `FAARule.checksResponsibleProcess` over the `FAARule`s, unchanged. The deciding policy keeps the source `FAARule`s next to their translated `CELRule`s for this.
-  - **My call:** if any MDM or user CEL rule's `CELAnalysis` reads `responsible`, the gate returns "do not cache" for every process. Cost: fewer ES cache hits while such a rule exists. A user CEL rule cannot name a per-process responsible check list, so this is the only safe answer.
+  - **My call:** if any MDM or user CEL rule's `CELAnalysis` reads `responsible`, the gate returns "do not cache" for every process. Cost: fewer ES cache hits while such a rule exists. A user CEL rule cannot name a per-process responsible check list, so this is the only safe answer. This also applies to a globally allowed event.
+  - **As built:** a false applies condition gives `noRuleApplies` with an allow that is **not** cached. The condition can read the access kind, and ES caches an allow per process and file, so a cached read allow under `access == WRITE` would let a later write skip the rule.
 - **ES mute and inversion:** `PathMuteController` takes path patterns from the deciding rule set. CEL rule `appliesPath`s are added to the patterns.
 - **Shadow mode** keeps comparing the two engines. When CEL decides, the shadow side is `checkFAAPolicy` over the `FAARule`s only; events on CEL-only rules have no comparison and are counted as "CEL only".
 
@@ -178,6 +194,7 @@ The #201 benchmark met the per-rule evaluation target (mean 1.08 µs, p99 2.42 �
 - `ruleName`: the rule's `appliesPath` (translated rules: the path pattern, as today). **My call:** `AuthorizationGate` keys Touch ID sessions on `ruleName` and shows it as the protected path in the prompt; titles are not unique and can change, so they must not key a session. The title is shown in the audit entry and the app, not used as a key.
 - `matchedCriterion`: the text `"CEL: <title>"`. The criterion text is not compared by shadow mode.
 - `checkedProcess`: the interpreter records whether the taken branch read `responsible`: it read a field of a known `responsible` → `.responsible(facts)`; it compared `responsible == null` and took the null branch → `.unknownResponsible`; otherwise `.itself`. For translated rules this equals today's choice, because the translator reads `responsible` only on the responsible branch. A `REQUIRE_AUTHORIZATION` result uses this for the Touch ID subject.
+- **As built:** a `REQUIRE_AUTHORIZATION` result whose checked process is `.unknownResponsible` becomes a deny (`"CEL: <title>: known responsible process required"`), because Touch ID must not be offered for an unknown process. The checked process is recorded from the applies condition and the evaluation together, so this also applies when only the applies condition read a null `responsible`.
 - `additionalSessions`: `CELPolicy`'s combine step must keep the Touch ID sessions of both decisions, as `requiringSessions(of:)` does in `moreRestrictiveDecision` ("one Touch ID approval must not cover a rule that it does not name"). #201 shadow mode never compared sessions, so this needs its own equivalence tests (secondary path and subtree cases with two `REQUIRE_AUTHORIZATION` rules).
 - `sessionDuration`: the rule's `authorizationSessionDuration`.
 
@@ -192,6 +209,8 @@ The #201 benchmark met the per-rule evaluation target (mean 1.08 µs, p99 2.42 �
 
 Saving an `FAARule` passes through `AllowRiskGate`, which reads `allowRisk(for: FAARule)` (`Shared/AllowRisk.swift`). A CEL rule gets the same warnings from a new `allowRisk(for: CELRuleDefinition)` that returns the existing `AllowRisk` cases, so `AllowRiskGate` shows them with no change.
 
+**As built:** `AllowRisk` gained `.tooManyIdentitiesToCheck` (subject text "too many process identities for the risk check to test"; the app asks "Save a rule that could not be checked?"). The probes test at most 64 identities (`maximumProbeIdentities`); a rule with more returns this case, never a silent `.noKnownRisk`. Identities come from the string constants of the applies condition and of the evaluation. A Spotlight path identity uses team `apple` and signing ID `com.apple.<name>` (the reverse of `spotlightIndexerBinaryNames`). An identity allowed by process path counts as a responsible process for `.responsibleProcessAllow`, because an app allowed by path is a real responsible process for WebKit services.
+
 **Method: probe evaluation.** Compile the rule, then evaluate it with the real CEL engine against a fixed set of risky test identities. A rule has a risk when it returns `ALLOW` or `REQUIRE_AUTHORIZATION` for the matching identity. This checks what the rule does, not how its source is written.
 
 | `AllowRisk` case | Test identity |
@@ -205,7 +224,7 @@ Saving an `FAARule` passes through `AllowRiskGate`, which reads `allowRisk(for: 
 - **Identities "the rule allows"** come from the string constants in the compiled constant pool (`CELConstantPool`): values of the form `team:signing`, team IDs and signing IDs. If none are found, the probes that need one are skipped.
 - **Probe event:** a concrete path built from `appliesPath` (each `*`, `?` and `**` component replaced by a fixed name), operation `open`, run once with `READ` and once with `WRITE`. The applies condition is evaluated first; a probe where it is false does not count.
 - **Order of results:** the first risk found in the table order above is returned, the same priority as `allowRisk(for: FAARule)`. `.noKnownRisk` when no probe is allowed.
-- **Placement:** `Shared/CEL/CELAllowRisk.swift` (pure domain code, no I/O). The app calls it before save, in the JSON screen and in the MCP CEL tools if they exist.
+- **Placement:** `Shared/CEL/CELAllowRisk.swift` (pure domain code, no I/O). The app calls it before save in the JSON screen. **As built:** no MCP CEL tools were built, so the JSON screen is the only caller in the app. The MDM loader logs each managed CEL rule with a risk.
 - **Limits:** a risk with no test identity is not found, which is also true of the existing checks. Probes run at save time only.
 - **Tests:** for each case, a CEL rule written two different ways (for example `signature in ['X:Y']` and `team_id == 'X' && signing_id == 'Y'`) gives the same risk; a translated `FAARule` gives the same `AllowRisk` from `allowRisk(for: CELRuleDefinition)` as from `allowRisk(for: FAARule)` for the existing `AllowRiskTests` fixtures.
 
@@ -214,7 +233,7 @@ Saving an `FAARule` passes through `AllowRiskGate`, which reads `allowRisk(for: 
 - Policy area gains a "CEL rules" list: user and MDM CEL rules, each with title, MITRE IDs, path, and an "enforced"/"not enforced" badge (not enforced when the flag is off).
 - "New rule" and "Edit" open a minimal JSON screen: a monospaced text area, a "Check" action that runs `CELRuleJSONCodec.decode` and shows errors with their path or line and column, and "Save" enabled only after a clean check.
 - Every existing `FAARule` row gains a "View as JSON" action that shows the translated JSON read-only.
-- Advanced settings: a "CEL engine decides" toggle (on by default), gated by `ServiceBuildCompatibility`.
+- Advanced settings: a "CEL engine decides" toggle (on by default), gated by `ServiceBuildCompatibility`. **As built:** turning it off needs Touch ID. When a profile sets `CELEngineDecides` to `true`, the toggle is disabled and the app says that the organization manages the setting.
 - UI copy is product copy.
 
 ## Testing
@@ -231,7 +250,9 @@ Saving an `FAARule` passes through `AllowRiskGate`, which reads `allowRisk(for: 
 - Suspect `user_cel_rules`: rules are enforced locked down.
 - A user `FAARule` save that fails CEL compile is rejected.
 - Mute set includes CEL rule paths.
-- MDM parser: all keys, missing required key skipped, ID derivation.
+- MDM parser: all keys, missing required key skipped, ID derivation, an invalid `AppliesPath` listed as not enforced, an `AppliesWhen` that is not text fails closed.
+- Managed `CELEngineDecides`: `true` with a stored `false` → CEL decides; set false refused and nothing saved; key absent → stored value; resync reads a changed key.
+- Glob matchers: an equivalence corpus against the old recursive matchers, and a timing bound for repeated `**` and `*`.
 - Fuzz the codec with random and mutated JSON: no crash, typed errors only.
 - Must-fix items: each trap path has a test that now gets a typed error.
 
