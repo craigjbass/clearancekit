@@ -6,12 +6,6 @@
 import SwiftUI
 import AppKit
 
-struct CELRuleEditorSession: Identifiable {
-    let id = UUID()
-    let mode: CELRuleSaveMode
-    let initialText: String
-}
-
 struct CELRuleJSONEditorView: View {
     let mode: CELRuleSaveMode
     let isSaving: Bool
@@ -22,11 +16,11 @@ struct CELRuleJSONEditorView: View {
     @StateObject private var riskGate = AllowRiskGate()
 
     init(session: CELRuleEditorSession, isSaving: Bool, onSave: @escaping (CELRuleDefinition) -> Void, onCancel: @escaping () -> Void) {
-        self.mode = session.mode
+        self.mode = session.target.saveMode
         self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
-        self._editorState = State(initialValue: CELRuleJSONEditorState(text: session.initialText))
+        self._editorState = State(initialValue: CELRuleJSONEditorState(text: session.initialText, target: session.target))
     }
 
     private var title: String {
@@ -118,6 +112,8 @@ private struct PlainTextEditor: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.smartInsertDeleteEnabled = false
         textView.isContinuousSpellCheckingEnabled = false
         textView.string = text
         textView.delegate = context.coordinator

@@ -32,7 +32,7 @@ struct CELRulesView: View {
         }
         .sheet(item: $editorSession) { session in
             CELRuleJSONEditorView(session: session, isSaving: saveGate.isWriting) { definition in
-                save(definition, mode: session.mode)
+                save(definition, mode: session.target.saveMode)
             } onCancel: {
                 editorSession = nil
             }
@@ -58,7 +58,7 @@ struct CELRulesView: View {
             }
             Spacer()
             Button("New Rule") {
-                editorSession = CELRuleEditorSession(mode: .add, initialText: CELRuleTemplate.newRuleJSON(id: UUID()))
+                editorSession = CELRuleEditorSession(target: .newRule, initialText: CELRuleTemplate.newRuleJSON(id: UUID()))
             }
             .disabled(xpcClient.celRuleListAvailability != .received)
         }
@@ -136,7 +136,7 @@ struct CELRulesView: View {
     private func beginEditing(_ definition: CELRuleDefinition) {
         switch CELRuleJSONCodec.encode(definition) {
         case .success(let text):
-            editorSession = CELRuleEditorSession(mode: .update, initialText: text)
+            editorSession = CELRuleEditorSession(target: .existingRule(definition.id), initialText: text)
         case .failure(let error):
             encodeFailureMessage = CELRuleJSONErrorText.encodeFailureMessage(for: error)
         }

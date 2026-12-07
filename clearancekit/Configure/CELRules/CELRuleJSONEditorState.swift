@@ -11,15 +11,35 @@ enum CELRuleJSONCheckState: Equatable {
     case failed(String)
 }
 
+enum CELRuleEditTarget: Equatable {
+    case newRule
+    case existingRule(UUID)
+
+    var saveMode: CELRuleSaveMode {
+        switch self {
+        case .newRule: return .add
+        case .existingRule: return .update
+        }
+    }
+}
+
+struct CELRuleEditorSession: Identifiable {
+    let id = UUID()
+    let target: CELRuleEditTarget
+    let initialText: String
+}
+
 /// The text of the JSON rule screen and the result of its last check. Any
 /// change to the text clears the check, so a passed check always belongs to
 /// the current text.
 struct CELRuleJSONEditorState {
     private(set) var text: String
     private(set) var checkState: CELRuleJSONCheckState = .notChecked
+    private let target: CELRuleEditTarget
 
-    init(text: String) {
+    init(text: String, target: CELRuleEditTarget) {
         self.text = text
+        self.target = target
     }
 
     var definitionToSave: CELRuleDefinition? {
@@ -36,10 +56,17 @@ struct CELRuleJSONEditorState {
     mutating func check() {
         switch CELRuleJSONCodec.decode(text) {
         case .success(let definition):
-            checkState = .passed(definition)
+            checkState = checkedID(of: definition)
         case .failure(let error):
             checkState = .failed(CELRuleJSONErrorText.message(for: error))
         }
+    }
+
+    private func checkedID(of definition: CELRuleDefinition) -> CELRuleJSONCheckState {
+        guard case .existingRule(let originalID) = target, definition.id != originalID else {
+            return .passed(definition)
+        }
+        return .failed(CELRuleJSONErrorText.changedIDMessage(originalID: originalID))
     }
 }
 
@@ -61,6 +88,10 @@ enum CELRuleJSONErrorText {
         case .celError(let field, let celError):
             return celMessage(field: field, celError)
         }
+    }
+
+    static func changedIDMessage(originalID: UUID) -> String {
+        "id: this rule's ID is \(originalID.uuidString) and cannot change. To add a rule with a new ID, use New Rule."
     }
 
     static func encodeFailureMessage(for error: CELRuleJSONError) -> String {

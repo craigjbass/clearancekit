@@ -17,7 +17,7 @@ enum CELRuleSaveFailure: LocalizedError, Equatable {
         case .duplicateID:
             return "A rule with this ID already exists, so the rule was not saved. Give the new rule a different ID."
         case .ruleNotFound:
-            return "This rule no longer exists, so nothing was changed. The rule may have been removed, or its ID was changed."
+            return "This rule no longer exists, so nothing was changed. The rule may have been removed."
         case .invalidPayload:
             return "The system extension could not read the rule, so it was not saved."
         case .notConfigured:
@@ -27,8 +27,6 @@ enum CELRuleSaveFailure: LocalizedError, Equatable {
         }
     }
 
-    /// The title of the alert that shows a failed CEL rule write. Other
-    /// errors keep the title `PolicyServiceError` gives them.
     static func alertTitle(for error: Error?) -> String {
         guard error is CELRuleSaveFailure else { return PolicyServiceError.alertTitle(for: error) }
         return "Rule Not Saved"

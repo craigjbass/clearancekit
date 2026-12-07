@@ -90,7 +90,7 @@ struct DatabaseSignatureIssueView: View {
                 }
                 if !issue.suspectCELRules.isEmpty {
                     Section("Suspect CEL Rules (\(issue.suspectCELRules.count))") {
-                        ForEach(issue.suspectCELRules, id: \.id) { definition in
+                        ForEach(Array(issue.suspectCELRules.enumerated()), id: \.offset) { _, definition in
                             SuspectCELRuleRow(definition: definition)
                                 .padding(.vertical, 4)
                         }

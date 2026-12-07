@@ -13,7 +13,7 @@ struct CELRuleJSONEditorStateTests {
 
     @Test("a rule is not ready to save before a check")
     func notReadyBeforeCheck() {
-        let state = CELRuleJSONEditorState(text: Self.validText)
+        let state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
 
         #expect(state.checkState == .notChecked)
         #expect(state.definitionToSave == nil)
@@ -21,7 +21,7 @@ struct CELRuleJSONEditorStateTests {
 
     @Test("a clean check makes the checked rule ready to save")
     func cleanCheckMakesRuleReady() throws {
-        var state = CELRuleJSONEditorState(text: Self.validText)
+        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
 
         state.check()
 
@@ -31,7 +31,7 @@ struct CELRuleJSONEditorStateTests {
 
     @Test("an edit after a clean check needs a new check")
     func editAfterCheckNeedsNewCheck() {
-        var state = CELRuleJSONEditorState(text: Self.validText)
+        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
         state.check()
 
         state.replaceText(Self.validText + " ")
@@ -42,7 +42,7 @@ struct CELRuleJSONEditorStateTests {
 
     @Test("setting the same text keeps the check")
     func sameTextKeepsCheck() {
-        var state = CELRuleJSONEditorState(text: Self.validText)
+        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
         state.check()
 
         state.replaceText(Self.validText)
@@ -50,9 +50,35 @@ struct CELRuleJSONEditorStateTests {
         #expect(state.definitionToSave != nil)
     }
 
+    @Test("an edit keeps the ID of the rule that was opened")
+    func editKeepsOriginalID() {
+        var state = CELRuleJSONEditorState(text: Self.validText, target: .existingRule(Self.ruleID))
+
+        state.check()
+
+        #expect(state.definitionToSave?.id == Self.ruleID)
+    }
+
+    @Test("an edit that changes the ID fails the check")
+    func editThatChangesIDFailsCheck() {
+        let otherID = UUID()
+        var state = CELRuleJSONEditorState(text: CELRuleTemplate.newRuleJSON(id: otherID), target: .existingRule(Self.ruleID))
+
+        state.check()
+
+        #expect(state.checkState == .failed("id: this rule's ID is \(Self.ruleID.uuidString) and cannot change. To add a rule with a new ID, use New Rule."))
+        #expect(state.definitionToSave == nil)
+    }
+
+    @Test("the edit target gives the save mode")
+    func editTargetGivesSaveMode() {
+        #expect(CELRuleEditTarget.newRule.saveMode == .add)
+        #expect(CELRuleEditTarget.existingRule(Self.ruleID).saveMode == .update)
+    }
+
     @Test("a failed check shows the error and is not ready to save")
     func failedCheckShowsError() {
-        var state = CELRuleJSONEditorState(text: "{")
+        var state = CELRuleJSONEditorState(text: "{", target: .newRule)
 
         state.check()
 

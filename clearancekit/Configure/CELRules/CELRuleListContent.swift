@@ -34,12 +34,9 @@ struct CELRuleListEntry: Identifiable, Equatable {
     let badge: CELRuleEnforcementBadge
     let compileErrorText: String?
 
-    var id: UUID { definition.id }
+    var id: String { "\(source.rawValue)-\(definition.id.uuidString)" }
 }
 
-/// The rows of the CEL rules list. Managed rules come first, the same order
-/// opfilter uses. A compile failure that matches no listed CEL rule (for
-/// example a translated `FAARule`) is kept in `otherCompileFailures`.
 struct CELRuleListContent: Equatable {
     let entries: [CELRuleListEntry]
     let otherCompileFailures: [CELRuleCompileFailure]

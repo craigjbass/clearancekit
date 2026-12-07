@@ -54,6 +54,7 @@ struct ContentView: View {
     @EnvironmentObject private var nav: NavigationState
     @EnvironmentObject private var protectionStore: AppProtectionStore
     @EnvironmentObject private var policyStore: PolicyStore
+    @EnvironmentObject private var celRuleStore: CELRuleStore
     @State private var signatureIssue: PendingSignatureIssue? = nil
     @StateObject private var settingGate = WriteInProgressGate()
     @State private var settingError: Error? = nil
@@ -233,9 +234,9 @@ struct ContentView: View {
         Task {
             await settingGate.run {
                 do {
-                    try await xpcClient.setCELEngineDecides(enabled)
+                    try await celRuleStore.setEngineMode(CELEngineMode(celEngineDecides: enabled))
                 } catch {
-                    settingError = error
+                    if !BiometricAuth.isUserCancellation(error) { settingError = error }
                 }
             }
         }
@@ -270,7 +271,7 @@ struct ContentView: View {
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .disabled(settingGate.isWriting || xpcClient.celRuleListAvailability != .received)
-                    .help("Decide file access with the CEL rule engine. CEL rules are enforced only while this is on. Turn it off to decide with the previous engine.")
+                    .help("Decide file access with the CEL rule engine. CEL rules are enforced only while this is on. Turning it off needs Touch ID.")
                     Spacer()
                 }
             }
