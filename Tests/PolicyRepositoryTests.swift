@@ -1719,6 +1719,34 @@ struct PolicyRepositoryCELRuleTests {
         #expect(decoded == [definition])
     }
 
+    @Test("encodedUserCELRules drops a rule that does not encode and keeps the rest")
+    func encodedUserCELRulesDropsUnencodableRule() throws {
+        let kept = makeCELRule()
+        let unencodable = makeCELRule(authorizationSessionDuration: .infinity)
+        let db = FakeDatabase()
+        db.userCELRulesResult = .ok([unencodable, kept])
+        let repo = PolicyRepository(database: db)
+
+        let decoded = try JSONDecoder().decode([CELRuleDefinition].self, from: repo.encodedUserCELRules() as Data)
+
+        #expect(decoded == [kept])
+    }
+
+    @Test("the CEL rule list state drops a rule that does not encode and keeps the rest")
+    func celRuleListStateDropsUnencodableRule() throws {
+        let kept = makeCELRule()
+        let unencodable = makeCELRule(authorizationSessionDuration: .infinity)
+        let db = FakeDatabase()
+        db.userCELRulesResult = .ok([unencodable, kept])
+        let repo = PolicyRepository(database: db, managedCELRules: [unencodable])
+
+        let state = CELRuleListState.current(from: repo)
+
+        #expect(try state.decodedUserRules() == [kept])
+        #expect(try state.decodedManagedRules().isEmpty)
+        #expect(state.readiness == .configured)
+    }
+
     @Test("suspect user CEL rules enter the policy sources locked down")
     func suspectUserCELRulesAreLockedDown() {
         let suspect = makeCELRule(appliesPath: "/Users/alice/.ssh")

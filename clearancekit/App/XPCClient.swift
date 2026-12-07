@@ -597,10 +597,7 @@ final class XPCClient: NSObject, ObservableObject {
     }
 
     func setCELShadowModeEnabled(_ enabled: Bool) async throws {
-        guard serviceBuildCompatibility == .sameBuild else {
-            logger.error("XPCClient: setCELShadowModeEnabled not sent: the service build is not confirmed as the app build")
-            throw PolicyServiceError.serviceBuildNotConfirmed
-        }
+        try requireSameServiceBuild("setCELShadowModeEnabled")
         try await sendWrite("setCELShadowModeEnabled") { $0.setCELShadowModeEnabled(enabled, withReply: $1) }
     }
 
@@ -903,9 +900,16 @@ final class XPCClient: NSObject, ObservableObject {
     // MARK: - CEL rule stream
 
     private func sendBeginCELRuleStream() {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
+        guard let service = connection?.remoteObjectProxyWithErrorHandler({ [weak self] error in
             logger.error("XPCClient: beginCELRuleStream error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
+            Task { @MainActor in
+                self?.celRuleStreamSession.beginFailed()
+            }
+        }) as? ServiceProtocol else {
+            logger.error("XPCClient: beginCELRuleStream not sent: not connected")
+            celRuleStreamSession.beginFailed()
+            return
+        }
         let generation = celRuleListStateGate.beginRequested()
         service.beginCELRuleStream { [weak self] state in
             Task { @MainActor in
@@ -935,7 +939,7 @@ final class XPCClient: NSObject, ObservableObject {
         managedCELRules = managedRules
         celRuleCompileFailures = compileFailures
         celEngineDecides = state.celEngineDecides
-        celRuleListAvailability = .received
+        celRuleListAvailability = CELRuleListAvailability(readiness: state.readiness)
     }
 
     // MARK: - Signature issue resolution

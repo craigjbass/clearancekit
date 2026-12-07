@@ -12,11 +12,12 @@ struct CELRuleXPCTypesCodingTests {
     @Test("save outcome and list state round trip through secure coding")
     func saveOutcomeAndListStateRoundTrip() throws {
         let outcome = CELRuleSaveOutcome(kind: .rejected, field: "evaluate", errorText: "bad")
-        let state = try CELRuleListState(
+        let state = CELRuleListState(
             userRules: [makeDefinition(title: "User")],
             managedRules: [makeDefinition(title: "Managed")],
             compileFailures: [makeCompileFailure(title: "Broken")],
-            celEngineDecides: false
+            celEngineDecides: false,
+            droppingUnencodableRule: { _ in }
         )
 
         let decodedOutcome = try roundTrip(outcome, classes: CELRuleXPCClasses.saveOutcome)
@@ -29,6 +30,41 @@ struct CELRuleXPCTypesCodingTests {
         #expect(try decodedState.decodedManagedRules().map(\.title) == ["Managed"])
         #expect(try decodedState.decodedCompileFailures().map(\.title) == ["Broken"])
         #expect(decodedState.celEngineDecides == false)
+        #expect(decodedState.readiness == .configured)
+    }
+
+    @Test("a not-configured list state round trips as not configured")
+    func notConfiguredStateRoundTrips() throws {
+        let state = CELRuleListState(
+            userRulesData: Data("[]".utf8),
+            managedRulesData: Data("[]".utf8),
+            compileFailuresData: Data("[]".utf8),
+            celEngineDecides: true,
+            readiness: .serviceNotConfigured
+        )
+
+        let decoded = try roundTrip(state, classes: CELRuleXPCClasses.listState)
+
+        #expect(decoded.readiness == .serviceNotConfigured)
+    }
+
+    @Test("a rule that does not encode is dropped from the list state and reported by ID")
+    func unencodableRuleIsDropped() throws {
+        let kept = makeDefinition(title: "Kept")
+        let unencodable = makeDefinition(title: "Unencodable", authorizationSessionDuration: .infinity)
+        var droppedRuleIDs: [UUID] = []
+
+        let state = CELRuleListState(
+            userRules: [unencodable, kept],
+            managedRules: [unencodable],
+            compileFailures: [],
+            celEngineDecides: true,
+            droppingUnencodableRule: { droppedRuleIDs.append($0) }
+        )
+
+        #expect(try state.decodedUserRules().map(\.title) == ["Kept"])
+        #expect(try state.decodedManagedRules().isEmpty)
+        #expect(droppedRuleIDs == [unencodable.id, unencodable.id])
     }
 
     @Test("a saved outcome round trips with no field and no error text")
@@ -59,7 +95,10 @@ struct CELRuleXPCTypesCodingTests {
         return try #require(try NSKeyedUnarchiver.unarchivedObject(ofClasses: allowedClasses, from: archive) as? Object)
     }
 
-    private func makeDefinition(title: String) -> CELRuleDefinition {
+    private func makeDefinition(
+        title: String,
+        authorizationSessionDuration: TimeInterval = CELRuleDefinition.defaultAuthorizationSessionDuration
+    ) -> CELRuleDefinition {
         CELRuleDefinition(
             id: UUID(),
             title: title,
@@ -68,7 +107,7 @@ struct CELRuleXPCTypesCodingTests {
             appliesPath: "/tmp/**",
             appliesCondition: nil,
             evaluation: "DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: authorizationSessionDuration
         )
     }
 

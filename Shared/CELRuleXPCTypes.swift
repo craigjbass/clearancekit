@@ -56,6 +56,43 @@ public final class CELRuleSaveOutcome: NSObject, NSSecureCoding, @unchecked Send
     }
 }
 
+/// Says whether the list state comes from a configured opfilter. Before the
+/// repository exists, opfilter replies with a placeholder state.
+public enum CELRuleListReadiness: String {
+    case configured
+    case serviceNotConfigured
+}
+
+/// Encodes each element on its own, so one element that does not encode
+/// (for example a non-finite session duration) cannot stop the rest.
+enum CELRuleJSONArray {
+    private static let open = Data("[".utf8)
+    private static let separator = Data(",".utf8)
+    private static let close = Data("]".utf8)
+
+    static func encoded<Element: Encodable>(
+        _ elements: [Element],
+        ruleID: (Element) -> UUID,
+        droppingUnencodable: (UUID) -> Void
+    ) -> Data {
+        let encoder = JSONEncoder()
+        let encodedElements: [Data] = elements.compactMap { element in
+            guard let encodedElement = try? encoder.encode(element) else {
+                droppingUnencodable(ruleID(element))
+                return nil
+            }
+            return encodedElement
+        }
+        var array = open
+        for (index, encodedElement) in encodedElements.enumerated() {
+            if index > 0 { array.append(separator) }
+            array.append(encodedElement)
+        }
+        array.append(close)
+        return array
+    }
+}
+
 @objc(CELRuleListState)
 public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendable {
     public static var supportsSecureCoding: Bool { true }
@@ -65,33 +102,46 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         static let managedRulesData = "managedRulesData"
         static let compileFailuresData = "compileFailuresData"
         static let celEngineDecides = "celEngineDecides"
+        static let readiness = "readiness"
     }
 
     public let userRulesData: Data
     public let managedRulesData: Data
     public let compileFailuresData: Data
     public let celEngineDecides: Bool
+    public let readiness: CELRuleListReadiness
 
-    public init(userRulesData: Data, managedRulesData: Data, compileFailuresData: Data, celEngineDecides: Bool) {
+    public init(
+        userRulesData: Data,
+        managedRulesData: Data,
+        compileFailuresData: Data,
+        celEngineDecides: Bool,
+        readiness: CELRuleListReadiness
+    ) {
         self.userRulesData = userRulesData
         self.managedRulesData = managedRulesData
         self.compileFailuresData = compileFailuresData
         self.celEngineDecides = celEngineDecides
+        self.readiness = readiness
         super.init()
     }
 
+    /// Builds the state of a configured opfilter. A rule or compile failure
+    /// that does not encode is left out and its rule ID is passed to
+    /// `droppingUnencodableRule`.
     convenience init(
         userRules: [CELRuleDefinition],
         managedRules: [CELRuleDefinition],
         compileFailures: [CELRuleCompileFailure],
-        celEngineDecides: Bool
-    ) throws {
-        let encoder = JSONEncoder()
+        celEngineDecides: Bool,
+        droppingUnencodableRule: (UUID) -> Void
+    ) {
         self.init(
-            userRulesData: try encoder.encode(userRules),
-            managedRulesData: try encoder.encode(managedRules),
-            compileFailuresData: try encoder.encode(compileFailures),
-            celEngineDecides: celEngineDecides
+            userRulesData: CELRuleJSONArray.encoded(userRules, ruleID: \.id, droppingUnencodable: droppingUnencodableRule),
+            managedRulesData: CELRuleJSONArray.encoded(managedRules, ruleID: \.id, droppingUnencodable: droppingUnencodableRule),
+            compileFailuresData: CELRuleJSONArray.encoded(compileFailures, ruleID: \.ruleID, droppingUnencodable: droppingUnencodableRule),
+            celEngineDecides: celEngineDecides,
+            readiness: .configured
         )
     }
 
@@ -100,12 +150,15 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
             let userRulesData = coder.decodeObject(of: NSData.self, forKey: Key.userRulesData) as Data?,
             let managedRulesData = coder.decodeObject(of: NSData.self, forKey: Key.managedRulesData) as Data?,
             let compileFailuresData = coder.decodeObject(of: NSData.self, forKey: Key.compileFailuresData) as Data?,
-            coder.containsValue(forKey: Key.celEngineDecides)
+            coder.containsValue(forKey: Key.celEngineDecides),
+            let readinessText = coder.decodeObject(of: NSString.self, forKey: Key.readiness) as String?,
+            let readiness = CELRuleListReadiness(rawValue: readinessText)
         else { return nil }
         self.userRulesData = userRulesData
         self.managedRulesData = managedRulesData
         self.compileFailuresData = compileFailuresData
         self.celEngineDecides = coder.decodeBool(forKey: Key.celEngineDecides)
+        self.readiness = readiness
         super.init()
     }
 
@@ -114,6 +167,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         coder.encode(managedRulesData as NSData, forKey: Key.managedRulesData)
         coder.encode(compileFailuresData as NSData, forKey: Key.compileFailuresData)
         coder.encode(celEngineDecides, forKey: Key.celEngineDecides)
+        coder.encode(readiness.rawValue as NSString, forKey: Key.readiness)
     }
 
     func decodedUserRules() throws -> [CELRuleDefinition] {
@@ -131,5 +185,5 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
 
 public enum CELRuleXPCClasses {
     public static let saveOutcome = NSSet(array: [CELRuleSaveOutcome.self, NSString.self]) as! Set<AnyHashable>
-    public static let listState = NSSet(array: [CELRuleListState.self, NSData.self]) as! Set<AnyHashable>
+    public static let listState = NSSet(array: [CELRuleListState.self, NSData.self, NSString.self]) as! Set<AnyHashable>
 }

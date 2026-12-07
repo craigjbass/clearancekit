@@ -36,7 +36,8 @@ struct CELRuleBroadcasterTests {
                 userRulesData: Self.emptyList,
                 managedRulesData: Self.emptyList,
                 compileFailuresData: Self.emptyList,
-                celEngineDecides: enabled
+                celEngineDecides: enabled,
+                readiness: .configured
             )
         }
     }

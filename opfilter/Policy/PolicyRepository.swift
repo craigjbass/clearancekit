@@ -921,10 +921,9 @@ final class PolicyRepository: @unchecked Sendable {
 
     func encodedUserCELRules() -> NSData {
         let rules = storage.withLock { $0.userCELRules }
-        guard let data = try? JSONEncoder().encode(rules) else {
-            fatalError("PolicyRepository: Failed to encode user CEL rules — this is a bug")
-        }
-        return data as NSData
+        return CELRuleJSONArray.encoded(rules, ruleID: \.id) { ruleID in
+            logger.fault("PolicyRepository: user CEL rule \(ruleID.uuidString, privacy: .public) does not encode, so the encoded user CEL rules leave it out")
+        } as NSData
     }
 
     func encodedManagedAllowlist() -> NSData {

@@ -22,6 +22,12 @@ final class CELRuleStreamSession {
         isSubscribed = false
     }
 
+    /// The begin request did not reach opfilter, so the next same-build
+    /// report subscribes again.
+    func beginFailed() {
+        isSubscribed = false
+    }
+
     func serviceBuildReported(_ compatibility: ServiceBuildCompatibility) {
         guard compatibility == .sameBuild, !isSubscribed else { return }
         isSubscribed = true
@@ -77,4 +83,11 @@ enum CELRuleListAvailability: Equatable {
     case awaitingFirstState
     case received
     case serviceBuildNotConfirmed
+
+    init(readiness: CELRuleListReadiness) {
+        switch readiness {
+        case .configured: self = .received
+        case .serviceNotConfigured: self = .awaitingFirstState
+        }
+    }
 }

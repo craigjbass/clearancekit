@@ -53,6 +53,27 @@ struct CELRuleStreamSessionTests {
         #expect(sender.beginCount == 2)
     }
 
+    @Test("a failed begin lets the next same build report subscribe again")
+    func failedBeginAllowsNewBegin() {
+        let session = makeSession()
+        session.serviceBuildReported(.sameBuild)
+
+        session.beginFailed()
+        session.serviceBuildReported(.sameBuild)
+
+        #expect(sender.beginCount == 2)
+    }
+
+    @Test("a not-configured state keeps the list waiting for the first state")
+    func notConfiguredStateKeepsWaiting() {
+        #expect(CELRuleListAvailability(readiness: .serviceNotConfigured) == .awaitingFirstState)
+    }
+
+    @Test("a configured state marks the list as received")
+    func configuredStateIsReceived() {
+        #expect(CELRuleListAvailability(readiness: .configured) == .received)
+    }
+
     @Test("a new connection sends nothing until the build is reported")
     func newConnectionWaitsForBuild() {
         let session = makeSession()
