@@ -345,20 +345,23 @@ private struct CELShadowComparison {
     init(currentDecision: PolicyDecision, celDecision: CELPolicyDecision) {
         currentDecisionKind = CELShadowDecisionKind(currentDecision)
         currentRuleID = currentDecision.matchedRuleID
-        switch celDecision {
+        switch celDecision.summary {
         case .noRuleApplies:
             celDecisionKind = .noRuleApplies
             celRuleID = nil
-            celErrorText = nil
         case .decided(let decision, let ruleID):
             celDecisionKind = CELShadowDecisionKind(decision)
             celRuleID = ruleID
-            celErrorText = nil
-        case .failed(let error, let ruleID):
+        case .failed(let ruleID):
             celDecisionKind = .error
             celRuleID = ruleID
-            celErrorText = String(describing: error)
         }
+        celErrorText = Self.errorText(of: celDecision)
+    }
+
+    private static func errorText(of celDecision: CELPolicyDecision) -> String? {
+        guard case .failed(let error, _) = celDecision else { return nil }
+        return String(describing: error)
     }
 
     var isMismatch: Bool {

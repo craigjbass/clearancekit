@@ -1,4 +1,4 @@
-struct CELProcessFacts: Sendable {
+struct CELProcessFacts: Equatable, Sendable {
     let path: String
     let teamID: String
     let signingID: String
@@ -23,6 +23,7 @@ final class CELEvaluationContext {
     private let responsibleAncestors: () -> [CELProcessFacts]
     private var processAncestryCache = CELAncestryCache.notRead
     private var responsibleAncestryCache = CELAncestryCache.notRead
+    private(set) var checkedProcess = CELCheckedProcess.itself
 
     init(
         path: String,
@@ -42,8 +43,19 @@ final class CELEvaluationContext {
         self.responsibleAncestors = responsibleAncestors
     }
 
-    var hasResponsible: Bool {
-        responsible != nil
+    func startRuleEvaluation() {
+        checkedProcess = .itself
+    }
+
+    // Every evaluated load of `responsible` records the process that the rule
+    // checked, so a decision can name it in the audit log and in Touch ID.
+    func loadResponsible() -> CELValue {
+        guard let responsible else {
+            checkedProcess = .unknownResponsible
+            return .null
+        }
+        checkedProcess = .responsible(responsible)
+        return .process(.responsible)
     }
 
     func facts(of reference: CELProcessReference) -> Result<CELProcessFacts, CELError> {

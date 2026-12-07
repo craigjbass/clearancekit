@@ -265,7 +265,7 @@ private struct CELTreeEvaluation {
         case .access: return .accessKind(context.access)
         case .operation: return .string(context.operation)
         case .process: return .process(.process)
-        case .responsible: return context.hasResponsible ? .process(.responsible) : .null
+        case .responsible: return context.loadResponsible()
         }
     }
 

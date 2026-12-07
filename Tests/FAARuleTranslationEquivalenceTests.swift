@@ -211,7 +211,7 @@ struct FAARuleTranslationEquivalenceTests {
         )
     }
 
-    private static func expectedDecision(_ decision: PolicyDecision) -> CELPolicyDecision? {
+    private static func expectedDecision(_ decision: PolicyDecision) -> CELPolicyDecisionSummary? {
         switch decision {
         case .allowed(let ruleID, _, _, _, _): return .decided(.allow, ruleID: ruleID)
         case .denied(let ruleID, _, _, _, _): return .decided(.deny, ruleID: ruleID)
@@ -272,7 +272,7 @@ struct FAARuleTranslationEquivalenceTests {
                 mismatches.append("\(scenario): checkFAAPolicy gave \(current.reason), which has no CEL equivalent")
                 continue
             }
-            let actual = policy.decide(Self.request(for: scenario))
+            let actual = policy.decide(Self.request(for: scenario)).summary
             observedDecisions.insert(Self.kind(of: expected))
             guard actual != expected else { continue }
             mismatches.append("\(scenario): expected \(expected), got \(actual)")
@@ -300,18 +300,154 @@ struct FAARuleTranslationEquivalenceTests {
             )
         }
 
-        let decisions = scenarios.map { policy.decide(Self.request(for: $0)) }
+        let decisions = scenarios.map { policy.decide(Self.request(for: $0)).summary }
 
         #expect(decisions == [.decided(.deny, ruleID: allNestedRule.id), .noRuleApplies])
     }
 
-    private static func kind(of decision: CELPolicyDecision) -> String {
+    private static func kind(of decision: CELPolicyDecisionSummary) -> String {
         switch decision {
         case .noRuleApplies: return "noRuleApplies"
         case .decided(.allow, _): return "allow"
         case .decided(.deny, _): return "deny"
         case .decided(.requireAuthorization, _): return "requireAuthorization"
         case .failed: return "failed"
+        }
+    }
+
+    // MARK: Decision details
+
+    private struct DecisionDetails: Equatable, CustomStringConvertible {
+        let checkedProcess: CELCheckedProcess
+        let sessions: [AuthorizationSessionRequirement]
+
+        var description: String {
+            "checked process \(checkedProcess) sessions \(sessions.map { "\($0.rulePrefix) \($0.sessionDuration)" })"
+        }
+    }
+
+    private static func celCheckedProcess(_ checkedProcess: CheckedProcess) -> CELCheckedProcess {
+        switch checkedProcess {
+        case .itself: return .itself
+        case .responsible(let facts): return .responsible(celFacts(facts))
+        case .unknownResponsible: return .unknownResponsible
+        }
+    }
+
+    private static func expectedDetails(_ decision: PolicyDecision) -> DecisionDetails {
+        DecisionDetails(checkedProcess: celCheckedProcess(decision.checkedProcess), sessions: decision.authorizationSessions)
+    }
+
+    private static func actualDetails(_ decision: CELPolicyDecision) -> DecisionDetails {
+        switch decision {
+        case .decided(let verdict):
+            return DecisionDetails(checkedProcess: verdict.checkedProcess, sessions: decision.authorizationSessions)
+        case .noRuleApplies, .failed:
+            return DecisionDetails(checkedProcess: .itself, sessions: decision.authorizationSessions)
+        }
+    }
+
+    @Test("CELPolicy gives the same checked process and sessions as checkFAAPolicy")
+    func celPolicyMatchesCheckFAAPolicyDetails() throws {
+        let celRules = try Self.rules.map { try FAARuleTranslator.compile($0).get() }
+        let policy = CELPolicy(rules: celRules)
+        var mismatches: [String] = []
+        var observedCheckedProcesses: Set<String> = []
+        var maximumSessionCount = 0
+
+        for scenario in Self.scenarios {
+            let current = checkFAAPolicy(
+                rules: Self.rules,
+                path: scenario.path,
+                secondaryPath: scenario.secondaryPath,
+                reach: scenario.reach,
+                subject: scenario.subject,
+                accessKind: scenario.accessKind
+            )
+            let expected = Self.expectedDetails(current)
+            let actual = Self.actualDetails(policy.decide(Self.request(for: scenario)))
+            observedCheckedProcesses.insert(Self.kind(of: expected.checkedProcess))
+            maximumSessionCount = max(maximumSessionCount, expected.sessions.count)
+            guard actual != expected else { continue }
+            mismatches.append("\(scenario): expected \(expected), got \(actual)")
+        }
+
+        #expect(mismatches.isEmpty, "\(mismatches.count) mismatches, first: \(mismatches.prefix(Self.maximumReportedMismatches).joined(separator: "\n"))")
+        #expect(observedCheckedProcesses == ["itself", "responsible", "unknownResponsible"])
+        #expect(maximumSessionCount >= 2)
+    }
+
+    private static let firstSessionRule = FAARule(protectedPathPrefix: "/sessions/first", requiresAuthorization: true, authorizationSessionDuration: 60)
+    private static let secondSessionRule = FAARule(protectedPathPrefix: "/sessions/second", requiresAuthorization: true, authorizationSessionDuration: 120)
+    private static let thirdSessionRule = FAARule(
+        protectedPathPrefix: "/sessions/third",
+        authorizedSignatures: [ProcessSignature(teamID: "TEAMTRUST1", signingID: "*")],
+        authorizationSessionDuration: 180
+    )
+    private static let sessionRules = [firstSessionRule, secondSessionRule, thirdSessionRule]
+
+    private static func sessionScenario(path: String, secondaryPath: String?, reach: OperationReach) -> Scenario {
+        Scenario(
+            path: path,
+            secondaryPath: secondaryPath,
+            reach: reach,
+            accessKind: .write,
+            process: trusted,
+            responsibleProcess: .unknown,
+            ancestors: [],
+            responsibleAncestors: []
+        )
+    }
+
+    private static func sessionsOfBothEngines(for scenario: Scenario) throws -> (current: [AuthorizationSessionRequirement], cel: [AuthorizationSessionRequirement]) {
+        let celRules = try sessionRules.map { try FAARuleTranslator.compile($0).get() }
+        let current = checkFAAPolicy(
+            rules: sessionRules,
+            path: scenario.path,
+            secondaryPath: scenario.secondaryPath,
+            reach: scenario.reach,
+            subject: scenario.subject,
+            accessKind: scenario.accessKind
+        )
+        let cel = CELPolicy(rules: celRules).decide(request(for: scenario))
+        return (current.authorizationSessions, cel.authorizationSessions)
+    }
+
+    @Test("a secondary path with two REQUIRE_AUTHORIZATION rules gives the same sessions as checkFAAPolicy")
+    func secondaryPathSessionsMatchCheckFAAPolicy() throws {
+        let scenario = Self.sessionScenario(path: "/sessions/first/a", secondaryPath: "/sessions/second/b", reach: .singlePath)
+
+        let sessions = try Self.sessionsOfBothEngines(for: scenario)
+
+        #expect(sessions.current.map(\.rulePrefix) == ["/sessions/first", "/sessions/second"])
+        #expect(sessions.cel == sessions.current)
+    }
+
+    @Test("subtree reach over REQUIRE_AUTHORIZATION rules gives the same sessions as checkFAAPolicy")
+    func subtreeSessionsMatchCheckFAAPolicy() throws {
+        let scenario = Self.sessionScenario(path: "/sessions", secondaryPath: nil, reach: .subtree)
+
+        let sessions = try Self.sessionsOfBothEngines(for: scenario)
+
+        #expect(sessions.current.map(\.rulePrefix) == ["/sessions/first", "/sessions/second", "/sessions/third"])
+        #expect(sessions.cel == sessions.current)
+    }
+
+    @Test("subtree reach with a secondary path gives the same sessions as checkFAAPolicy")
+    func subtreeWithSecondaryPathSessionsMatchCheckFAAPolicy() throws {
+        let scenario = Self.sessionScenario(path: "/sessions/first", secondaryPath: "/sessions/third/b", reach: .subtree)
+
+        let sessions = try Self.sessionsOfBothEngines(for: scenario)
+
+        #expect(sessions.current.map(\.rulePrefix) == ["/sessions/first", "/sessions/third"])
+        #expect(sessions.cel == sessions.current)
+    }
+
+    private static func kind(of checkedProcess: CELCheckedProcess) -> String {
+        switch checkedProcess {
+        case .itself: return "itself"
+        case .responsible: return "responsible"
+        case .unknownResponsible: return "unknownResponsible"
         }
     }
 }

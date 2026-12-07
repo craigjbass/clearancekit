@@ -1,11 +1,5 @@
 import Foundation
 
-enum CELPolicyDecision: Equatable, Sendable {
-    case noRuleApplies
-    case decided(CELDecision, ruleID: UUID)
-    case failed(CELError, ruleID: UUID)
-}
-
 struct CELPolicyRequest {
     let path: String
     let secondaryPath: String?
@@ -72,13 +66,14 @@ struct CELPolicy: Sendable {
     }
 
     private func outcome(of rule: CELRule, in context: CELEvaluationContext) -> CELRuleOutcome {
+        context.startRuleEvaluation()
         switch appliesConditionState(of: rule, in: context) {
         case .holds:
             return .reached(evaluationDecision(of: rule, in: context))
         case .doesNotHold:
             return .skipped
         case .failed(let error):
-            return .reached(.failed(error, ruleID: rule.id))
+            return .reached(.failed(error, rule: rule.identity))
         }
     }
 
@@ -99,11 +94,31 @@ struct CELPolicy: Sendable {
     private func evaluationDecision(of rule: CELRule, in context: CELEvaluationContext) -> CELPolicyDecision {
         switch rule.evaluation.expression.evaluate(context) {
         case .success(.decision(let decision)):
-            return .decided(decision, ruleID: rule.id)
+            return .decided(verdict(decision, of: rule, checkedProcess: context.checkedProcess))
         case .success(let unexpected):
-            return .failed(.evaluationFailed(CELPolicyFailure.evaluationNotDecision(unexpected)), ruleID: rule.id)
+            return .failed(.evaluationFailed(CELPolicyFailure.evaluationNotDecision(unexpected)), rule: rule.identity)
         case .failure(let error):
-            return .failed(error, ruleID: rule.id)
+            return .failed(error, rule: rule.identity)
+        }
+    }
+
+    private func verdict(_ decision: CELDecision, of rule: CELRule, checkedProcess: CELCheckedProcess) -> CELRuleVerdict {
+        CELRuleVerdict(
+            decision: enforcedDecision(decision, checkedProcess: checkedProcess),
+            rule: rule.identity,
+            checkedProcess: checkedProcess,
+            sessionDuration: rule.authorizationSessionDuration,
+            additionalSessions: []
+        )
+    }
+
+    // Touch ID needs a known process to name in the prompt. checkFAAPolicy
+    // denies when the responsible process is unknown, so REQUIRE_AUTHORIZATION
+    // reached after responsible was found null is a deny.
+    private func enforcedDecision(_ decision: CELDecision, checkedProcess: CELCheckedProcess) -> CELDecision {
+        switch (decision, checkedProcess) {
+        case (.requireAuthorization, .unknownResponsible): return .deny
+        case (.allow, _), (.deny, _), (.requireAuthorization, .itself), (.requireAuthorization, .responsible): return decision
         }
     }
 }
@@ -126,33 +141,6 @@ private enum CELPolicyFailure {
 
     static func evaluationNotDecision(_ value: CELValue) -> String {
         "evaluation returned \(value), not a decision"
-    }
-}
-
-private extension CELPolicyDecision {
-    // Mirrors moreRestrictiveDecision: failed and deny win, then
-    // requireAuthorization; otherwise the left decision is kept, so
-    // noRuleApplies and allow keep whichever comes first.
-    func moreRestrictive(than other: CELPolicyDecision) -> CELPolicyDecision {
-        if isDenial { return self }
-        if other.isDenial { return other }
-        if requiresAuthorization { return self }
-        if other.requiresAuthorization { return other }
-        return self
-    }
-
-    var isDenial: Bool {
-        switch self {
-        case .failed, .decided(.deny, _): return true
-        case .noRuleApplies, .decided(.allow, _), .decided(.requireAuthorization, _): return false
-        }
-    }
-
-    var requiresAuthorization: Bool {
-        switch self {
-        case .decided(.requireAuthorization, _): return true
-        case .noRuleApplies, .decided(.allow, _), .decided(.deny, _), .failed: return false
-        }
     }
 }
 

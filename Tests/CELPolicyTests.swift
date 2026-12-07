@@ -4,7 +4,9 @@ import Testing
 @Suite("CEL policy")
 struct CELPolicyTests {
     private static let editor = CELProcessFacts(path: "/Applications/Editor.app/Contents/MacOS/Editor", teamID: "EDITORTEAM", signingID: "com.example.editor")
+    private static let host = CELProcessFacts(path: "/Applications/Host.app/Contents/MacOS/Host", teamID: "HOSTTEAM01", signingID: "com.example.host")
     private static let sessionDuration: TimeInterval = 300
+    private static let readsResponsible = "responsible == null ? DENY : (responsible.team_id == \"HOSTTEAM01\" ? ALLOW : DENY)"
 
     private final class FakeAncestry {
         private(set) var readCount = 0
@@ -61,7 +63,8 @@ struct CELPolicyTests {
     private func rule(
         _ appliesPath: String,
         appliesCondition: String? = nil,
-        evaluation: String
+        evaluation: String,
+        sessionDuration: TimeInterval = CELPolicyTests.sessionDuration
     ) throws -> CELRule {
         CELRule(
             id: UUID(),
@@ -71,8 +74,19 @@ struct CELPolicyTests {
             doubleStarParentMatching: .allNestedDirectories,
             appliesCondition: try appliesCondition.map { try CELCompiler.compile($0, expecting: .bool).get() },
             evaluation: try CELCompiler.compile(evaluation, expecting: .decision).get(),
-            authorizationSessionDuration: Self.sessionDuration
+            authorizationSessionDuration: sessionDuration
         )
+    }
+
+    private func verdict(of decision: CELPolicyDecision) throws -> CELRuleVerdict {
+        guard case .decided(let verdict) = decision else {
+            throw CELPolicyTestFailure.notDecided(decision)
+        }
+        return verdict
+    }
+
+    private enum CELPolicyTestFailure: Error {
+        case notDecided(CELPolicyDecision)
     }
 
     private func request(
@@ -80,6 +94,7 @@ struct CELPolicyTests {
         secondaryPath: String? = nil,
         reach: OperationReach = .singlePath,
         access: CELAccessKind = .read,
+        responsible: CELProcessFacts? = nil,
         processAncestors: @escaping () -> [CELProcessFacts] = { [] }
     ) -> CELPolicyRequest {
         CELPolicyRequest(
@@ -89,7 +104,7 @@ struct CELPolicyTests {
             access: access,
             operation: "open",
             process: Self.editor,
-            responsible: nil,
+            responsible: responsible,
             processAncestors: processAncestors,
             responsibleAncestors: { [] }
         )
@@ -103,7 +118,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/etc/pam.d/sudo"))
 
-        #expect(decision == .decided(.deny, ruleID: specific.id))
+        #expect(decision.summary == .decided(.deny, ruleID: specific.id))
     }
 
     @Test("on equal specificity a rule with an applies condition comes first, then source order")
@@ -115,8 +130,8 @@ struct CELPolicyTests {
         let conditionFirst = CELPolicy(rules: [unconditional, conditional]).decide(request(path: "/etc/pam.d/sudo", access: .write))
         let sourceOrder = CELPolicy(rules: [unconditional, laterUnconditional]).decide(request(path: "/etc/pam.d/sudo"))
 
-        #expect(conditionFirst == .decided(.deny, ruleID: conditional.id))
-        #expect(sourceOrder == .decided(.allow, ruleID: unconditional.id))
+        #expect(conditionFirst.summary == .decided(.deny, ruleID: conditional.id))
+        #expect(sourceOrder.summary == .decided(.allow, ruleID: unconditional.id))
     }
 
     @Test("a false applies condition passes to the next rule")
@@ -127,7 +142,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/etc/pam.d/sudo", access: .read))
 
-        #expect(decision == .decided(.allow, ruleID: unconditional.id))
+        #expect(decision.summary == .decided(.allow, ruleID: unconditional.id))
     }
 
     @Test("no matching path gives noRuleApplies")
@@ -136,7 +151,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/etc/hosts"))
 
-        #expect(decision == .noRuleApplies)
+        #expect(decision.summary == .noRuleApplies)
     }
 
     @Test("a secondary path uses the more restrictive decision")
@@ -151,10 +166,10 @@ struct CELPolicyTests {
         let unprotectedThenAllow = policy.decide(request(path: "/other/a", secondaryPath: "/allow/b"))
         let allowThenUnprotected = policy.decide(request(path: "/allow/a", secondaryPath: "/other/b"))
 
-        #expect(allowThenAuthorization == .decided(.requireAuthorization, ruleID: authorizationRule.id))
-        #expect(denyThenAuthorization == .decided(.deny, ruleID: denyRule.id))
-        #expect(unprotectedThenAllow == .noRuleApplies)
-        #expect(allowThenUnprotected == .decided(.allow, ruleID: allowRule.id))
+        #expect(allowThenAuthorization.summary == .decided(.requireAuthorization, ruleID: authorizationRule.id))
+        #expect(denyThenAuthorization.summary == .decided(.deny, ruleID: denyRule.id))
+        #expect(unprotectedThenAllow.summary == .noRuleApplies)
+        #expect(allowThenUnprotected.summary == .decided(.allow, ruleID: allowRule.id))
     }
 
     @Test("two authorization decisions keep the first rule ID")
@@ -165,7 +180,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/first/a", secondaryPath: "/second/b"))
 
-        #expect(decision == .decided(.requireAuthorization, ruleID: first.id))
+        #expect(decision.summary == .decided(.requireAuthorization, ruleID: first.id))
     }
 
     @Test("a failed or deny decision on the primary path is kept over a failed or deny secondary decision")
@@ -177,8 +192,8 @@ struct CELPolicyTests {
         let denyThenFailed = policy.decide(request(path: "/deny/a", secondaryPath: "/failing/b"))
         let failedThenDeny = policy.decide(request(path: "/failing/a", secondaryPath: "/deny/b"))
 
-        #expect(denyThenFailed == .decided(.deny, ruleID: denyRule.id))
-        #expect(failedThenDeny == .failed(Self.fakeFailure, ruleID: failing.id))
+        #expect(denyThenFailed.summary == .decided(.deny, ruleID: denyRule.id))
+        #expect(failedThenDeny == .failed(Self.fakeFailure, rule: failing.identity))
     }
 
     @Test("a failed decision beats an authorization or allow decision")
@@ -189,7 +204,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/authorize/a", secondaryPath: "/failing/b"))
 
-        #expect(decision == .failed(Self.fakeFailure, ruleID: failing.id))
+        #expect(decision == .failed(Self.fakeFailure, rule: failing.identity))
     }
 
     @Test("subtree reach folds the rules beneath from the first rule in source order")
@@ -200,7 +215,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/Users/me", reach: .subtree))
 
-        #expect(decision == .decided(.requireAuthorization, ruleID: firstAuthorization.id))
+        #expect(decision.summary == .decided(.requireAuthorization, ruleID: firstAuthorization.id))
     }
 
     @Test("subtree reach keeps noRuleApplies on the path over an allow decision beneath")
@@ -210,7 +225,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/Users/me", reach: .subtree))
 
-        #expect(decision == .noRuleApplies)
+        #expect(decision.summary == .noRuleApplies)
     }
 
     @Test("subtree reach evaluates rules beneath the path with access WRITE")
@@ -221,8 +236,8 @@ struct CELPolicyTests {
         let subtree = policy.decide(request(path: "/Users/me", reach: .subtree, access: .read))
         let singlePath = policy.decide(request(path: "/Users/me", reach: .singlePath, access: .read))
 
-        #expect(subtree == .decided(.deny, ruleID: beneath.id))
-        #expect(singlePath == .noRuleApplies)
+        #expect(subtree.summary == .decided(.deny, ruleID: beneath.id))
+        #expect(singlePath.summary == .noRuleApplies)
     }
 
     @Test("ancestry is read at most one time for each decide call across all passes")
@@ -246,7 +261,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/etc/hosts"))
 
-        #expect(decision == .failed(Self.fakeFailure, ruleID: failing.id))
+        #expect(decision == .failed(Self.fakeFailure, rule: failing.identity))
     }
 
     @Test("an applies condition error gives failed and does not pass to the next rule")
@@ -261,7 +276,7 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/etc/hosts"))
 
-        #expect(decision == .failed(Self.fakeFailure, ruleID: failingCondition.id))
+        #expect(decision == .failed(Self.fakeFailure, rule: failingCondition.identity))
     }
 
     @Test("an evaluation that returns a value that is not a decision gives failed with the rule ID")
@@ -271,11 +286,11 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/etc/hosts"))
 
-        guard case .failed(.evaluationFailed, let ruleID) = decision else {
+        guard case .failed(.evaluationFailed, let rule) = decision else {
             Issue.record("expected an evaluation failure, got \(decision)")
             return
         }
-        #expect(ruleID == stringRule.id)
+        #expect(rule == stringRule.identity)
     }
 
     @Test("an applies condition that returns a value that is not a bool gives failed with the rule ID")
@@ -289,10 +304,136 @@ struct CELPolicyTests {
 
         let decision = policy.decide(request(path: "/etc/hosts"))
 
-        guard case .failed(.evaluationFailed, let ruleID) = decision else {
+        guard case .failed(.evaluationFailed, let rule) = decision else {
             Issue.record("expected an evaluation failure, got \(decision)")
             return
         }
-        #expect(ruleID == stringCondition.id)
+        #expect(rule == stringCondition.identity)
+    }
+
+    // MARK: Decision details
+
+    @Test("a rule that never loads responsible reports itself")
+    func ruleThatNeverLoadsResponsibleReportsItself() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "ALLOW")])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts", responsible: Self.host)))
+
+        #expect(verdict.checkedProcess == .itself)
+    }
+
+    @Test("a rule that loads a known responsible process reports it with its facts")
+    func ruleThatLoadsKnownResponsibleReportsItsFacts() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: Self.readsResponsible)])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts", responsible: Self.host)))
+
+        #expect(verdict.decision == .allow)
+        #expect(verdict.checkedProcess == .responsible(Self.host))
+    }
+
+    @Test("a rule that finds responsible null reports unknownResponsible")
+    func ruleThatFindsResponsibleNullReportsUnknownResponsible() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: Self.readsResponsible)])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts", responsible: nil)))
+
+        #expect(verdict.decision == .deny)
+        #expect(verdict.checkedProcess == .unknownResponsible)
+    }
+
+    @Test("the checked process resets between rules")
+    func checkedProcessResetsBetweenRules() throws {
+        let readsResponsibleFirst = try rule("/etc/pam.d", appliesCondition: "responsible == null", evaluation: "DENY")
+        let decides = try rule("/etc", evaluation: "ALLOW")
+        let policy = CELPolicy(rules: [readsResponsibleFirst, decides])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/pam.d/sudo", responsible: Self.host)))
+
+        #expect(verdict.rule == decides.identity)
+        #expect(verdict.checkedProcess == .itself)
+    }
+
+    @Test("REQUIRE_AUTHORIZATION reached when responsible is null gives deny")
+    func requireAuthorizationWithNullResponsibleGivesDeny() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "responsible == null ? REQUIRE_AUTHORIZATION : ALLOW")])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts", responsible: nil)))
+
+        #expect(verdict.decision == .deny)
+        #expect(verdict.checkedProcess == .unknownResponsible)
+    }
+
+    @Test("the verdict carries title, source, applies path and session duration")
+    func verdictCarriesRuleIdentityAndSessionDuration() throws {
+        let titled = CELRule(
+            id: UUID(),
+            source: .mdm,
+            title: "Protect the hosts file",
+            appliesPath: "/etc/hosts",
+            doubleStarParentMatching: .allNestedDirectories,
+            appliesCondition: nil,
+            evaluation: try CELCompiler.compile("REQUIRE_AUTHORIZATION", expecting: .decision).get(),
+            authorizationSessionDuration: 45
+        )
+        let policy = CELPolicy(rules: [titled])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/etc/hosts")))
+
+        #expect(verdict == CELRuleVerdict(
+            decision: .requireAuthorization,
+            rule: CELRuleIdentity(id: titled.id, source: .mdm, appliesPath: "/etc/hosts", title: "Protect the hosts file"),
+            checkedProcess: .itself,
+            sessionDuration: 45,
+            additionalSessions: []
+        ))
+    }
+
+    @Test("two REQUIRE_AUTHORIZATION rules on primary and secondary paths keep both sessions")
+    func primaryAndSecondaryAuthorizationKeepBothSessions() throws {
+        let first = try rule("/a", evaluation: "REQUIRE_AUTHORIZATION", sessionDuration: 60)
+        let second = try rule("/b", evaluation: "REQUIRE_AUTHORIZATION", sessionDuration: 120)
+        let policy = CELPolicy(rules: [first, second])
+
+        let decision = policy.decide(request(path: "/a/file", secondaryPath: "/b/file"))
+
+        let verdict = try verdict(of: decision)
+        #expect(verdict.rule == first.identity)
+        #expect(verdict.additionalSessions == [AuthorizationSessionRequirement(rulePrefix: "/b", sessionDuration: 120)])
+        #expect(decision.authorizationSessions == [
+            AuthorizationSessionRequirement(rulePrefix: "/a", sessionDuration: 60),
+            AuthorizationSessionRequirement(rulePrefix: "/b", sessionDuration: 120),
+        ])
+    }
+
+    @Test("one REQUIRE_AUTHORIZATION rule on both paths gives one session")
+    func sameAuthorizationRuleOnBothPathsGivesOneSession() throws {
+        let only = try rule("/a", evaluation: "REQUIRE_AUTHORIZATION", sessionDuration: 60)
+        let policy = CELPolicy(rules: [only])
+
+        let decision = policy.decide(request(path: "/a/file", secondaryPath: "/a/other"))
+
+        #expect(decision.authorizationSessions == [AuthorizationSessionRequirement(rulePrefix: "/a", sessionDuration: 60)])
+    }
+
+    @Test("subtree reach with two REQUIRE_AUTHORIZATION rules beneath keeps both sessions")
+    func subtreeReachKeepsBothSessions() throws {
+        let first = try rule("/Users/me/b", evaluation: "REQUIRE_AUTHORIZATION", sessionDuration: 60)
+        let second = try rule("/Users/me/a", evaluation: "REQUIRE_AUTHORIZATION", sessionDuration: 120)
+        let policy = CELPolicy(rules: [first, second])
+
+        let verdict = try verdict(of: policy.decide(request(path: "/Users/me", reach: .subtree)))
+
+        #expect(verdict.rule == first.identity)
+        #expect(verdict.additionalSessions == [AuthorizationSessionRequirement(rulePrefix: "/Users/me/a", sessionDuration: 120)])
+    }
+
+    @Test("a decision without REQUIRE_AUTHORIZATION has no sessions")
+    func decisionWithoutAuthorizationHasNoSessions() throws {
+        let policy = CELPolicy(rules: [try rule("/a", evaluation: "ALLOW")])
+
+        let decision = policy.decide(request(path: "/a/file"))
+
+        #expect(decision.authorizationSessions == [])
     }
 }
