@@ -44,6 +44,10 @@ extension RiskReviewItem {
     static func items(for rules: [FAARule]) -> [RiskReviewItem] {
         rules.map { RiskReviewItem(label: $0.protectedPathPrefix, risk: allowRisk(for: $0)) }
     }
+
+    static func items(for definitions: [CELRuleDefinition]) -> [RiskReviewItem] {
+        definitions.map { RiskReviewItem(label: $0.title, risk: allowRisk(for: $0)) }
+    }
 }
 
 struct PendingRiskyChange: Identifiable {

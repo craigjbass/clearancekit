@@ -7,6 +7,13 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+private enum PolicyListKind: String, CaseIterable, Identifiable {
+    case pathRules = "Rules"
+    case celRules = "CEL Rules"
+
+    var id: Self { self }
+}
+
 struct PolicyView: View {
     @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var xpcClient: XPCClient
@@ -19,14 +26,34 @@ struct PolicyView: View {
     @State private var authError: Error? = nil
     @StateObject private var saveGate = WriteInProgressGate()
     @State private var isShowingRuleNotFound = false
+    @State private var listKind = PolicyListKind.pathRules
+    @State private var jsonRule: FAARule? = nil
 
     var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Divider()
-            ruleList
+            Picker("Rule list", selection: $listKind) {
+                ForEach(PolicyListKind.allCases) { kind in
+                    Text(kind.rawValue).tag(kind)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padding([.horizontal, .top])
+            switch listKind {
+            case .pathRules:
+                toolbar
+                Divider()
+                ruleList
+            case .celRules:
+                CELRulesView()
+            }
         }
         .navigationTitle("Policy")
+        .sheet(item: $jsonRule) { rule in
+            FAARuleJSONView(rule: rule) {
+                jsonRule = nil
+            }
+        }
         .sheet(item: $editingRule) { rule in
             RuleEditView(editing: rule, isSaving: saveGate.isWriting) { updated in
                 Task {
@@ -165,8 +192,10 @@ struct PolicyView: View {
                 if !policyStore.baselineRules.isEmpty {
                     Section("Baseline Rules") {
                         ForEach(policyStore.baselineRules) { rule in
-                            RuleRow(rule: rule, source: nil, isEditable: false) { } onDelete: { }
-                                .padding(.vertical, 4)
+                            RuleRow(rule: rule, source: nil, isEditable: false) { } onDelete: { } onViewJSON: {
+                                jsonRule = rule
+                            }
+                            .padding(.vertical, 4)
                         }
                     }
                 }
@@ -174,7 +203,9 @@ struct PolicyView: View {
                     Section("Managed Profile Rules") {
                         ForEach(policyStore.managedRules) { rule in
                             VStack(alignment: .leading, spacing: 4) {
-                                RuleRow(rule: rule, source: source(for: rule), isEditable: false) { } onDelete: { }
+                                RuleRow(rule: rule, source: source(for: rule), isEditable: false) { } onDelete: { } onViewJSON: {
+                                    jsonRule = rule
+                                }
                                 let risk = allowRisk(for: rule)
                                 if risk != .noKnownRisk {
                                     AllowRiskBadge(risk: risk)
@@ -210,6 +241,8 @@ struct PolicyView: View {
                                             }
                                         }
                                     }
+                                } onViewJSON: {
+                                    jsonRule = rule
                                 }
                                 .padding(.vertical, 4)
                             }
@@ -237,6 +270,7 @@ private struct RuleRow: View {
     let isEditable: Bool
     let onEdit: () -> Void
     let onDelete: () -> Void
+    let onViewJSON: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -258,6 +292,9 @@ private struct RuleRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                Button("View as JSON", action: onViewJSON)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
                 if isEditable {
                     EditDeleteButtons(onEdit: onEdit, onDelete: onDelete)
                 }

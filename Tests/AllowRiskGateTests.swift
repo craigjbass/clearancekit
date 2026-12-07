@@ -32,6 +32,35 @@ struct AllowRiskGateTests {
         #expect(items.map(\.risk) == [.noKnownRisk, .spotlightIndexer])
     }
 
+    @Test("risk review items use the title and the CEL allow risk")
+    func celRiskReviewItemsUseTitleAndCELAllowRisk() {
+        let safeDefinition = CELRuleDefinition(
+            id: UUID(),
+            title: "Safe rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/Users/*/Safe",
+            appliesCondition: nil,
+            evaluation: "process.signature in ['TEAMID1234:com.example.app'] ? ALLOW : DENY",
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        )
+        let indexerDefinition = CELRuleDefinition(
+            id: UUID(),
+            title: "Indexer rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/Users/*/Secrets",
+            appliesCondition: nil,
+            evaluation: "process.signature in ['apple:com.apple.mds'] ? ALLOW : DENY",
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        )
+
+        let items = RiskReviewItem.items(for: [safeDefinition, indexerDefinition])
+
+        #expect(items.map(\.label) == ["Safe rule", "Indexer rule"])
+        #expect(items.map(\.risk) == [allowRisk(for: safeDefinition), .spotlightIndexer])
+    }
+
     @Test("change without risk applies at once")
     func changeWithoutRiskAppliesAtOnce() {
         let gate = AllowRiskGate()

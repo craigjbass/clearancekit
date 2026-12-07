@@ -17,6 +17,7 @@ final class AppComposition {
     let xpcClient: XPCClient
     let systemExtensionManager: SystemExtensionManager
     let policyStore: PolicyStore
+    let celRuleStore: CELRuleStore
     let allowlistStore: AllowlistStore
     let quietListStore: QuietListStore
     let jailStore: JailStore
@@ -35,6 +36,7 @@ final class AppComposition {
         systemExtensionManager = SystemExtensionManager(xpcClient: xpcClient)
         let authenticate: Authenticate = { try await BiometricAuth.authenticate(reason: $0) }
         policyStore = PolicyStore(service: xpcClient, authenticate: authenticate)
+        celRuleStore = CELRuleStore(service: xpcClient, authenticate: authenticate)
         allowlistStore = AllowlistStore(service: xpcClient, authenticate: authenticate)
         quietListStore = QuietListStore(service: xpcClient, authenticate: authenticate)
         jailStore = JailStore(service: xpcClient, authenticate: authenticate)
@@ -76,6 +78,7 @@ extension View {
             .environmentObject(composition.xpcClient.activeJailedProcessesStore)
             .environmentObject(composition.systemExtensionManager)
             .environmentObject(composition.policyStore)
+            .environmentObject(composition.celRuleStore)
             .environmentObject(composition.allowlistStore)
             .environmentObject(composition.quietListStore)
             .environmentObject(composition.jailStore)

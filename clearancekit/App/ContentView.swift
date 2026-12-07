@@ -229,22 +229,53 @@ struct ContentView: View {
         )
     }
 
+    private func changeCELEngineDecides(to enabled: Bool) {
+        Task {
+            await settingGate.run {
+                do {
+                    try await xpcClient.setCELEngineDecides(enabled)
+                } catch {
+                    settingError = error
+                }
+            }
+        }
+    }
+
+    private var celEngineDecidesBinding: Binding<Bool> {
+        Binding(
+            get: { xpcClient.celEngineDecides },
+            set: { changeCELEngineDecides(to: $0) }
+        )
+    }
+
     @ViewBuilder
-    private var celShadowModeToggle: some View {
+    private var celEngineToggles: some View {
         switch xpcClient.serviceBuildCompatibility {
         case .sameBuild:
-            HStack {
-                Toggle(isOn: celShadowModeBinding) {
-                    Text("Compare CEL engine")
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Toggle(isOn: celShadowModeBinding) {
+                        Text("Compare CEL engine")
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(settingGate.isWriting)
+                    .help("Run the new CEL rule engine next to the current one and list every event where they decide differently. It never changes what ClearanceKit allows or denies.")
+                    Spacer()
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .disabled(settingGate.isWriting)
-                .help("Run the new CEL rule engine next to the current one and list every event where they decide differently. It never changes what ClearanceKit allows or denies.")
-                Spacer()
+                HStack {
+                    Toggle(isOn: celEngineDecidesBinding) {
+                        Text("CEL engine decides")
+                    }
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .disabled(settingGate.isWriting || xpcClient.celRuleListAvailability != .received)
+                    .help("Decide file access with the CEL rule engine. CEL rules are enforced only while this is on. Turn it off to decide with the previous engine.")
+                    Spacer()
+                }
             }
         case .unknown, .differentBuild:
-            Text("Compare CEL engine is available when the system extension is the same version as this app.")
+            Text("CEL engine settings are available when the system extension is the same version as this app.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -263,7 +294,7 @@ struct ContentView: View {
                 Spacer()
             }
             if advancedMode {
-                celShadowModeToggle
+                celEngineToggles
             }
         }
         .padding(.horizontal, 12)

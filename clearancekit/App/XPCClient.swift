@@ -1048,6 +1048,7 @@ final class XPCClient: NSObject, ObservableObject {
 // MARK: - Store service protocols
 
 extension XPCClient: RuleServiceProtocol {}
+extension XPCClient: CELRuleServiceProtocol {}
 extension XPCClient: AllowlistServiceProtocol {}
 extension XPCClient: QuietListServiceProtocol {}
 extension XPCClient: JailServiceProtocol {}

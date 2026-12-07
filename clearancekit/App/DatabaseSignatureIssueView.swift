@@ -88,6 +88,14 @@ struct DatabaseSignatureIssueView: View {
                         }
                     }
                 }
+                if !issue.suspectCELRules.isEmpty {
+                    Section("Suspect CEL Rules (\(issue.suspectCELRules.count))") {
+                        ForEach(issue.suspectCELRules, id: \.id) { definition in
+                            SuspectCELRuleRow(definition: definition)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                }
                 if !issue.suspectAllowlist.isEmpty {
                     Section("Suspect Allowlist Entries (\(issue.suspectAllowlist.count))") {
                         ForEach(issue.suspectAllowlist) { entry in
@@ -204,6 +212,29 @@ private struct SuspectRuleRow: View {
                 .font(.system(.body, design: .monospaced))
                 .fontWeight(.semibold)
             RuleCriteriaList(rule: rule)
+        }
+    }
+}
+
+// MARK: - SuspectCELRuleRow
+
+private struct SuspectCELRuleRow: View {
+    let definition: CELRuleDefinition
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(definition.title)
+                .fontWeight(.semibold)
+            Text(definition.appliesPath)
+                .font(.system(.body, design: .monospaced))
+            if let appliesCondition = definition.appliesCondition {
+                Text("When: \(appliesCondition)")
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Text("Evaluate: \(definition.evaluation)")
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(.secondary)
         }
     }
 }

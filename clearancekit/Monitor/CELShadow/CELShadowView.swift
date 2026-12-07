@@ -56,6 +56,7 @@ struct CELShadowView: View {
             counter("Errors", snapshot.map { "\($0.shadowErrorCount)" })
             counter("Dropped", snapshot.map { "\($0.shadowDropCount)" })
             counter("Compile failures", snapshot.map { "\($0.shadowCompileFailureCount)" })
+            counter("On CEL-only paths", snapshot.map { "\($0.shadowCELOnlyCount)" })
             counter("CEL mean", snapshot.map(celMeanText))
             counter("Current engine mean", snapshot.map(currentEngineMeanText))
             counter("Rules", snapshot.map { "\($0.activeRuleCount)" })
