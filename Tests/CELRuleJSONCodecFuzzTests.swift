@@ -85,19 +85,31 @@ struct CELRuleJSONCodecFuzzTests {
 
     @Test("deep nesting returns a syntax error and the key scanner does not recurse")
     func deepNesting() {
+        let decodableLevels = 20_000
+        let decodableText = String(repeating: "[", count: decodableLevels) + String(repeating: "]", count: decodableLevels)
+        guard case .failure(.syntax(_, _, _)) = CELRuleJSONCodec.decode(decodableText) else {
+            Issue.record("expected a syntax error for deep nesting")
+            return
+        }
         let levels = CELRuleJSONFuzzSettings.deepNestingLevels
         let nestedArrays = String(repeating: "[", count: levels) + String(repeating: "]", count: levels)
         let nestedObjects = String(repeating: "{\"a\":", count: levels) + "1" + String(repeating: "}", count: levels)
         for text in [nestedArrays, nestedObjects] {
-            guard case .failure(.syntax(_, _, _)) = CELRuleJSONCodec.decode(text) else {
-                Issue.record("expected a syntax error for deep nesting")
-                continue
-            }
-            _ = CELRuleJSONKeyScanner.firstDuplicateKeyPath(in: text)
+            #expect(CELRuleJSONKeyScanner.firstDuplicateKeyPath(in: text) == nil)
         }
     }
 
-    @Test("the key scanner finds duplicates only in well-formed text and bounds its input")
+    @Test("the key scanner scans an object with 50,000 keys in linear time")
+    func scannerLinearTime() {
+        let keyCount = 50_000
+        let body = (0..<keyCount).map { "\"key\($0)\":1" }.joined(separator: ",")
+        let text = "{\(body)}"
+        let start = ContinuousClock.now
+        #expect(CELRuleJSONKeyScanner.firstDuplicateKeyPath(in: text) == nil)
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
+    @Test("the key scanner finds duplicates and returns nil on malformed text")
     func scannerBounds() {
         #expect(CELRuleJSONKeyScanner.firstDuplicateKeyPath(in: "{\"a\":1,\"a\":2}") == "a")
         #expect(CELRuleJSONKeyScanner.firstDuplicateKeyPath(in: "{\"a\":{\"b\":1,\"b\":2}}") == "a.b")

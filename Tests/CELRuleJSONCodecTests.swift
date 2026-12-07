@@ -110,10 +110,31 @@ struct CELRuleJSONCodecTests {
         #expect(Self.failure(Self.document(extraTopLevel: ", \"\\u0074itle\": \"U\"")) == .duplicateKey(path: "title"))
     }
 
-    @Test("accepts the same key name in different objects and ignores key text inside strings")
-    func sameKeyInDifferentObjects() {
+    @Test("ignores key text inside strings")
+    func keyTextInsideStrings() {
         let text = Self.document(title: "\"\\\"title\\\": {\\\"title\\\": 1, \\\"title\\\": 2}\"")
         #expect(Self.failure(text) == nil)
+    }
+
+    @Test("the same key name in a sibling object is an unknown key, not a duplicate")
+    func sameKeyInSiblingObjects() {
+        let text = Self.document(applies: "{\"path\": \"/etc\", \"title\": 1}")
+        #expect(Self.failure(text) == .unknownKey(path: "applies.title"))
+    }
+
+    @Test("accepts a document of exactly the size limit and rejects one byte more")
+    func documentSizeLimit() {
+        let limit = 65_536
+        let padding = limit - Self.document(title: "\"\"").utf8.count
+        let atLimit = Self.document(title: "\"\(String(repeating: "a", count: padding))\"")
+        #expect(atLimit.utf8.count == limit)
+        #expect(Self.failure(atLimit) == nil)
+        let overLimit = Self.document(title: "\"\(String(repeating: "a", count: padding + 1))\"")
+        guard case .invalidValue(let path, _) = Self.failure(overLimit) else {
+            Issue.record("expected invalid value")
+            return
+        }
+        #expect(path == "$")
     }
 
     @Test("reports each missing required field", arguments: ["id", "title", "applies", "applies.path", "evaluate"])

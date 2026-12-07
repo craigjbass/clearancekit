@@ -4,7 +4,7 @@ import Foundation
 // The scan is linear in the text length and uses an explicit stack, so nesting depth costs heap, not call stack.
 // It expects text that JSONSerialization accepted; on any other text it stops and returns nil.
 enum CELRuleJSONKeyScanner {
-    private enum Character {
+    private enum JSONByte {
         static let quote = UInt8(ascii: "\"")
         static let backslash = UInt8(ascii: "\\")
         static let openObject = UInt8(ascii: "{")
@@ -19,7 +19,7 @@ enum CELRuleJSONKeyScanner {
     private static let hexadecimalRadix = 16
     private static let highSurrogates: ClosedRange<UInt32> = 0xD800...0xDBFF
     private static let lowSurrogates: ClosedRange<UInt32> = 0xDC00...0xDFFF
-    private static let replacementScalar = Unicode.Scalar(0xFFFD)!
+    private static let replacementScalar: Unicode.Scalar = "\u{FFFD}"
     private static let singleCharacterEscapes: [UInt8: UInt8] = [
         UInt8(ascii: "\""): UInt8(ascii: "\""),
         UInt8(ascii: "\\"): UInt8(ascii: "\\"),
@@ -31,8 +31,13 @@ enum CELRuleJSONKeyScanner {
         UInt8(ascii: "t"): 0x09
     ]
 
+    private enum ObjectPosition {
+        case expectingKey
+        case afterKey
+    }
+
     private enum Frame {
-        case object(keys: Set<[UInt8]>, currentKey: String, expectingKey: Bool)
+        case object(currentKey: String, position: ObjectPosition)
         case array(index: Int)
     }
 
@@ -48,17 +53,17 @@ enum CELRuleJSONKeyScanner {
                 continue
             }
             if insideString {
-                skipNextByte = byte == Character.backslash
-                insideString = byte != Character.quote
+                skipNextByte = byte == JSONByte.backslash
+                insideString = byte != JSONByte.quote
                 continue
             }
             switch byte {
-            case Character.quote:
+            case JSONByte.quote:
                 insideString = true
-            case Character.openObject, Character.openArray:
+            case JSONByte.openObject, JSONByte.openArray:
                 depth += 1
                 if depth > limit { return offset }
-            case Character.closeObject, Character.closeArray:
+            case JSONByte.closeObject, JSONByte.closeArray:
                 depth = max(depth - 1, 0)
             default:
                 break
@@ -70,22 +75,26 @@ enum CELRuleJSONKeyScanner {
     static func firstDuplicateKeyPath(in text: String) -> String? {
         let bytes = Array(text.utf8)
         var stack: [Frame] = []
+        var keySets: [Set<[UInt8]>] = []
         var position = 0
         while position < bytes.count {
             let byte = bytes[position]
             switch byte {
-            case Character.quote:
+            case JSONByte.quote:
                 guard let string = readString(bytes, openingQuoteAt: position) else { return nil }
                 position = string.endPosition
-                if let duplicatePath = register(key: string, in: &stack) { return duplicatePath }
-            case Character.openObject:
-                stack.append(.object(keys: [], currentKey: "", expectingKey: true))
-            case Character.openArray:
+                if let duplicatePath = register(key: string, in: &stack, keySets: &keySets) { return duplicatePath }
+            case JSONByte.openObject:
+                stack.append(.object(currentKey: "", position: .expectingKey))
+                keySets.append([])
+            case JSONByte.openArray:
                 stack.append(.array(index: 0))
-            case Character.closeObject, Character.closeArray:
+                keySets.append([])
+            case JSONByte.closeObject, JSONByte.closeArray:
                 guard !stack.isEmpty else { return nil }
                 stack.removeLast()
-            case Character.comma:
+                keySets.removeLast()
+            case JSONByte.comma:
                 advanceToNextElement(&stack)
             default:
                 break
@@ -95,18 +104,18 @@ enum CELRuleJSONKeyScanner {
         return nil
     }
 
-    private static func register(key string: ScannedString, in stack: inout [Frame]) -> String? {
-        guard case .object(var keys, _, let expectingKey)? = stack.last, expectingKey else { return nil }
-        let isDuplicate = !keys.insert(string.bytes).inserted
-        stack[stack.count - 1] = .object(keys: keys, currentKey: string.text, expectingKey: false)
+    private static func register(key string: ScannedString, in stack: inout [Frame], keySets: inout [Set<[UInt8]>]) -> String? {
+        guard case .object(_, .expectingKey)? = stack.last else { return nil }
+        let isDuplicate = !keySets[keySets.count - 1].insert(string.bytes).inserted
+        stack[stack.count - 1] = .object(currentKey: string.text, position: .afterKey)
         return isDuplicate ? path(of: stack) : nil
     }
 
     private static func advanceToNextElement(_ stack: inout [Frame]) {
         guard let top = stack.last else { return }
         switch top {
-        case .object(let keys, let currentKey, _):
-            stack[stack.count - 1] = .object(keys: keys, currentKey: currentKey, expectingKey: true)
+        case .object(let currentKey, _):
+            stack[stack.count - 1] = .object(currentKey: currentKey, position: .expectingKey)
         case .array(let index):
             stack[stack.count - 1] = .array(index: index + 1)
         }
@@ -116,7 +125,7 @@ enum CELRuleJSONKeyScanner {
         var path = ""
         for frame in stack {
             switch frame {
-            case .object(_, let currentKey, _):
+            case .object(let currentKey, _):
                 path += path.isEmpty ? currentKey : ".\(currentKey)"
             case .array(let index):
                 path += "[\(index)]"
@@ -136,10 +145,10 @@ enum CELRuleJSONKeyScanner {
         var position = openingQuote + 1
         while position < bytes.count {
             let byte = bytes[position]
-            if byte == Character.quote {
+            if byte == JSONByte.quote {
                 return ScannedString(bytes: decoded, text: String(decoding: decoded, as: UTF8.self), endPosition: position)
             }
-            guard byte == Character.backslash else {
+            guard byte == JSONByte.backslash else {
                 decoded.append(byte)
                 position += 1
                 continue
@@ -151,7 +160,7 @@ enum CELRuleJSONKeyScanner {
                 position += 2
                 continue
             }
-            guard escape == Character.unicodeEscape, let unicode = readUnicodeEscape(bytes, at: position) else { return nil }
+            guard escape == JSONByte.unicodeEscape, let unicode = readUnicodeEscape(bytes, at: position) else { return nil }
             decoded.append(contentsOf: Array(String(unicode.scalar).utf8))
             position = unicode.nextPosition
         }
@@ -164,7 +173,7 @@ enum CELRuleJSONKeyScanner {
         guard highSurrogates.contains(first) else {
             return (lowSurrogates.contains(first) ? replacementScalar : Unicode.Scalar(first) ?? replacementScalar, afterFirst)
         }
-        let followsAsEscape = afterFirst + 1 < bytes.count && bytes[afterFirst] == Character.backslash && bytes[afterFirst + 1] == Character.unicodeEscape
+        let followsAsEscape = afterFirst + 1 < bytes.count && bytes[afterFirst] == JSONByte.backslash && bytes[afterFirst + 1] == JSONByte.unicodeEscape
         guard followsAsEscape, let second = hexadecimalValue(bytes, at: afterFirst + 2), lowSurrogates.contains(second) else {
             return (replacementScalar, afterFirst)
         }
