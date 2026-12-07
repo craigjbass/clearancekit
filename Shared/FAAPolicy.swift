@@ -453,40 +453,79 @@ public func pathIsProtected(_ path: String, by pattern: String) -> Bool {
         let rest = path.dropFirst(trimmed.count)
         return rest.isEmpty || rest.hasPrefix("/")
     }
-    let pathParts  = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+    let pathParts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
     let patternParts = pattern.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
-    return componentPrefixMatches(path: pathParts[...], pattern: patternParts[...])
+    return componentPrefixMatches(path: pathParts, pattern: patternParts)
 }
 
-private func componentPrefixMatches(path: ArraySlice<String>, pattern: ArraySlice<String>) -> Bool {
-    if pattern.isEmpty { return true }
-    if path.isEmpty { return false }
-    let pat = pattern.first!
-    if pat == "**" {
-        let rest = pattern.dropFirst()
-        var remaining = path
-        while true {
-            if componentPrefixMatches(path: remaining, pattern: rest) { return true }
-            if remaining.isEmpty { return false }
-            remaining = remaining.dropFirst()
+private let doubleStarComponent = "**"
+
+/// Decides whether `pattern` matches a leading run of `path` components.
+///
+/// A table walk replaces backtracking so that repeated `**` components cost
+/// O(path components × pattern components) glob checks, not exponential work.
+/// `matches[i][j]` is true when `pattern[j...]` matches a prefix of `path[i...]`:
+/// an empty pattern suffix matches, an empty path suffix fails any non-empty
+/// pattern suffix, and `**` matches when `pattern[(j+1)...]` matches from any `k >= i`.
+private func componentPrefixMatches(path: [String], pattern: [String]) -> Bool {
+    var table = ComponentMatchTable(pathCount: path.count, patternCount: pattern.count)
+    for pathIndex in stride(from: path.count - 1, through: 0, by: -1) {
+        table.setMatch(true, pathIndex: pathIndex, patternIndex: pattern.count)
+        for patternIndex in stride(from: pattern.count - 1, through: 0, by: -1) {
+            let matches = componentMatches(path: path, pattern: pattern, pathIndex: pathIndex, patternIndex: patternIndex, table: table)
+            table.setMatch(matches, pathIndex: pathIndex, patternIndex: patternIndex)
         }
     }
-    guard globMatches(string: path.first!, pattern: pat) else { return false }
-    return componentPrefixMatches(path: path.dropFirst(), pattern: pattern.dropFirst())
+    return table.matches(pathIndex: 0, patternIndex: 0)
+}
+
+private func componentMatches(path: [String], pattern: [String], pathIndex: Int, patternIndex: Int, table: ComponentMatchTable) -> Bool {
+    if pattern[patternIndex] == doubleStarComponent {
+        return table.matchesFromAnyLaterPathIndex(pathIndex: pathIndex, patternIndex: patternIndex + 1)
+    }
+    guard table.matches(pathIndex: pathIndex + 1, patternIndex: patternIndex + 1) else { return false }
+    return globMatches(string: path[pathIndex], pattern: pattern[patternIndex])
+}
+
+private struct ComponentMatchTable {
+    private let rowLength: Int
+    private var matchCells: [Bool]
+    private var matchesFromHereOnCells: [Bool]
+
+    init(pathCount: Int, patternCount: Int) {
+        rowLength = patternCount + 1
+        let cellCount = (pathCount + 1) * rowLength
+        matchCells = [Bool](repeating: false, count: cellCount)
+        matchesFromHereOnCells = [Bool](repeating: false, count: cellCount)
+        setMatch(true, pathIndex: pathCount, patternIndex: patternCount)
+    }
+
+    func matches(pathIndex: Int, patternIndex: Int) -> Bool {
+        matchCells[pathIndex * rowLength + patternIndex]
+    }
+
+    func matchesFromAnyLaterPathIndex(pathIndex: Int, patternIndex: Int) -> Bool {
+        matchesFromHereOnCells[pathIndex * rowLength + patternIndex]
+    }
+
+    mutating func setMatch(_ matches: Bool, pathIndex: Int, patternIndex: Int) {
+        let cell = pathIndex * rowLength + patternIndex
+        let nextRowCell = cell + rowLength
+        let matchesFromLaterRow = nextRowCell < matchesFromHereOnCells.count && matchesFromHereOnCells[nextRowCell]
+        matchCells[cell] = matches
+        matchesFromHereOnCells[cell] = matches || matchesFromLaterRow
+    }
 }
 
 public func pathContainsProtectedPaths(_ path: String, by pattern: String, matching: DoubleStarParentMatching) -> Bool {
-    let pathParts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
-    let patternParts = pattern.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
-    return componentsLeadIntoPattern(path: pathParts[...], pattern: patternParts[...], matching: matching)
-}
-
-private func componentsLeadIntoPattern(path: ArraySlice<String>, pattern: ArraySlice<String>, matching: DoubleStarParentMatching) -> Bool {
-    guard let patternHead = pattern.first else { return false }
-    guard let pathHead = path.first else { return true }
-    if patternHead == "**" { return pathBelowDoubleStarCounts(matching) }
-    guard globMatches(string: pathHead, pattern: patternHead) else { return false }
-    return componentsLeadIntoPattern(path: path.dropFirst(), pattern: pattern.dropFirst(), matching: matching)
+    let pathParts = path.split(separator: "/", omittingEmptySubsequences: true)
+    let patternParts = pattern.split(separator: "/", omittingEmptySubsequences: true)
+    for (index, patternHead) in patternParts.enumerated() {
+        guard index < pathParts.count else { return true }
+        if patternHead == doubleStarComponent { return pathBelowDoubleStarCounts(matching) }
+        guard globMatches(string: String(pathParts[index]), pattern: String(patternHead)) else { return false }
+    }
+    return false
 }
 
 private func pathBelowDoubleStarCounts(_ matching: DoubleStarParentMatching) -> Bool {
@@ -497,24 +536,35 @@ private func pathBelowDoubleStarCounts(_ matching: DoubleStarParentMatching) -> 
 }
 
 /// Matches a single path component against a glob pattern (`*`, `?` within the component).
+///
+/// A row-by-row table walk replaces backtracking on `*`, so the cost is
+/// O(component length × pattern length) character checks.
 func globMatches(string: String, pattern: String) -> Bool {
     if pattern == "*" { return true }
     if !pattern.contains("*") && !pattern.contains("?") { return string == pattern }
-    func match(_ si: String.Index, _ pi: String.Index) -> Bool {
-        if pi == pattern.endIndex { return si == string.endIndex }
-        if pattern[pi] == "*" {
-            var ci = si
-            let nextPi = pattern.index(after: pi)
-            while true {
-                if match(ci, nextPi) { return true }
-                if ci == string.endIndex { return false }
-                ci = string.index(after: ci)
+    let characters = Array(string)
+    let patternCharacters = Array(pattern)
+    var matchesFromNextCharacter = [Bool](repeating: false, count: patternCharacters.count + 1)
+    matchesFromNextCharacter[patternCharacters.count] = true
+    for patternIndex in stride(from: patternCharacters.count - 1, through: 0, by: -1) where patternCharacters[patternIndex] == "*" {
+        matchesFromNextCharacter[patternIndex] = matchesFromNextCharacter[patternIndex + 1]
+    }
+    for characterIndex in stride(from: characters.count - 1, through: 0, by: -1) {
+        var matchesFromThisCharacter = [Bool](repeating: false, count: patternCharacters.count + 1)
+        for patternIndex in stride(from: patternCharacters.count - 1, through: 0, by: -1) {
+            let patternCharacter = patternCharacters[patternIndex]
+            switch patternCharacter {
+            case "*":
+                matchesFromThisCharacter[patternIndex] = matchesFromThisCharacter[patternIndex + 1] || matchesFromNextCharacter[patternIndex]
+            case "?":
+                matchesFromThisCharacter[patternIndex] = matchesFromNextCharacter[patternIndex + 1]
+            default:
+                matchesFromThisCharacter[patternIndex] = patternCharacter == characters[characterIndex] && matchesFromNextCharacter[patternIndex + 1]
             }
         }
-        guard si < string.endIndex, pattern[pi] == "?" || pattern[pi] == string[si] else { return false }
-        return match(string.index(after: si), pattern.index(after: pi))
+        matchesFromNextCharacter = matchesFromThisCharacter
     }
-    return match(string.startIndex, pattern.startIndex)
+    return matchesFromNextCharacter[0]
 }
 
 func pathSpecificity(_ pattern: String) -> Int {
