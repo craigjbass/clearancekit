@@ -115,6 +115,7 @@ let database = Database(
     keyMigration: policySigner
 )
 let managedRules = ManagedPolicyLoader.load().resolved(keeping: [])
+let managedCELRules = ManagedCELRuleLoader.load().resolved(keeping: [])
 let managedAllowlist = ManagedAllowlistLoader.load().resolved(keeping: [])
 let managedQuietList = ManagedQuietListLoader.load().resolved(keeping: [])
 let managedJailRules = ManagedJailRuleLoader.load().resolved(keeping: [])
@@ -127,6 +128,7 @@ let managedAuditLogAllowDecisions = managedAuditLogAllowDecisionsLoader.load().p
 let policyRepository = PolicyRepository(
     database: database,
     managedRules: managedRules,
+    managedCELRules: managedCELRules,
     managedAllowlist: managedAllowlist,
     managedQuietList: managedQuietList,
     managedJailRules: managedJailRules,

@@ -51,3 +51,7 @@ func parseManagedAllowlist(_ preferenceValue: Any?) -> ManagedListPreference<All
 func parseManagedJailRules(_ preferenceValue: Any?) -> ManagedListPreference<JailRule> {
     parseManagedList(preferenceValue, entry: parseManagedJailRule)
 }
+
+func parseManagedCELRules(_ preferenceValue: Any?) -> ManagedListPreference<CELRuleDefinition> {
+    parseManagedList(preferenceValue, entry: parseManagedCELRule)
+}

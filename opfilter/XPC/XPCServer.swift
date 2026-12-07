@@ -570,6 +570,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
             }
             let reloadedRules = ManagedPolicyLoader.loadWithSync()
                 .resolved(keeping: context.policyRepository.managedRules())
+            let reloadedCELRules = ManagedCELRuleLoader.loadWithSync()
+                .resolved(keeping: context.policyRepository.managedCELRules())
             let reloadedAllowlist = ManagedAllowlistLoader.loadWithSync()
                 .resolved(keeping: context.policyRepository.managedAllowlist())
             let reloadedQuietList = ManagedQuietListLoader.loadWithSync()
@@ -584,7 +586,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
             context.policyRepository.resync(
                 managedRules: reloadedRules,
-                managedCELRules: context.policyRepository.managedCELRules(),
+                managedCELRules: reloadedCELRules,
                 managedAllowlist: reloadedAllowlist,
                 managedQuietList: reloadedQuietList,
                 managedJailRules: reloadedJailRules,
