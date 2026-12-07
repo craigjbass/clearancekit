@@ -78,7 +78,7 @@ struct CELRuleJSONCodecFuzzTests {
             }
             guard case .success(let definition) = CELRuleJSONCodec.decode(text) else { continue }
             successCount += 1
-            #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(definition)).get() == definition)
+            #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(definition).get()).get() == definition)
         }
         #expect(successCount > 0)
     }

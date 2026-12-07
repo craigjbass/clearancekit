@@ -68,22 +68,42 @@ struct CELRuleJSONCodecTests {
     @Test("round trip encode then decode is equal")
     func roundTrip() throws {
         let withWhen = try CELRuleJSONCodec.decode(Self.specExample).get()
-        #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(withWhen)).get() == withWhen)
+        #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(withWhen).get()).get() == withWhen)
         let withoutWhen = try CELRuleJSONCodec.decode(Self.document()).get()
-        #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(withoutWhen)).get() == withoutWhen)
+        #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(withoutWhen).get()).get() == withoutWhen)
     }
 
     @Test("encode sorts keys, does not escape slashes and omits a missing when")
     func encodeFormat() throws {
         let withWhen = try CELRuleJSONCodec.decode(Self.specExample).get()
-        let text = CELRuleJSONCodec.encode(withWhen)
+        let text = try CELRuleJSONCodec.encode(withWhen).get()
         #expect(text.contains("\"/etc/pam.d\""))
         #expect(!text.contains("\\/"))
         let order = ["applies", "authorizationSessionSeconds", "description", "evaluate", "id", "mitre", "title"]
         let positions = order.map { text.range(of: "\"\($0)\"")!.lowerBound }
         #expect(positions == positions.sorted())
         let withoutWhen = try CELRuleJSONCodec.decode(Self.document()).get()
-        #expect(!CELRuleJSONCodec.encode(withoutWhen).contains("\"when\""))
+        #expect(try !CELRuleJSONCodec.encode(withoutWhen).get().contains("\"when\""))
+    }
+
+    @Test("encode returns a typed error for a session length that is not finite or not positive", arguments: [Double.infinity, -Double.infinity, Double.nan, 0, -1])
+    func encodeRejectsInvalidDuration(seconds: Double) throws {
+        let valid = try CELRuleJSONCodec.decode(Self.specExample).get()
+        let definition = CELRuleDefinition(
+            id: valid.id,
+            title: valid.title,
+            ruleDescription: valid.ruleDescription,
+            mitreTechniqueIDs: valid.mitreTechniqueIDs,
+            appliesPath: valid.appliesPath,
+            appliesCondition: valid.appliesCondition,
+            evaluation: valid.evaluation,
+            authorizationSessionDuration: seconds
+        )
+        guard case .failure(.invalidValue(let path, _)) = CELRuleJSONCodec.encode(definition) else {
+            Issue.record("expected invalid value")
+            return
+        }
+        #expect(path == "authorizationSessionSeconds")
     }
 
     @Test("reports syntax errors with line and column")

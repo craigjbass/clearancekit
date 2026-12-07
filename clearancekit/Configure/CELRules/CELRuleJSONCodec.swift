@@ -38,13 +38,19 @@ enum CELRuleJSONCodec {
             .flatMap(compileChecked)
     }
 
-    static func encode(_ definition: CELRuleDefinition) -> String {
+    static func encode(_ definition: CELRuleDefinition) -> Result<String, CELRuleJSONError> {
+        sessionSeconds(definition.authorizationSessionDuration)
+            .flatMap { _ in encodeDocument(UserDocument(definition)) }
+    }
+
+    private static func encodeDocument(_ document: UserDocument) -> Result<String, CELRuleJSONError> {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        precondition(definition.authorizationSessionDuration.isFinite, "a rule definition holds a finite session length")
-        // Encoding fails only for non-finite numbers; the precondition above rules them out.
-        let data = try! encoder.encode(UserDocument(definition))
-        return String(decoding: data, as: UTF8.self)
+        do {
+            return .success(String(decoding: try encoder.encode(document), as: UTF8.self))
+        } catch {
+            return .failure(.invalidValue(path: Field.document, reason: error.localizedDescription))
+        }
     }
 
     private struct UserDocument: Encodable {
@@ -206,13 +212,16 @@ enum CELRuleJSONCodec {
     private static func sessionSeconds(_ value: Any?) throws(CELRuleJSONError) -> TimeInterval {
         guard let value else { return CELRuleDefinition.defaultAuthorizationSessionDuration }
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
-            throw CELRuleJSONError.wrongType(path: Field.authorizationSessionSeconds, expected: .number)
+            throw .wrongType(path: Field.authorizationSessionSeconds, expected: .number)
         }
-        let seconds = number.doubleValue
+        return try sessionSeconds(number.doubleValue).get()
+    }
+
+    private static func sessionSeconds(_ seconds: TimeInterval) -> Result<TimeInterval, CELRuleJSONError> {
         guard seconds.isFinite, seconds > 0 else {
-            throw CELRuleJSONError.invalidValue(path: Field.authorizationSessionSeconds, reason: "the session length must be greater than zero")
+            return .failure(.invalidValue(path: Field.authorizationSessionSeconds, reason: "the session length must be a finite number greater than zero"))
         }
-        return seconds
+        return .success(seconds)
     }
 
     // MARK: Compile
