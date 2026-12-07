@@ -235,16 +235,14 @@ final class XPCServer: NSObject, @unchecked Sendable {
         decidingPolicyLock.withLock { $0 }
     }
 
-    /// Compiles the deciding policy from the stored rules and applies it.
+    /// Compiles the deciding policy from the stored rules, stores it, then gives
+    /// the filter the policy of the engine that `cel_engine_decides` selects.
+    /// Runs only on serverQueue, so each apply reads the newest sources and no
+    /// older policy replaces a newer one.
     func applyPolicyToFilter() {
+        dispatchPrecondition(condition: .onQueue(serverQueue))
         guard let context else { return logNotConfigured("applyPolicyToFilter") }
-        applyPolicyToFilter(CELDecidingPolicy(context.policyRepository.policySources()))
-    }
-
-    /// Stores the deciding policy, then gives the filter the policy of the
-    /// engine that the `cel_engine_decides` flag selects.
-    func applyPolicyToFilter(_ decidingPolicy: CELDecidingPolicy) {
-        guard let context else { return logNotConfigured("applyPolicyToFilter") }
+        let decidingPolicy = CELDecidingPolicy(context.policyRepository.policySources())
         decidingPolicyLock.withLock { $0 = decidingPolicy }
         logCompileFailures(decidingPolicy.compileFailures)
         let setting = CELEngineSetting(celEngineDecides: context.policyRepository.celEngineDecides)

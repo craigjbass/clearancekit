@@ -194,6 +194,14 @@ let celShadowEvaluator = CELShadowEvaluator(
 )
 celShadowEvaluatorReference.withLock { $0 = celShadowEvaluator }
 
+// The interactor and the ES mute set start from this one policy, so the first
+// event is decided by the same rules that selected it.
+let initialDecidingPolicy = CELDecidingPolicy(policyRepository.policySources())
+let initialPolicy = EnforcedPolicy.make(
+    initialDecidingPolicy,
+    setting: CELEngineSetting(celEngineDecides: policyRepository.celEngineDecides)
+)
+
 let faaInteractorRef = WeakBox<FAAFilterInteractor>()
 let policyGeneration = PolicyGeneration()
 let pipeline: FileAuthPipeline = FileAuthPipeline(
@@ -234,7 +242,7 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     policyGeneration: policyGeneration
 )
 let faaInteractor = FAAFilterInteractor(
-    initialPolicy: .currentEngine(faaPolicy),
+    initialPolicy: initialPolicy,
     allowlistState: allowlistState,
     processTree: processTree,
     pipeline: pipeline,
@@ -283,12 +291,6 @@ let jailAdapter = ESJailAdapter(
     jailCascadeQueue: jailCascadeQueue
 )
 
-let initialDecidingPolicy = CELDecidingPolicy(policyRepository.policySources())
-let initialPolicy = EnforcedPolicy.make(
-    initialDecidingPolicy,
-    setting: CELEngineSetting(celEngineDecides: policyRepository.celEngineDecides)
-)
-
 server.configure(XPCServer.ServerContext(
     processTree: processTree,
     policyRepository: policyRepository,
@@ -306,7 +308,7 @@ tamperResistanceAdapter.start()
 server.startJailAdapterIfEnabled()
 jailAdapter.startSweepTimer()
 adapter.start(initialPolicy: initialPolicy, onXProtectChanged: { server.handleXProtectChange() })
-server.applyPolicyToFilter(initialDecidingPolicy)
+xpcServerQueue.sync { server.applyPolicyToFilter() }
 server.applyAllowlistToFilter()
 server.applyJailRulesToFilter()
 
