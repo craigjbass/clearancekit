@@ -22,6 +22,7 @@ enum ServerMutationOutcome: Equatable {
     case notConfigured
     case duplicateID
     case jailFlagWriteFailed
+    case compileFailed
 }
 
 final class XPCServer: NSObject, @unchecked Sendable {
@@ -320,7 +321,11 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyAddRule(_ rule: FAARule) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyAddRule") }
-        guard context.policyRepository.addRule(rule) == .added else { return .duplicateID }
+        switch context.policyRepository.addRule(rule) {
+        case .saved, .ruleNotFound: break
+        case .duplicateID: return .duplicateID
+        case .compileFailed: return .compileFailed
+        }
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
         return .applied
@@ -328,7 +333,10 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyUpdateRule(_ rule: FAARule) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyUpdateRule") }
-        context.policyRepository.updateRule(rule)
+        switch context.policyRepository.updateRule(rule) {
+        case .saved, .ruleNotFound, .duplicateID: break
+        case .compileFailed: return .compileFailed
+        }
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
         return .applied
@@ -589,6 +597,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
             context.policyRepository.resync(
                 managedRules: reloadedRules,
+                managedCELRules: context.policyRepository.managedCELRules(),
                 managedAllowlist: reloadedAllowlist,
                 managedQuietList: reloadedQuietList,
                 managedJailRules: reloadedJailRules,

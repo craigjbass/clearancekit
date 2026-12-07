@@ -105,6 +105,7 @@ private extension PolicyRepository.State {
             || pendingSuspectUserAncestorAllowlist != nil
             || pendingSuspectUserQuietList != nil
             || pendingSuspectUserJailRules != nil
+            || pendingSuspectUserCELRules != nil
             || pendingSuspectBundleUpdaterSignatures != nil
             || pendingSuspectUserDisabledBaselineSigningIDs != nil
             || pendingSuspectFeatureFlags != nil
@@ -124,6 +125,10 @@ private extension PolicyRepository.State {
 
     var celShadowModeEnabled: Bool {
         isFeatureFlagEnabled(FeatureFlagID.celShadowModeEnabled, whenMissing: .off)
+    }
+
+    var celEngineDecides: Bool {
+        isFeatureFlagEnabled(FeatureFlagID.celEngineDecides, whenMissing: .on)
     }
 
     var userAuditLogSensitiveFields: AuditLogSensitiveFields {
@@ -157,9 +162,10 @@ private extension PolicyRepository.State {
         }
         if pendingSuspectFeatureFlags != nil {
             // Disable MCP (safe default), keep bundle protection ON (the
-            // kill-switch defaults to maximum protection), and turn advanced
-            // mode and CEL shadow mode OFF (matches first-launch default). The
-            // audit log flags are left out, so the audit log redacts the
+            // kill-switch defaults to maximum protection), turn advanced
+            // mode and CEL shadow mode OFF (matches first-launch default), and
+            // keep the CEL engine deciding (the owner chose CEL as the
+            // default). The audit log flags are left out, so the audit log redacts the
             // sensitive fields and writes denied accesses only. The MCP quiet
             // list tools flag is left out, so the quiet list tools stay
             // disabled.
@@ -168,6 +174,7 @@ private extension PolicyRepository.State {
                 FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: PolicyRepository.bundleProtectionFlagName, enabled: true),
                 FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: PolicyRepository.advancedModeFlagName, enabled: false),
                 FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: PolicyRepository.celShadowModeFlagName, enabled: false),
+                FeatureFlag(id: FeatureFlagID.celEngineDecides, name: PolicyRepository.celEngineDecidesFlagName, enabled: true),
             ]
             logger.warning("PolicyRepository: Using the protective feature flags while the feature flag table is suspect")
         }
@@ -186,10 +193,29 @@ enum UserEntryAddOutcome: Equatable {
     case duplicateID
 }
 
+/// A user FAARule that does not compile to CEL is not saved: under fail
+/// closed it would deny every access on its path.
+enum RuleSaveResult: Equatable {
+    case saved
+    case duplicateID
+    case ruleNotFound
+    case compileFailed(CELError)
+}
+
+enum CELRuleSaveResult: Equatable {
+    case saved
+    case duplicateID
+    case ruleNotFound
+    case rejected(CELRuleCompileError)
+    case invalidAuthorizationSessionDuration
+}
+
 final class PolicyRepository: @unchecked Sendable {
     fileprivate struct State {
         var managedRules: [FAARule] = []
         var userRules: [FAARule] = []
+        var managedCELRules: [CELRuleDefinition] = []
+        var userCELRules: [CELRuleDefinition] = []
         var xprotectEntries: [AllowlistEntry] = []
         var managedAllowlist: [AllowlistEntry] = []
         var managedDisabledBaselineSigningIDs: Set<String> = []
@@ -206,6 +232,7 @@ final class PolicyRepository: @unchecked Sendable {
         var pendingSuspectUserAncestorAllowlist: [AncestorAllowlistEntry]?
         var pendingSuspectUserQuietList: [QuietListEntry]?
         var pendingSuspectUserJailRules: [JailRule]?
+        var pendingSuspectUserCELRules: [CELRuleDefinition]?
         var pendingSuspectBundleUpdaterSignatures: [BundleUpdaterSignature]?
         var pendingSuspectUserDisabledBaselineSigningIDs: [String]?
         var pendingSuspectFeatureFlags: [FeatureFlag]?
@@ -226,6 +253,7 @@ final class PolicyRepository: @unchecked Sendable {
     init(
         database: PolicyDatabaseProtocol,
         managedRules: [FAARule] = [],
+        managedCELRules: [CELRuleDefinition] = [],
         managedAllowlist: [AllowlistEntry] = [],
         managedQuietList: [QuietListEntry] = [],
         managedJailRules: [JailRule] = [],
@@ -236,6 +264,7 @@ final class PolicyRepository: @unchecked Sendable {
     ) {
         var initialState = State()
         initialState.managedRules = managedRules
+        initialState.managedCELRules = managedCELRules
         initialState.managedAllowlist = managedAllowlist
         initialState.managedQuietList = managedQuietList
         initialState.managedJailRules = managedJailRules
@@ -252,6 +281,7 @@ final class PolicyRepository: @unchecked Sendable {
         Self.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAncestorAllowlist, into: &initialState)
         Self.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, activeValue: { $0 }, suspect: \.pendingSuspectUserQuietList, into: &initialState)
         Self.loadSignedTable(database.loadUserJailRulesResult(), table: "user_jail_rules", active: \.userJailRules, activeValue: { $0 }, suspect: \.pendingSuspectUserJailRules, into: &initialState)
+        Self.loadSignedTable(database.loadUserCELRulesResult(), table: "user_cel_rules", active: \.userCELRules, activeValue: { $0 }, suspect: \.pendingSuspectUserCELRules, into: &initialState)
         Self.loadSignedTable(database.loadFeatureFlagsResult(), table: "feature_flags", active: \.featureFlags, activeValue: { $0 }, suspect: \.pendingSuspectFeatureFlags, into: &initialState)
         Self.loadSignedTable(database.loadUserDisabledBaselineSigningIDsResult(), table: "user_disabled_baseline_allowlist", active: \.userDisabledBaselineSigningIDs, activeValue: { Set($0) }, suspect: \.pendingSuspectUserDisabledBaselineSigningIDs, into: &initialState)
         Self.loadSignedTable(database.loadBundleUpdaterSignaturesResult(), table: "bundle_updater_signatures", active: \.bundleUpdaterSignatures, activeValue: { $0 }, suspect: \.pendingSuspectBundleUpdaterSignatures, into: &initialState)
@@ -282,6 +312,7 @@ final class PolicyRepository: @unchecked Sendable {
 
     func resync(
         managedRules: [FAARule],
+        managedCELRules: [CELRuleDefinition],
         managedAllowlist: [AllowlistEntry],
         managedQuietList: [QuietListEntry],
         managedJailRules: [JailRule],
@@ -292,6 +323,7 @@ final class PolicyRepository: @unchecked Sendable {
     ) {
         storage.withLock {
             $0.managedRules = managedRules
+            $0.managedCELRules = managedCELRules
             $0.managedAllowlist = managedAllowlist
             $0.managedQuietList = managedQuietList
             $0.managedJailRules = managedJailRules
@@ -319,6 +351,18 @@ final class PolicyRepository: @unchecked Sendable {
         storage.withLock { state in
             let lockedDownSuspectRules = (state.pendingSuspectUserRules ?? []).map(\.lockedDown)
             return faaPolicy + state.managedRules + state.userRules + lockedDownSuspectRules
+        }
+    }
+
+    func policySources() -> CELPolicySources {
+        storage.withLock { state in
+            CELPolicySources(
+                builtinRules: faaPolicy,
+                managedRules: state.managedRules,
+                managedCELRules: state.managedCELRules,
+                userRules: state.userRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown),
+                userCELRules: state.userCELRules + (state.pendingSuspectUserCELRules ?? []).map(\.lockedDown)
+            )
         }
     }
 
@@ -374,7 +418,11 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Rule mutations
 
-    func addRule(_ rule: FAARule) -> UserEntryAddOutcome {
+    func addRule(_ rule: FAARule) -> RuleSaveResult {
+        if case .failure(let error) = FAARuleTranslator.compile(rule) {
+            logger.error("PolicyRepository: addRule — rule \(rule.id.uuidString, privacy: .public) does not compile to CEL: \(String(describing: error), privacy: .public)")
+            return .compileFailed(error)
+        }
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
         let rules: [FAARule]? = storage.withLock { state in
@@ -387,10 +435,15 @@ final class PolicyRepository: @unchecked Sendable {
             return .duplicateID
         }
         database.saveUserRules(rules)
-        return .added
+        return .saved
     }
 
-    func updateRule(_ rule: FAARule) {
+    @discardableResult
+    func updateRule(_ rule: FAARule) -> RuleSaveResult {
+        if case .failure(let error) = FAARuleTranslator.compile(rule) {
+            logger.error("PolicyRepository: updateRule — rule \(rule.id.uuidString, privacy: .public) does not compile to CEL: \(String(describing: error), privacy: .public)")
+            return .compileFailed(error)
+        }
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
         let rules: [FAARule]? = storage.withLock { state in
@@ -400,9 +453,10 @@ final class PolicyRepository: @unchecked Sendable {
         }
         guard let rules else {
             logger.error("PolicyRepository: updateRule — rule \(rule.id.uuidString, privacy: .public) not found")
-            return
+            return .ruleNotFound
         }
         database.saveUserRules(rules)
+        return .saved
     }
 
     func removeRule(ruleID: UUID) {
@@ -413,6 +467,74 @@ final class PolicyRepository: @unchecked Sendable {
             return state.userRules
         }
         database.saveUserRules(rules)
+    }
+
+    // MARK: - CEL rule mutations
+
+    func userCELRules() -> [CELRuleDefinition] {
+        storage.withLock { $0.userCELRules }
+    }
+
+    func managedCELRules() -> [CELRuleDefinition] {
+        storage.withLock { $0.managedCELRules }
+    }
+
+    func addCELRule(_ definition: CELRuleDefinition) -> CELRuleSaveResult {
+        if let rejection = Self.rejection(of: definition) { return rejection }
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let rules: [CELRuleDefinition]? = storage.withLock { state in
+            guard !state.userCELRules.contains(where: { $0.id == definition.id }) else { return nil }
+            state.userCELRules.append(definition)
+            return state.userCELRules
+        }
+        guard let rules else {
+            logger.error("PolicyRepository: addCELRule — id \(definition.id.uuidString, privacy: .public) already exists")
+            return .duplicateID
+        }
+        database.saveUserCELRules(rules)
+        return .saved
+    }
+
+    @discardableResult
+    func updateCELRule(_ definition: CELRuleDefinition) -> CELRuleSaveResult {
+        if let rejection = Self.rejection(of: definition) { return rejection }
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let rules: [CELRuleDefinition]? = storage.withLock { state in
+            guard let index = state.userCELRules.firstIndex(where: { $0.id == definition.id }) else { return nil }
+            state.userCELRules[index] = definition
+            return state.userCELRules
+        }
+        guard let rules else {
+            logger.error("PolicyRepository: updateCELRule — rule \(definition.id.uuidString, privacy: .public) not found")
+            return .ruleNotFound
+        }
+        database.saveUserCELRules(rules)
+        return .saved
+    }
+
+    func removeCELRule(ruleID: UUID) {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let rules = storage.withLock { state -> [CELRuleDefinition] in
+            state.userCELRules.removeAll { $0.id == ruleID }
+            return state.userCELRules
+        }
+        database.saveUserCELRules(rules)
+    }
+
+    /// The database encodes the session duration as JSON, which has no
+    /// value for infinity or NaN, so such a definition must never reach a save.
+    private static func rejection(of definition: CELRuleDefinition) -> CELRuleSaveResult? {
+        let duration = definition.authorizationSessionDuration
+        guard duration.isFinite && duration > 0 else {
+            logger.error("PolicyRepository: CEL rule \(definition.id.uuidString, privacy: .public) has a session duration that is not finite or not above zero")
+            return .invalidAuthorizationSessionDuration
+        }
+        guard case .failure(let error) = CELRuleDefinitionCompiler.compile(definition, source: .user) else { return nil }
+        logger.error("PolicyRepository: CEL rule \(definition.id.uuidString, privacy: .public) does not compile: \(String(describing: error), privacy: .public)")
+        return .rejected(error)
     }
 
     // MARK: - Allowlist mutations
@@ -571,6 +693,15 @@ final class PolicyRepository: @unchecked Sendable {
         saveFeatureFlag(flag)
     }
 
+    var celEngineDecides: Bool {
+        storage.withLock { $0.celEngineDecides }
+    }
+
+    func setCELEngineDecides(_ enabled: Bool) {
+        let flag = FeatureFlag(id: FeatureFlagID.celEngineDecides, name: Self.celEngineDecidesFlagName, enabled: enabled)
+        saveFeatureFlag(flag)
+    }
+
     var advancedModeEnabled: Bool {
         storage.withLock { $0.advancedModeEnabled }
     }
@@ -584,6 +715,7 @@ final class PolicyRepository: @unchecked Sendable {
     fileprivate static let bundleProtectionFlagName = "bundle_protection_enabled"
     fileprivate static let advancedModeFlagName = "advanced_mode_enabled"
     fileprivate static let celShadowModeFlagName = "cel_shadow_mode_enabled"
+    fileprivate static let celEngineDecidesFlagName = "cel_engine_decides"
 
     private func saveFeatureFlag(_ flag: FeatureFlag) {
         persistenceLock.lock()
@@ -722,7 +854,8 @@ final class PolicyRepository: @unchecked Sendable {
                 suspectJailRulesData: encodedSuspectRows(state.pendingSuspectUserJailRules ?? []),
                 suspectBundleUpdaterSignaturesData: encodedSuspectRows(state.pendingSuspectBundleUpdaterSignatures ?? []),
                 suspectDisabledBaselineSigningIDsData: encodedSuspectRows(state.pendingSuspectUserDisabledBaselineSigningIDs ?? []),
-                suspectFeatureFlagsData: encodedSuspectRows(state.pendingSuspectFeatureFlags ?? [])
+                suspectFeatureFlagsData: encodedSuspectRows(state.pendingSuspectFeatureFlags ?? []),
+                suspectCELRulesData: encodedSuspectRows(state.pendingSuspectUserCELRules ?? [])
             )
         }
     }
@@ -739,7 +872,7 @@ final class PolicyRepository: @unchecked Sendable {
                 userAncestorAllowlist: tableReplacement(forSuspect: state.pendingSuspectUserAncestorAllowlist, decision: decision),
                 userQuietList: tableReplacement(forSuspect: state.pendingSuspectUserQuietList, decision: decision),
                 userJailRules: tableReplacement(forSuspect: state.pendingSuspectUserJailRules, decision: decision),
-                userCELRules: .keep,
+                userCELRules: tableReplacement(forSuspect: state.pendingSuspectUserCELRules, decision: decision),
                 bundleUpdaterSignatures: tableReplacement(forSuspect: state.pendingSuspectBundleUpdaterSignatures, decision: decision),
                 userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision),
                 featureFlags: tableReplacement(forSuspect: state.pendingSuspectFeatureFlags, decision: decision)
@@ -764,6 +897,14 @@ final class PolicyRepository: @unchecked Sendable {
         let rules = storage.withLock { $0.userRules }
         guard let data = try? JSONEncoder().encode(rules) else {
             fatalError("PolicyRepository: Failed to encode user rules — this is a bug")
+        }
+        return data as NSData
+    }
+
+    func encodedUserCELRules() -> NSData {
+        let rules = storage.withLock { $0.userCELRules }
+        guard let data = try? JSONEncoder().encode(rules) else {
+            fatalError("PolicyRepository: Failed to encode user CEL rules — this is a bug")
         }
         return data as NSData
     }
@@ -840,6 +981,7 @@ private extension PolicyRepository.State {
         if case .replace(let entries) = resolution.userAncestorAllowlist { userAncestorAllowlist = entries }
         if case .replace(let entries) = resolution.userQuietList { userQuietList = entries }
         if case .replace(let rules) = resolution.userJailRules { userJailRules = rules }
+        if case .replace(let rules) = resolution.userCELRules { userCELRules = rules }
         if case .replace(let signatures) = resolution.bundleUpdaterSignatures { bundleUpdaterSignatures = signatures }
         if case .replace(let signingIDs) = resolution.userDisabledBaselineSigningIDs { userDisabledBaselineSigningIDs = Set(signingIDs) }
         if case .replace(let flags) = resolution.featureFlags { featureFlags = flags }
@@ -848,6 +990,7 @@ private extension PolicyRepository.State {
         pendingSuspectUserAncestorAllowlist = nil
         pendingSuspectUserQuietList = nil
         pendingSuspectUserJailRules = nil
+        pendingSuspectUserCELRules = nil
         pendingSuspectBundleUpdaterSignatures = nil
         pendingSuspectUserDisabledBaselineSigningIDs = nil
         pendingSuspectFeatureFlags = nil

@@ -15,6 +15,7 @@ struct PendingSignatureIssue: Identifiable, Equatable {
     let suspectBundleUpdaterSignatures: [BundleUpdaterSignature]
     let suspectDisabledBaselineSigningIDs: [String]
     let suspectFeatureFlags: [FeatureFlag]
+    let suspectCELRules: [CELRuleDefinition]
 
     /// An older opfilter sends only some of the tables. A table with no data
     /// decodes as empty.
@@ -27,6 +28,7 @@ struct PendingSignatureIssue: Identifiable, Equatable {
         suspectBundleUpdaterSignatures = try decodedRows(notification.suspectBundleUpdaterSignaturesData)
         suspectDisabledBaselineSigningIDs = try decodedRows(notification.suspectDisabledBaselineSigningIDsData)
         suspectFeatureFlags = try decodedRows(notification.suspectFeatureFlagsData)
+        suspectCELRules = try decodedRows(notification.suspectCELRulesData)
     }
 
     var hasSuspectData: Bool {
@@ -38,6 +40,7 @@ struct PendingSignatureIssue: Identifiable, Equatable {
             || !suspectBundleUpdaterSignatures.isEmpty
             || !suspectDisabledBaselineSigningIDs.isEmpty
             || !suspectFeatureFlags.isEmpty
+            || !suspectCELRules.isEmpty
     }
 
     static func == (lhs: PendingSignatureIssue, rhs: PendingSignatureIssue) -> Bool {

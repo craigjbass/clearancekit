@@ -18,4 +18,5 @@ enum FeatureFlagID {
     static let auditLogSensitiveFieldsPublic = UUID(uuidString: "417324FD-D663-4CCF-82C6-73D87B23D64A")!
     static let auditLogAllowDecisionsLogged = UUID(uuidString: "B33E6DF1-3E8F-42FE-9798-E014DF86F3E5")!
     static let mcpQuietListToolsEnabled = UUID(uuidString: "59A860DC-1B9F-489F-B2B9-FB438CC7EAE8")!
+    static let celEngineDecides = UUID(uuidString: "7E6F0FF7-2B6C-456D-884C-B791C37B8B7A")!
 }

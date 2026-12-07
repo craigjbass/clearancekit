@@ -22,6 +22,17 @@ private func makeJailRule() -> JailRule {
 
 private let advancedModeFlag = FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: "advanced_mode_enabled", enabled: true)
 
+private let pamCELRule = CELRuleDefinition(
+    id: UUID(),
+    title: "Protect PAM configuration",
+    ruleDescription: "",
+    mitreTechniqueIDs: [],
+    appliesPath: "/etc/pam.d",
+    appliesCondition: nil,
+    evaluation: "DENY",
+    authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+)
+
 @Suite("SignatureIssueNotification secure coding")
 struct SignatureIssueNotificationCodingTests {
 
@@ -36,7 +47,8 @@ struct SignatureIssueNotificationCodingTests {
             suspectJailRulesData: try json([jailRule]),
             suspectBundleUpdaterSignaturesData: try json([BundleUpdaterSignature]()),
             suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"]),
-            suspectFeatureFlagsData: try json([advancedModeFlag])
+            suspectFeatureFlagsData: try json([advancedModeFlag]),
+            suspectCELRulesData: try json([pamCELRule])
         )
 
         let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
@@ -46,6 +58,7 @@ struct SignatureIssueNotificationCodingTests {
         #expect(issue.suspectJailRules == [jailRule])
         #expect(issue.suspectDisabledBaselineSigningIDs == ["com.apple.finder"])
         #expect(issue.suspectFeatureFlags == [advancedModeFlag])
+        #expect(issue.suspectCELRules == [pamCELRule])
     }
 
     @Test("a notification from an older opfilter decodes with empty new tables")
@@ -66,6 +79,7 @@ struct SignatureIssueNotificationCodingTests {
         #expect(issue.suspectBundleUpdaterSignatures.isEmpty)
         #expect(issue.suspectDisabledBaselineSigningIDs.isEmpty)
         #expect(issue.suspectFeatureFlags.isEmpty)
+        #expect(issue.suspectCELRules.isEmpty)
     }
 
     @Test("an older app decodes a notification from a newer opfilter")
@@ -79,7 +93,8 @@ struct SignatureIssueNotificationCodingTests {
             suspectJailRulesData: try json([makeJailRule()]),
             suspectBundleUpdaterSignaturesData: try json([BundleUpdaterSignature]()),
             suspectDisabledBaselineSigningIDsData: try json(["com.apple.finder"]),
-            suspectFeatureFlagsData: try json([advancedModeFlag])
+            suspectFeatureFlagsData: try json([advancedModeFlag]),
+            suspectCELRulesData: try json([pamCELRule])
         )
         let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
 
@@ -93,6 +108,7 @@ struct SignatureIssueNotificationCodingTests {
     @Test("suspect data that does not decode throws a decoding error", arguments: [
         "suspectJailRulesData",
         "suspectFeatureFlagsData",
+        "suspectCELRulesData",
     ])
     func malformedSuspectDataThrows(coderKey: String) throws {
         let archiver = NSKeyedArchiver(requiringSecureCoding: true)
@@ -116,7 +132,8 @@ struct SignatureIssueNotificationCodingTests {
             suspectJailRulesData: nil,
             suspectBundleUpdaterSignaturesData: nil,
             suspectDisabledBaselineSigningIDsData: nil,
-            suspectFeatureFlagsData: flagsData
+            suspectFeatureFlagsData: flagsData,
+            suspectCELRulesData: nil
         )
         let archive = try NSKeyedArchiver.archivedData(withRootObject: notification, requiringSecureCoding: true)
 

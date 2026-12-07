@@ -21,6 +21,26 @@ extension FAARule {
     }
 }
 
+extension CELRuleDefinition {
+    private static let denyEveryAccess = "DENY"
+
+    /// The applies path stays enforced, but the rule denies every access on
+    /// it, because a tampered table can widen who is allowed. A rule whose
+    /// applies path is not valid fails to compile and is not enforced.
+    var lockedDown: CELRuleDefinition {
+        CELRuleDefinition(
+            id: id,
+            title: title,
+            ruleDescription: ruleDescription,
+            mitreTechniqueIDs: mitreTechniqueIDs,
+            appliesPath: appliesPath,
+            appliesCondition: nil,
+            evaluation: Self.denyEveryAccess,
+            authorizationSessionDuration: authorizationSessionDuration
+        )
+    }
+}
+
 extension JailRule {
     /// The jail stays applied, but its allowed paths are dropped, because a
     /// tampered table can widen where the jailed process may go.
