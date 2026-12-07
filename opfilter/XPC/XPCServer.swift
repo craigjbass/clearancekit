@@ -216,7 +216,13 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func setCELEngineDecides(_ enabled: Bool) -> ServerMutationOutcome {
         guard let context else { return notConfigured("setCELEngineDecides") }
-        context.policyRepository.setCELEngineDecides(enabled)
+        switch context.policyRepository.setCELEngineDecides(enabled) {
+        case .saved:
+            break
+        case .refusedByManagedSetting:
+            celRuleBroadcaster.broadcastCurrentState()
+            return .refusedByManagedSetting
+        }
         applyPolicyToFilter()
         celRuleBroadcaster.broadcastCurrentState()
         return .applied
@@ -661,6 +667,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 .resolved(keeping: context.policyRepository.managedDisabledBaselineSigningIDs())
             let reloadedAuditLogSensitiveFields = context.managedAuditLogSensitiveFieldsLoader.loadWithSync().profileSensitiveFields
             let reloadedAuditLogAllowDecisions = context.managedAuditLogAllowDecisionsLoader.loadWithSync().profileAllowDecisions
+            let reloadedCELEngineManagement = ManagedCELEngineDecidesLoader.loadWithSync().profileManagement
 
             context.policyRepository.resync(
                 managedRules: reloadedRules,
@@ -671,7 +678,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 xprotectEntries: reloadedXProtect,
                 managedDisabledBaselineSigningIDs: reloadedDisabledBaseline,
                 managedAuditLogSensitiveFields: reloadedAuditLogSensitiveFields,
-                managedAuditLogAllowDecisions: reloadedAuditLogAllowDecisions
+                managedAuditLogAllowDecisions: reloadedAuditLogAllowDecisions,
+                managedCELEngineManagement: reloadedCELEngineManagement
             )
 
             applyPolicyToFilter()

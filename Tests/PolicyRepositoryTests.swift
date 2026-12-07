@@ -365,7 +365,8 @@ struct PolicyRepositoryTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: ["com.apple.lsd"],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil
+            managedAuditLogAllowDecisions: nil,
+            managedCELEngineManagement: .userSetting
         )
 
         let signingIDs = repo.mergedAllowlist().map(\.signingID)
@@ -751,7 +752,7 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: FakeDatabase(), managedRules: [initial])
         let replacement = makeRule(prefix: "/after", source: .mdm)
 
-        repo.resync(managedRules: [replacement], managedCELRules: [], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil)
+        repo.resync(managedRules: [replacement], managedCELRules: [], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
 
         let merged = enforcedFAARules(of: repo)
         #expect(!merged.contains { $0.id == initial.id })
@@ -764,7 +765,7 @@ struct PolicyRepositoryTests {
         let replacement = makeQuietEntry(signingID: "after.noisy")
         let repo = PolicyRepository(database: FakeDatabase(), managedQuietList: [initial])
 
-        repo.resync(managedRules: [], managedCELRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil)
+        repo.resync(managedRules: [], managedCELRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
 
         #expect(repo.managedQuietList() == [replacement])
     }
@@ -1353,7 +1354,8 @@ struct PolicyRepositoryAuditLogPrivacyTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil
+            managedAuditLogAllowDecisions: nil,
+            managedCELEngineManagement: .userSetting
         )
 
         #expect(repo.auditLogPrivacySetting().managedSensitiveFields == nil)
@@ -1431,7 +1433,8 @@ struct PolicyRepositoryAuditLogAllowDecisionsTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil
+            managedAuditLogAllowDecisions: nil,
+            managedCELEngineManagement: .userSetting
         )
 
         #expect(repo.auditLogAllowDecisionsSetting().managedAllowDecisions == nil)
@@ -1498,7 +1501,7 @@ struct PolicyRepositoryCELEngineFlagTests {
 
     @Test("setCELEngineDecides(false) writes the row and reads false")
     func setterWritesRowAndReadsFalse() {
-        let change = changeFeatureFlag { $0.setCELEngineDecides(false) }
+        let change = changeFeatureFlag { #expect($0.setCELEngineDecides(false) == .saved) }
 
         #expect(change.savedFlags == [
             existingAdvancedModeFlag,
@@ -1512,6 +1515,68 @@ struct PolicyRepositoryCELEngineFlagTests {
         let fixture = SuspectFeatureFlagsFixture()
 
         #expect(fixture.repository.celEngineDecides)
+    }
+
+    private static let storedEngineOff = FeatureFlag(id: FeatureFlagID.celEngineDecides, name: "cel_engine_decides", enabled: false)
+
+    private func repository(storedFlags: [FeatureFlag], management: CELEngineManagement) -> (repository: PolicyRepository, database: FakeDatabase) {
+        let db = FakeDatabase()
+        db.featureFlagsResult = .ok(storedFlags)
+        return (PolicyRepository(database: db, managedCELEngineManagement: management), db)
+    }
+
+    private func resync(_ repository: PolicyRepository, management: CELEngineManagement) {
+        repository.resync(
+            managedRules: [],
+            managedCELRules: [],
+            managedAllowlist: [],
+            managedQuietList: [],
+            managedJailRules: [],
+            xprotectEntries: [],
+            managedDisabledBaselineSigningIDs: [],
+            managedAuditLogSensitiveFields: nil,
+            managedAuditLogAllowDecisions: nil,
+            managedCELEngineManagement: management
+        )
+    }
+
+    @Test("a profile lock gives celEngineDecides true when the stored flag is false")
+    func profileLockOverridesStoredFalse() {
+        let locked = repository(storedFlags: [Self.storedEngineOff], management: .lockedOnByProfile)
+
+        #expect(locked.repository.celEngineDecides)
+        #expect(locked.repository.celEngineManagement == .lockedOnByProfile)
+    }
+
+    @Test("a profile lock refuses setCELEngineDecides(false) and saves nothing")
+    func profileLockRefusesTurningOff() {
+        let locked = repository(storedFlags: [], management: .lockedOnByProfile)
+
+        let saveResult = locked.repository.setCELEngineDecides(false)
+
+        #expect(saveResult == .refusedByManagedSetting)
+        #expect(locked.database.savedFeatureFlags.isEmpty)
+        #expect(locked.repository.celEngineDecides)
+    }
+
+    @Test("without a profile lock the stored flag decides")
+    func noProfileLockUsesStoredFlag() {
+        let unmanaged = repository(storedFlags: [Self.storedEngineOff], management: .userSetting)
+
+        #expect(unmanaged.repository.celEngineDecides == false)
+        #expect(unmanaged.repository.celEngineManagement == .userSetting)
+    }
+
+    @Test("resync picks up a profile lock that is added and then removed")
+    func resyncPicksUpChangedLock() {
+        let fixture = repository(storedFlags: [Self.storedEngineOff], management: .userSetting)
+
+        resync(fixture.repository, management: .lockedOnByProfile)
+        let decidesWhileLocked = fixture.repository.celEngineDecides
+        resync(fixture.repository, management: .userSetting)
+
+        #expect(decidesWhileLocked)
+        #expect(fixture.repository.celEngineDecides == false)
     }
 }
 
@@ -1705,7 +1770,8 @@ struct PolicyRepositoryCELRuleTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil
+            managedAuditLogAllowDecisions: nil,
+            managedCELEngineManagement: .userSetting
         )
 
         #expect(repo.managedCELRules() == [fromResync])

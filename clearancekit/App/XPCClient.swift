@@ -34,6 +34,7 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var managedCELRules: [CELRuleDefinition] = []
     @Published private(set) var celRuleCompileFailures: [CELRuleCompileFailure] = []
     @Published private(set) var celEngineDecides = true
+    @Published private(set) var celEngineManagement = CELEngineManagement.userSetting
     @Published private(set) var celRuleListAvailability = CELRuleListAvailability.awaitingFirstState
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
@@ -114,6 +115,7 @@ final class XPCClient: NSObject, ObservableObject {
         managedCELRules = []
         celRuleCompileFailures = []
         celEngineDecides = true
+        celEngineManagement = .userSetting
         celRuleListAvailability = .awaitingFirstState
     }
 
@@ -939,6 +941,7 @@ final class XPCClient: NSObject, ObservableObject {
         managedCELRules = managedRules
         celRuleCompileFailures = compileFailures
         celEngineDecides = state.celEngineDecides
+        celEngineManagement = state.celEngineManagement
         celRuleListAvailability = CELRuleListAvailability(readiness: state.readiness)
     }
 

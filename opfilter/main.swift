@@ -139,6 +139,7 @@ let managedAuditLogSensitiveFieldsLoader = ManagedAuditLogSensitiveFieldsLoader(
 let managedAuditLogSensitiveFields = managedAuditLogSensitiveFieldsLoader.load().profileSensitiveFields
 let managedAuditLogAllowDecisionsLoader = ManagedAuditLogAllowDecisionsLoader(preferencesDomain: XPCConstants.managedPreferencesDomain)
 let managedAuditLogAllowDecisions = managedAuditLogAllowDecisionsLoader.load().profileAllowDecisions
+let managedCELEngineManagement = ManagedCELEngineDecidesLoader.load().profileManagement
 let policyRepository = PolicyRepository(
     database: database,
     managedRules: managedRules,
@@ -149,7 +150,8 @@ let policyRepository = PolicyRepository(
     xprotectEntries: xprotectEntries,
     managedDisabledBaselineSigningIDs: managedDisabledBaselineSigningIDs,
     managedAuditLogSensitiveFields: managedAuditLogSensitiveFields,
-    managedAuditLogAllowDecisions: managedAuditLogAllowDecisions
+    managedAuditLogAllowDecisions: managedAuditLogAllowDecisions,
+    managedCELEngineManagement: managedCELEngineManagement
 )
 policyRepositoryReference.withLock { $0 = policyRepository }
 

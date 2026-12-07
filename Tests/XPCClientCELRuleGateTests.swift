@@ -61,6 +61,7 @@ struct XPCClientCELRuleGateTests {
     func listAwaitsFirstState() {
         #expect(client.celRuleListAvailability == .awaitingFirstState)
         #expect(client.celEngineDecides)
+        #expect(client.celEngineManagement == .userSetting)
     }
 
     @Test("a different build marks the CEL rule list as not confirmed")

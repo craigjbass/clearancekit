@@ -249,6 +249,22 @@ struct ContentView: View {
         )
     }
 
+    private var celEngineIsLockedByProfile: Bool {
+        switch xpcClient.celEngineManagement {
+        case .lockedOnByProfile: return true
+        case .userSetting: return false
+        }
+    }
+
+    private var celEngineToggleHelp: String {
+        switch xpcClient.celEngineManagement {
+        case .lockedOnByProfile:
+            return "Your organization manages this setting and keeps the CEL rule engine on."
+        case .userSetting:
+            return "Decide file access with the CEL rule engine. CEL rules are enforced only while this is on. Turning it off needs Touch ID."
+        }
+    }
+
     @ViewBuilder
     private var celEngineToggles: some View {
         switch xpcClient.serviceBuildCompatibility {
@@ -270,9 +286,14 @@ struct ContentView: View {
                     }
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .disabled(settingGate.isWriting || xpcClient.celRuleListAvailability != .received)
-                    .help("Decide file access with the CEL rule engine. CEL rules are enforced only while this is on. Turning it off needs Touch ID.")
+                    .disabled(settingGate.isWriting || xpcClient.celRuleListAvailability != .received || celEngineIsLockedByProfile)
+                    .help(celEngineToggleHelp)
                     Spacer()
+                }
+                if celEngineIsLockedByProfile {
+                    Text("This setting is managed by your organization. The CEL engine always decides.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         case .unknown, .differentBuild:

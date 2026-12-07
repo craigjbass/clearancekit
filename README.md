@@ -345,6 +345,21 @@ When the profile sets the key, the profile value overrides the **Log Allowed Acc
 <true/>
 ```
 
+### CELEngineDecides — keep the CEL rule engine on
+
+Deliver a boolean under the `CELEngineDecides` preference key to keep the CEL rule engine on. The CEL rule engine decides file access and enforces CEL rules.
+
+| Type | Description |
+|------|-------------|
+| bool | `true` keeps the CEL engine on. opfilter refuses a request to turn it off, and the app disables the **CEL engine decides** setting and shows it as managed by your organization. |
+
+A profile can only keep the engine on. `false`, a value that is not a boolean (for example the integer `1`) and an absent key all leave the app setting in force, and its default is on.
+
+```xml
+<key>CELEngineDecides</key>
+<true/>
+```
+
 ### GlobalAncestorAllowlist — ancestor process bypass list
 
 Ancestor allowlist entries bypass all FAAPolicy rules when **any process in the calling chain** — parent, grandparent, and so on — matches the entry. The immediate process identity is irrelevant; what matters is whether an ancestor was trusted.

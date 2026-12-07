@@ -19,6 +19,7 @@ extension CELRuleListState {
         managedRulesData: emptyList,
         compileFailuresData: emptyList,
         celEngineDecides: true,
+        celEngineManagement: .userSetting,
         readiness: .serviceNotConfigured
     )
 
@@ -28,6 +29,7 @@ extension CELRuleListState {
             managedRules: repository.managedCELRules(),
             compileFailures: decidingPolicy.compileFailures,
             celEngineDecides: repository.celEngineDecides,
+            celEngineManagement: repository.celEngineManagement,
             droppingUnencodableRule: { ruleID in
                 logger.fault("CELRuleListState: CEL rule \(ruleID.uuidString, privacy: .public) does not encode, so the CEL rule stream leaves it out")
             }

@@ -9,6 +9,7 @@ enum ServerMutationOutcome: Equatable {
     case duplicateID
     case jailFlagWriteFailed
     case compileFailed
+    case refusedByManagedSetting
 }
 
 extension ServerMutationOutcome {

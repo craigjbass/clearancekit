@@ -63,6 +63,13 @@ public enum CELRuleListReadiness: String {
     case serviceNotConfigured
 }
 
+/// Says whether a configuration profile locks the CEL engine on. With
+/// `lockedOnByProfile`, opfilter refuses to turn the engine off.
+public enum CELEngineManagement: String, Sendable {
+    case userSetting
+    case lockedOnByProfile
+}
+
 /// Encodes each element on its own, so one element that does not encode
 /// (for example a non-finite session duration) cannot stop the rest.
 enum CELRuleJSONArray {
@@ -102,6 +109,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         static let managedRulesData = "managedRulesData"
         static let compileFailuresData = "compileFailuresData"
         static let celEngineDecides = "celEngineDecides"
+        static let celEngineManagement = "celEngineManagement"
         static let readiness = "readiness"
     }
 
@@ -109,6 +117,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
     public let managedRulesData: Data
     public let compileFailuresData: Data
     public let celEngineDecides: Bool
+    public let celEngineManagement: CELEngineManagement
     public let readiness: CELRuleListReadiness
 
     public init(
@@ -116,12 +125,14 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         managedRulesData: Data,
         compileFailuresData: Data,
         celEngineDecides: Bool,
+        celEngineManagement: CELEngineManagement,
         readiness: CELRuleListReadiness
     ) {
         self.userRulesData = userRulesData
         self.managedRulesData = managedRulesData
         self.compileFailuresData = compileFailuresData
         self.celEngineDecides = celEngineDecides
+        self.celEngineManagement = celEngineManagement
         self.readiness = readiness
         super.init()
     }
@@ -134,6 +145,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         managedRules: [CELRuleDefinition],
         compileFailures: [CELRuleCompileFailure],
         celEngineDecides: Bool,
+        celEngineManagement: CELEngineManagement,
         droppingUnencodableRule: (UUID) -> Void
     ) {
         self.init(
@@ -141,6 +153,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
             managedRulesData: CELRuleJSONArray.encoded(managedRules, ruleID: \.id, droppingUnencodable: droppingUnencodableRule),
             compileFailuresData: CELRuleJSONArray.encoded(compileFailures, ruleID: \.ruleID, droppingUnencodable: droppingUnencodableRule),
             celEngineDecides: celEngineDecides,
+            celEngineManagement: celEngineManagement,
             readiness: .configured
         )
     }
@@ -151,6 +164,8 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
             let managedRulesData = coder.decodeObject(of: NSData.self, forKey: Key.managedRulesData) as Data?,
             let compileFailuresData = coder.decodeObject(of: NSData.self, forKey: Key.compileFailuresData) as Data?,
             coder.containsValue(forKey: Key.celEngineDecides),
+            let managementText = coder.decodeObject(of: NSString.self, forKey: Key.celEngineManagement) as String?,
+            let celEngineManagement = CELEngineManagement(rawValue: managementText),
             let readinessText = coder.decodeObject(of: NSString.self, forKey: Key.readiness) as String?,
             let readiness = CELRuleListReadiness(rawValue: readinessText)
         else { return nil }
@@ -158,6 +173,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         self.managedRulesData = managedRulesData
         self.compileFailuresData = compileFailuresData
         self.celEngineDecides = coder.decodeBool(forKey: Key.celEngineDecides)
+        self.celEngineManagement = celEngineManagement
         self.readiness = readiness
         super.init()
     }
@@ -167,6 +183,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         coder.encode(managedRulesData as NSData, forKey: Key.managedRulesData)
         coder.encode(compileFailuresData as NSData, forKey: Key.compileFailuresData)
         coder.encode(celEngineDecides, forKey: Key.celEngineDecides)
+        coder.encode(celEngineManagement.rawValue as NSString, forKey: Key.celEngineManagement)
         coder.encode(readiness.rawValue as NSString, forKey: Key.readiness)
     }
 

@@ -17,6 +17,7 @@ struct CELRuleXPCTypesCodingTests {
             managedRules: [makeDefinition(title: "Managed")],
             compileFailures: [makeCompileFailure(title: "Broken")],
             celEngineDecides: false,
+            celEngineManagement: .lockedOnByProfile,
             droppingUnencodableRule: { _ in }
         )
 
@@ -30,6 +31,7 @@ struct CELRuleXPCTypesCodingTests {
         #expect(try decodedState.decodedManagedRules().map(\.title) == ["Managed"])
         #expect(try decodedState.decodedCompileFailures().map(\.title) == ["Broken"])
         #expect(decodedState.celEngineDecides == false)
+        #expect(decodedState.celEngineManagement == .lockedOnByProfile)
         #expect(decodedState.readiness == .configured)
     }
 
@@ -40,6 +42,7 @@ struct CELRuleXPCTypesCodingTests {
             managedRulesData: Data("[]".utf8),
             compileFailuresData: Data("[]".utf8),
             celEngineDecides: true,
+            celEngineManagement: .userSetting,
             readiness: .serviceNotConfigured
         )
 
@@ -59,6 +62,7 @@ struct CELRuleXPCTypesCodingTests {
             managedRules: [unencodable],
             compileFailures: [],
             celEngineDecides: true,
+            celEngineManagement: .userSetting,
             droppingUnencodableRule: { droppedRuleIDs.append($0) }
         )
 

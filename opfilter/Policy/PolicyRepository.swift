@@ -128,7 +128,10 @@ private extension PolicyRepository.State {
     }
 
     var celEngineDecides: Bool {
-        isFeatureFlagEnabled(FeatureFlagID.celEngineDecides, whenMissing: .on)
+        switch managedCELEngineManagement {
+        case .lockedOnByProfile: return true
+        case .userSetting: return isFeatureFlagEnabled(FeatureFlagID.celEngineDecides, whenMissing: .on)
+        }
     }
 
     var userAuditLogSensitiveFields: AuditLogSensitiveFields {
@@ -202,6 +205,11 @@ enum RuleSaveResult: Equatable {
     case compileFailed(CELError)
 }
 
+enum CELEngineSettingSaveResult: Equatable {
+    case saved
+    case refusedByManagedSetting
+}
+
 enum CELRuleSaveResult: Equatable {
     case saved
     case duplicateID
@@ -239,6 +247,7 @@ final class PolicyRepository: @unchecked Sendable {
         var featureFlags: [FeatureFlag] = []
         var managedAuditLogSensitiveFields: AuditLogSensitiveFields?
         var managedAuditLogAllowDecisions: AuditLogAllowDecisions?
+        var managedCELEngineManagement: CELEngineManagement = .userSetting
         var bundleUpdaterSignatures: [BundleUpdaterSignature] = []
     }
 
@@ -260,7 +269,8 @@ final class PolicyRepository: @unchecked Sendable {
         xprotectEntries: [AllowlistEntry] = [],
         managedDisabledBaselineSigningIDs: Set<String> = [],
         managedAuditLogSensitiveFields: AuditLogSensitiveFields? = nil,
-        managedAuditLogAllowDecisions: AuditLogAllowDecisions? = nil
+        managedAuditLogAllowDecisions: AuditLogAllowDecisions? = nil,
+        managedCELEngineManagement: CELEngineManagement = .userSetting
     ) {
         var initialState = State()
         initialState.managedRules = managedRules
@@ -272,6 +282,7 @@ final class PolicyRepository: @unchecked Sendable {
         initialState.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
         initialState.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
         initialState.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
+        initialState.managedCELEngineManagement = managedCELEngineManagement
 
         // A suspect table stays out of the filter until the GUI resolves the
         // signature issue. Ancestor allowlist entries bypass all policy rules,
@@ -319,7 +330,8 @@ final class PolicyRepository: @unchecked Sendable {
         xprotectEntries: [AllowlistEntry],
         managedDisabledBaselineSigningIDs: Set<String>,
         managedAuditLogSensitiveFields: AuditLogSensitiveFields?,
-        managedAuditLogAllowDecisions: AuditLogAllowDecisions?
+        managedAuditLogAllowDecisions: AuditLogAllowDecisions?,
+        managedCELEngineManagement: CELEngineManagement
     ) {
         storage.withLock {
             $0.managedRules = managedRules
@@ -331,6 +343,7 @@ final class PolicyRepository: @unchecked Sendable {
             $0.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
             $0.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
             $0.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
+            $0.managedCELEngineManagement = managedCELEngineManagement
         }
     }
 
@@ -690,9 +703,18 @@ final class PolicyRepository: @unchecked Sendable {
         storage.withLock { $0.celEngineDecides }
     }
 
-    func setCELEngineDecides(_ enabled: Bool) {
+    var celEngineManagement: CELEngineManagement {
+        storage.withLock { $0.managedCELEngineManagement }
+    }
+
+    func setCELEngineDecides(_ enabled: Bool) -> CELEngineSettingSaveResult {
+        if !enabled && celEngineManagement == .lockedOnByProfile {
+            logger.warning("PolicyRepository: Refusing to turn the CEL engine off — a configuration profile locks it on")
+            return .refusedByManagedSetting
+        }
         let flag = FeatureFlag(id: FeatureFlagID.celEngineDecides, name: Self.celEngineDecidesFlagName, enabled: enabled)
         saveFeatureFlag(flag)
+        return .saved
     }
 
     var advancedModeEnabled: Bool {
