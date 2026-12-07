@@ -39,6 +39,21 @@ struct CELRuleDefinitionCompilerTests {
         #expect(rule.authorizationSessionDuration == Self.sessionDuration)
     }
 
+    @Test("records at compile time which process data the condition and evaluation read",
+          arguments: [
+            (nil, "ALLOW", false, false),
+            ("responsible != null", "ALLOW", false, true),
+            (nil, "responsible == null ? DENY : ALLOW", false, true),
+            ("process.ancestors.exists(ancestor, ancestor.team_id == 'T')", "ALLOW", true, false),
+            (nil, "responsible == null ? DENY : (responsible.ancestors.exists(ancestor, ancestor.team_id == 'T') ? ALLOW : DENY)", true, true),
+          ] as [(String?, String, Bool, Bool)])
+    func recordsReadFlags(appliesCondition: String?, evaluation: String, readsAncestors: Bool, readsResponsible: Bool) throws {
+        let rule = try CELRuleDefinitionCompiler.compile(definition(appliesCondition: appliesCondition, evaluation: evaluation), source: .user).get()
+
+        #expect(rule.readsAncestors == readsAncestors)
+        #expect(rule.readsResponsible == readsResponsible)
+    }
+
     @Test("a relative applies path gives invalidPath")
     func relativeAppliesPathGivesInvalidPath() {
         let compiled = CELRuleDefinitionCompiler.compile(definition(appliesPath: Self.relativePath), source: .user)

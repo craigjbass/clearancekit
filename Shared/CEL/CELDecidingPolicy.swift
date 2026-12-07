@@ -165,18 +165,6 @@ private struct CELDecidingPolicyBuilder {
 }
 
 private extension CELRule {
-    var analyses: [CELAnalysis] {
-        [appliesCondition?.analysis, evaluation.analysis].compactMap { $0 }
-    }
-
-    var readsAncestors: Bool {
-        analyses.contains { $0.readsProcessAncestors || $0.readsResponsibleAncestors }
-    }
-
-    var readsResponsible: Bool {
-        analyses.contains { $0.variablesRead.contains(.responsible) }
-    }
-
     func applies(to path: String, reach: OperationReach) -> Bool {
         if pathIsProtected(path, by: appliesPath) { return true }
         switch reach {
