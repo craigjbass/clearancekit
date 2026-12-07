@@ -17,14 +17,6 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 
 private let jailEnabledFile = URL(fileURLWithPath: "/Library/Application Support/clearancekit/jail-enabled")
 
-enum ServerMutationOutcome: Equatable {
-    case applied
-    case notConfigured
-    case duplicateID
-    case jailFlagWriteFailed
-    case compileFailed
-}
-
 final class XPCServer: NSObject, @unchecked Sendable {
 
     // MARK: - ServerContext
@@ -321,11 +313,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyAddRule(_ rule: FAARule) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyAddRule") }
-        switch context.policyRepository.addRule(rule) {
-        case .saved, .ruleNotFound: break
-        case .duplicateID: return .duplicateID
-        case .compileFailed: return .compileFailed
-        }
+        let outcome = ServerMutationOutcome(ruleSave: context.policyRepository.addRule(rule))
+        guard outcome == .applied else { return outcome }
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
         return .applied
@@ -333,10 +322,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func applyUpdateRule(_ rule: FAARule) -> ServerMutationOutcome {
         guard let context else { return notConfigured("applyUpdateRule") }
-        switch context.policyRepository.updateRule(rule) {
-        case .saved, .ruleNotFound, .duplicateID: break
-        case .compileFailed: return .compileFailed
-        }
+        let outcome = ServerMutationOutcome(ruleSave: context.policyRepository.updateRule(rule))
+        guard outcome == .applied else { return outcome }
         applyPolicyToFilter()
         broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
         return .applied
@@ -817,7 +804,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applyAddRule(rule)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -829,7 +816,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applyUpdateRule(rule)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -837,7 +824,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.applyRemoveRule(ruleID: ruleID as UUID)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -849,7 +836,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applyAddAllowlistEntry(entry)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -857,7 +844,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.applyRemoveAllowlistEntry(entryID: entryID as UUID)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -869,7 +856,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applyAddAncestorAllowlistEntry(entry)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -877,7 +864,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.applyRemoveAncestorAllowlistEntry(entryID: entryID as UUID)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -889,7 +876,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applyAddQuietListEntry(entry)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -897,7 +884,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.applyRemoveQuietListEntry(entryID: entryID as UUID)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -909,7 +896,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applyAddJailRule(rule)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -921,7 +908,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applyUpdateJailRule(rule)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -929,7 +916,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.applyRemoveJailRule(ruleID: ruleID as UUID)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -1084,7 +1071,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.setJailEnabled(enabled)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -1092,7 +1079,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.setMCPEnabled(enabled)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -1100,7 +1087,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.setBundleProtectionEnabled(enabled)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -1108,7 +1095,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.setAdvancedModeEnabled(enabled)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -1116,7 +1103,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         guard let server else { reply(false); return }
         server.serverQueue.async {
             let outcome = server.setCELShadowModeEnabled(enabled)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -1127,7 +1114,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applySaveBundleUpdaterSignatures(signatures)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 
@@ -1138,7 +1125,7 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
         server.serverQueue.async {
             let outcome = server.applySaveUserDisabledBaselineSigningIDs(signingIDs)
-            reply(outcome == .applied)
+            reply(outcome.xpcReply)
         }
     }
 

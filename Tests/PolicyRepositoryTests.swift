@@ -1764,6 +1764,39 @@ struct PolicyRepositoryCELRuleTests {
         #expect(repo.policySources().userCELRules == [suspect])
     }
 
+    @Test("approve of suspect CEL rules leaves out a row whose session duration is not above zero")
+    func approveLeavesOutRowWithZeroSessionDuration() {
+        let valid = makeCELRule()
+        let zeroDuration = makeCELRule(authorizationSessionDuration: 0)
+        let db = FakeDatabase()
+        db.userCELRulesResult = .suspect([valid, zeroDuration])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(db.savedResolutions.first?.userCELRules == .replace([valid]))
+        #expect(db.savedCELRules == [valid])
+        #expect(repo.userCELRules() == [valid])
+        #expect(repo.policySources().userCELRules == [valid])
+    }
+
+    @Test("approve of suspect CEL rules that all fail the save check saves an empty table")
+    func approveOfOnlyRejectedRowsSavesEmptyTable() {
+        let db = FakeDatabase()
+        db.userCELRulesResult = .suspect([
+            makeCELRule(authorizationSessionDuration: -5),
+            makeCELRule(evaluation: "true"),
+        ])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(db.savedResolutions.first?.userCELRules == .replace([]))
+        #expect(repo.userCELRules().isEmpty)
+        #expect(repo.policySources().userCELRules.isEmpty)
+        #expect(repo.hasPendingSignatureIssue == false)
+    }
+
     @Test("reject of suspect CEL rules writes an empty table")
     func rejectOfSuspectCELRulesWritesEmptyTable() {
         let db = FakeDatabase()

@@ -865,6 +865,9 @@ final class PolicyRepository: @unchecked Sendable {
     func resolveSignatureIssue(_ decision: SignatureIssueDecision) {
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
+        let suspectCELRules = storage.withLock { $0.pendingSuspectUserCELRules }.map { rows in
+            Self.celRulesToRestore(from: rows, decision: decision)
+        }
         let resolution = storage.withLock { state -> SignatureIssueResolution in
             let resolution = SignatureIssueResolution(
                 userRules: tableReplacement(forSuspect: state.pendingSuspectUserRules, decision: decision),
@@ -872,7 +875,7 @@ final class PolicyRepository: @unchecked Sendable {
                 userAncestorAllowlist: tableReplacement(forSuspect: state.pendingSuspectUserAncestorAllowlist, decision: decision),
                 userQuietList: tableReplacement(forSuspect: state.pendingSuspectUserQuietList, decision: decision),
                 userJailRules: tableReplacement(forSuspect: state.pendingSuspectUserJailRules, decision: decision),
-                userCELRules: tableReplacement(forSuspect: state.pendingSuspectUserCELRules, decision: decision),
+                userCELRules: tableReplacement(forSuspect: suspectCELRules, decision: decision),
                 bundleUpdaterSignatures: tableReplacement(forSuspect: state.pendingSuspectBundleUpdaterSignatures, decision: decision),
                 userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision),
                 featureFlags: tableReplacement(forSuspect: state.pendingSuspectFeatureFlags, decision: decision)
@@ -881,6 +884,21 @@ final class PolicyRepository: @unchecked Sendable {
             return resolution
         }
         database.saveSignatureIssueResolution(resolution)
+    }
+
+    /// A suspect CEL rule passes the same check as a new save before approve
+    /// restores it. A rule that fails the check is not restored.
+    private static func celRulesToRestore(from suspectRows: [CELRuleDefinition], decision: SignatureIssueDecision) -> [CELRuleDefinition] {
+        switch decision {
+        case .reject:
+            return suspectRows
+        case .approve:
+            return suspectRows.filter { definition in
+                guard rejection(of: definition) != nil else { return true }
+                logger.error("PolicyRepository: Not restoring suspect CEL rule \(definition.id.uuidString, privacy: .public) because it fails the save check")
+                return false
+            }
+        }
     }
 
     // MARK: - Encoded views for broadcasting
