@@ -95,6 +95,27 @@ struct EnforcedPolicyTests {
         #expect(policy.rules == [rule])
     }
 
+    @Test("make with decides gives the CEL policy, with doesNotDecide the FAARules of the same build")
+    func makeFollowsTheEngineFlagForOneBuild() {
+        let rule = FAARule(protectedPathPrefix: "/protected")
+        let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
+
+        let flagOn = EnforcedPolicy.make(decidingPolicy, setting: CELEngineSetting(celEngineDecides: true))
+        let flagOff = EnforcedPolicy.make(decidingPolicy, setting: CELEngineSetting(celEngineDecides: false))
+
+        guard case .cel(let enforced) = flagOn else {
+            Issue.record("expected the CEL policy, got \(flagOn)")
+            return
+        }
+        guard case .currentEngine(let rules) = flagOff else {
+            Issue.record("expected the current engine, got \(flagOff)")
+            return
+        }
+        #expect(enforced.policy.rules.map(\.id) == decidingPolicy.policy.rules.map(\.id))
+        #expect(rules == decidingPolicy.faaRules)
+        #expect(rules == [rule])
+    }
+
     @Test("mute patterns include CEL applies paths only when CEL decides")
     func mutePatternsIncludeCELAppliesPathsOnlyWhenCELDecides() {
         let decidingPolicy = deciding(userRules: [FAARule(protectedPathPrefix: "/protected")], userCELRules: [definition("/cel-only")])

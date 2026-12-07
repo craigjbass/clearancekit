@@ -8,6 +8,10 @@ import Foundation
 enum CELEngineSetting {
     case decides
     case doesNotDecide
+
+    init(celEngineDecides: Bool) {
+        self = celEngineDecides ? .decides : .doesNotDecide
+    }
 }
 
 struct DroppedEventRule: Equatable {

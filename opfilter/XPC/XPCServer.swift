@@ -47,6 +47,9 @@ final class XPCServer: NSObject, @unchecked Sendable {
     /// without waiting for the serverQueue dispatch to complete.
     private let contextLock = OSAllocatedUnfairLock<ServerContext?>(initialState: nil)
     private var context: ServerContext? { contextLock.withLock { $0 } }
+    /// The deciding policy that the filter enforces. The CEL rule list state
+    /// reads its compile failures from any queue.
+    private let decidingPolicyLock = OSAllocatedUnfairLock<CELDecidingPolicy?>(initialState: nil)
     fileprivate var contextForProxy: ServerContext? { context }
 
     // MARK: - Init
@@ -75,8 +78,10 @@ final class XPCServer: NSObject, @unchecked Sendable {
     }
 
     /// Called once all dependencies are initialised. Sets the server context and
-    /// pushes the initial policy snapshot to any GUI clients that connected early.
-    func configure(_ context: ServerContext) {
+    /// the initial deciding policy, then pushes the initial policy snapshot to any
+    /// GUI clients that connected early.
+    func configure(_ context: ServerContext, initialDecidingPolicy: CELDecidingPolicy) {
+        decidingPolicyLock.withLock { $0 = initialDecidingPolicy }
         contextLock.withLock { $0 = context }
         serverQueue.async { [self] in
             broadcaster.broadcastToAllClients { [self] proxy in
@@ -226,10 +231,32 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     // MARK: - Filter application
 
+    func currentDecidingPolicy() -> CELDecidingPolicy? {
+        decidingPolicyLock.withLock { $0 }
+    }
+
+    /// Compiles the deciding policy from the stored rules and applies it.
     func applyPolicyToFilter() {
         guard let context else { return logNotConfigured("applyPolicyToFilter") }
-        context.adapter.updatePolicy(context.policyRepository.mergedRules())
-        context.celShadowEvaluator.policyChanged(context.faaInteractor.currentPolicy().rules)
+        applyPolicyToFilter(CELDecidingPolicy(context.policyRepository.policySources()))
+    }
+
+    /// Stores the deciding policy, then gives the filter the policy of the
+    /// engine that the `cel_engine_decides` flag selects.
+    func applyPolicyToFilter(_ decidingPolicy: CELDecidingPolicy) {
+        guard let context else { return logNotConfigured("applyPolicyToFilter") }
+        decidingPolicyLock.withLock { $0 = decidingPolicy }
+        logCompileFailures(decidingPolicy.compileFailures)
+        let setting = CELEngineSetting(celEngineDecides: context.policyRepository.celEngineDecides)
+        let policy = EnforcedPolicy.make(decidingPolicy, setting: setting)
+        context.adapter.updatePolicy(policy)
+        context.celShadowEvaluator.policyChanged(policy.rules)
+    }
+
+    private func logCompileFailures(_ failures: [CELRuleCompileFailure]) {
+        for failure in failures {
+            logger.error("XPCServer: rule \(failure.ruleID.uuidString, privacy: .public) (\(failure.source.rawValue, privacy: .public)) on \(failure.appliesPath, privacy: .public) failed to compile, enforcement \(String(describing: failure.enforcement), privacy: .public): \(failure.errorText, privacy: .public)")
+        }
     }
 
     func applyAllowlistToFilter() {

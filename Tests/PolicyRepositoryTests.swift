@@ -1740,11 +1740,27 @@ struct PolicyRepositoryCELRuleTests {
         db.userCELRulesResult = .ok([unencodable, kept])
         let repo = PolicyRepository(database: db, managedCELRules: [unencodable])
 
-        let state = CELRuleListState.current(from: repo)
+        let state = CELRuleListState.current(from: repo, enforcing: CELDecidingPolicy(repo.policySources()))
 
         #expect(try state.decodedUserRules() == [kept])
         #expect(try state.decodedManagedRules().isEmpty)
         #expect(state.readiness == .configured)
+    }
+
+    @Test("the CEL rule list state lists the compile failures of the deciding policy, FAARule failures included")
+    func celRuleListStateListsDecidingPolicyCompileFailures() throws {
+        let brokenCELRule = makeCELRule(appliesCondition: nil, evaluation: "DENY +")
+        let tooLong = makeRuleWithTooLongCELSource()
+        let db = FakeDatabase()
+        db.userCELRulesResult = .ok([brokenCELRule])
+        db.userRulesResult = .ok([tooLong])
+        let repo = PolicyRepository(database: db)
+        let decidingPolicy = CELDecidingPolicy(repo.policySources())
+
+        let state = CELRuleListState.current(from: repo, enforcing: decidingPolicy)
+
+        #expect(try state.decodedCompileFailures() == decidingPolicy.compileFailures)
+        #expect(try state.decodedCompileFailures().map(\.ruleID) == [tooLong.id, brokenCELRule.id])
     }
 
     @Test("suspect user CEL rules enter the policy sources locked down")

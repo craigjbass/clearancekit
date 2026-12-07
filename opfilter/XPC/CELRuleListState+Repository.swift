@@ -22,15 +22,11 @@ extension CELRuleListState {
         readiness: .serviceNotConfigured
     )
 
-    static func current(from repository: PolicyRepository) -> CELRuleListState {
-        let managedRules = repository.managedCELRules()
-        let userRules = repository.userCELRules()
-        let compileFailures = CELRuleDefinitionCompiler.compileFailures(of: managedRules, source: .mdm)
-            + CELRuleDefinitionCompiler.compileFailures(of: userRules, source: .user)
-        return CELRuleListState(
-            userRules: userRules,
-            managedRules: managedRules,
-            compileFailures: compileFailures,
+    static func current(from repository: PolicyRepository, enforcing decidingPolicy: CELDecidingPolicy) -> CELRuleListState {
+        CELRuleListState(
+            userRules: repository.userCELRules(),
+            managedRules: repository.managedCELRules(),
+            compileFailures: decidingPolicy.compileFailures,
             celEngineDecides: repository.celEngineDecides,
             droppingUnencodableRule: { ruleID in
                 logger.fault("CELRuleListState: CEL rule \(ruleID.uuidString, privacy: .public) does not encode, so the CEL rule stream leaves it out")

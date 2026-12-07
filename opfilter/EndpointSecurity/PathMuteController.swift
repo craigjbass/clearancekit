@@ -75,16 +75,16 @@ final class PathMuteController: @unchecked Sendable {
         self.currentTime = currentTime
     }
 
-    func start(client: OpaquePointer, rules: [FAARule]) {
+    func start(client: OpaquePointer, patterns: [String]) {
         state.withLockUnchecked { $0.client = client }
-        updatePolicy(rules)
+        updatePolicy(patterns: patterns)
     }
 
-    /// Mutes each permanent pattern and rule up to its first wildcard at once,
-    /// then schedules the expansion. The broad mute covers the patterns while
-    /// the directories are listed.
-    func updatePolicy(_ rules: [FAARule]) {
-        let patterns = permanentPatterns + rules.map(\.protectedPathPrefix)
+    /// Mutes each permanent pattern and policy pattern up to its first wildcard
+    /// at once, then schedules the expansion. The broad mute covers the patterns
+    /// while the directories are listed.
+    func updatePolicy(patterns policyPatterns: [String]) {
+        let patterns = permanentPatterns + policyPatterns
         state.withLockUnchecked { state in
             state.patterns = patterns
             state.expandablePatterns = patterns.filter { wildcardWatchDirectory(for: $0) != nil }

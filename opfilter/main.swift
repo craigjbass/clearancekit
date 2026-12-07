@@ -96,13 +96,17 @@ let celShadowBroadcaster = CELShadowMismatchBroadcaster(
     compileFailureSnapshot: { celShadowEvaluatorReference.withLock { $0 }?.compileFailures() ?? [] }
 )
 
-// The repository is built after the server, and a GUI client can begin the CEL
-// rule stream while start-up runs. The stream reads the repository through this
-// lock; configure(_:) broadcasts the stored state once the repository is set.
+// The repository and the deciding policy are built after the server, and a GUI
+// client can begin the CEL rule stream while start-up runs. The stream reads the
+// repository through this lock and the deciding policy through the server;
+// configure(_:initialDecidingPolicy:) broadcasts the stored state once both are set.
 let policyRepositoryReference = OSAllocatedUnfairLock<PolicyRepository?>(initialState: nil)
 let celRuleBroadcaster = CELRuleBroadcaster(stateSnapshot: {
-    guard let repository = policyRepositoryReference.withLock({ $0 }) else { return CELRuleListState.notConfigured }
-    return CELRuleListState.current(from: repository)
+    guard let repository = policyRepositoryReference.withLock({ $0 }),
+          let decidingPolicy = serverHolder.server?.currentDecidingPolicy() else {
+        return CELRuleListState.notConfigured
+    }
+    return CELRuleListState.current(from: repository, enforcing: decidingPolicy)
 })
 
 let server = XPCServer(
@@ -279,6 +283,12 @@ let jailAdapter = ESJailAdapter(
     jailCascadeQueue: jailCascadeQueue
 )
 
+let initialDecidingPolicy = CELDecidingPolicy(policyRepository.policySources())
+let initialPolicy = EnforcedPolicy.make(
+    initialDecidingPolicy,
+    setting: CELEngineSetting(celEngineDecides: policyRepository.celEngineDecides)
+)
+
 server.configure(XPCServer.ServerContext(
     processTree: processTree,
     policyRepository: policyRepository,
@@ -289,15 +299,14 @@ server.configure(XPCServer.ServerContext(
     jailAdapter: jailAdapter,
     managedAuditLogSensitiveFieldsLoader: managedAuditLogSensitiveFieldsLoader,
     managedAuditLogAllowDecisionsLoader: managedAuditLogAllowDecisionsLoader
-))
+), initialDecidingPolicy: initialDecidingPolicy)
 
 tamperResistanceAdapter.start()
 
-let initialRules = policyRepository.mergedRules()
 server.startJailAdapterIfEnabled()
 jailAdapter.startSweepTimer()
-adapter.start(initialRules: initialRules, onXProtectChanged: { server.handleXProtectChange() })
-server.applyPolicyToFilter()
+adapter.start(initialPolicy: initialPolicy, onXProtectChanged: { server.handleXProtectChange() })
+server.applyPolicyToFilter(initialDecidingPolicy)
 server.applyAllowlistToFilter()
 server.applyJailRulesToFilter()
 

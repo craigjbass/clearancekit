@@ -38,7 +38,7 @@ struct PathMuteControllerTests {
     func startMutesExpansionsAndWatchesWildcardDirectory() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice", "bob"])])
 
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
 
         #expect(api.mutedEvents(prefix: "/Users/alice/Library/Mail") == policyEvents)
         #expect(api.mutedEvents(prefix: "/Users/bob/Library/Mail") == policyEvents)
@@ -53,7 +53,7 @@ struct PathMuteControllerTests {
         var eventsMutedOnUsersDuringListing: Set<es_event_type_t> = []
         fileSystem.onList = { _ in eventsMutedOnUsersDuringListing = api.mutedEvents(prefix: "/Users") }
 
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
 
         #expect(eventsMutedOnUsersDuringListing == policyEvents)
     }
@@ -61,7 +61,7 @@ struct PathMuteControllerTests {
     @Test("a new entry in the wildcard directory mutes its expansion")
     func newEntryMutesItsExpansion() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
 
         let outcome = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
 
@@ -72,7 +72,7 @@ struct PathMuteControllerTests {
     @Test("a change that adds no new expansion makes no ES call")
     func changeWithoutNewExpansionMakesNoCall() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         let callCountBefore = api.calls.count
 
         let outcome = controller.recordNamespaceChange(at: "/Users/alice/Documents/report.txt", completesBy: completesLater)
@@ -84,7 +84,7 @@ struct PathMuteControllerTests {
     @Test("refresh keeps an expansion recorded while the directories are listed")
     func refreshKeepsExpansionRecordedDuringListing() {
         let (api, fileSystem, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         fileSystem.onList = { _ in
             fileSystem.onList = nil
             _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
@@ -98,7 +98,7 @@ struct PathMuteControllerTests {
     @Test("refresh removes an expansion whose operation completed before the listing and that the listing does not confirm")
     func refreshRemovesUnconfirmedEarlierExpansion() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
         clock.now = completesLater + 1
 
@@ -111,10 +111,10 @@ struct PathMuteControllerTests {
     @Test("refresh is discarded when the policy changes while the directories are listed")
     func refreshDiscardedWhenPolicyChangesDuringListing() {
         let (api, fileSystem, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         fileSystem.onList = { _ in
             fileSystem.onList = nil
-            controller.updatePolicy([FAARule(protectedPathPrefix: "/opt/secret")])
+            controller.updatePolicy(patterns: ["/opt/secret"])
         }
 
         controller.refreshExpansions()
@@ -126,10 +126,10 @@ struct PathMuteControllerTests {
     @Test("every unmute follows every mute in one change")
     func unmutesFollowMutes() {
         let (api, _, controller) = makeController(listings: [:])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/opt/old")])
+        controller.start(client: api.client, patterns: ["/opt/old"])
         api.calls.removeAll()
 
-        controller.updatePolicy([FAARule(protectedPathPrefix: "/opt/new")])
+        controller.updatePolicy(patterns: ["/opt/new"])
 
         let lastMuteIndex = api.calls.lastIndex { $0.action == .mute }
         let firstUnmuteIndex = api.calls.firstIndex { $0.action == .unmute }
@@ -139,10 +139,64 @@ struct PathMuteControllerTests {
         #expect(api.mutedEvents(prefix: "/opt/old").isEmpty)
     }
 
+    @Test("updatePolicy mutes a CEL applies path")
+    func updatePolicyMutesCELAppliesPath() {
+        let (celAPI, _, celController) = makeController(listings: [:])
+        let (faaAPI, _, faaController) = makeController(listings: [:])
+        celController.start(client: celAPI.client, patterns: [])
+        faaController.start(client: faaAPI.client, patterns: [])
+
+        celController.updatePolicy(patterns: ["/opt/cel-only"])
+        faaController.updatePolicy(patterns: [FAARule(protectedPathPrefix: "/opt/cel-only")].map(\.protectedPathPrefix))
+
+        #expect(celAPI.mutedEvents(prefix: "/opt/cel-only") == policyEvents)
+        #expect(celAPI.muted == faaAPI.muted)
+    }
+
+    @Test("the CEL engine mute set covers CEL applies paths and deny-all paths, and the current engine mute set covers FAARule paths only")
+    func muteSetFollowsEnforcedPolicy() {
+        let decidingPolicy = CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [celDefinition(appliesPath: "", evaluation: "DENY")],
+            userRules: [FAARule(protectedPathPrefix: "/opt/protected")],
+            userCELRules: [
+                celDefinition(appliesPath: "/opt/cel-only", evaluation: "DENY"),
+                celDefinition(appliesPath: "/opt/broken", evaluation: "DENY +"),
+            ]
+        ))
+        let (celAPI, _, celController) = makeController(listings: [:])
+        let (currentAPI, _, currentController) = makeController(listings: [:])
+
+        celController.start(client: celAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, setting: .decides).mutePatterns)
+        currentController.start(client: currentAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, setting: .doesNotDecide).mutePatterns)
+
+        #expect(celAPI.mutedEvents(prefix: "/opt/protected") == policyEvents)
+        #expect(celAPI.mutedEvents(prefix: "/opt/cel-only") == policyEvents)
+        #expect(celAPI.mutedEvents(prefix: "/opt/broken") == policyEvents)
+        #expect(celAPI.mutedEvents(prefix: "").isEmpty)
+        #expect(currentAPI.mutedEvents(prefix: "/opt/protected") == policyEvents)
+        #expect(currentAPI.mutedEvents(prefix: "/opt/cel-only").isEmpty)
+        #expect(currentAPI.mutedEvents(prefix: "/opt/broken").isEmpty)
+    }
+
+    private func celDefinition(appliesPath: String, evaluation: String) -> CELRuleDefinition {
+        CELRuleDefinition(
+            id: UUID(),
+            title: "A CEL rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: appliesPath,
+            appliesCondition: nil,
+            evaluation: evaluation,
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        )
+    }
+
     @Test("ending discovery keeps the namespace watch on the same directory")
     func endingDiscoveryKeepsNamespaceWatch() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
 
         controller.setDiscoveryPaths(["/Users"])
         let eventsDuringDiscovery = api.mutedEvents(prefix: "/Users")
@@ -157,10 +211,10 @@ struct PathMuteControllerTests {
         let processExecution = MutedEventTypes.processExecution
         let root = MuteTarget(path: "/", kind: .prefix)
         let (api, _, controller) = makeController(listings: [:], permanentSelection: [root: processExecution])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/")])
+        controller.start(client: api.client, patterns: ["/"])
         #expect(api.mutedEvents(prefix: "/") == processExecution.union(policyEvents))
 
-        controller.updatePolicy([])
+        controller.updatePolicy(patterns: [])
 
         #expect(api.mutedEvents(prefix: "/") == processExecution)
     }
@@ -180,7 +234,7 @@ extension PathMuteControllerTests {
     func permanentScopeMutesBundleFolders() {
         let (api, controller) = makePermanentScopeController(users: ["alice"])
 
-        controller.start(client: api.client, rules: [])
+        controller.start(client: api.client, patterns: [])
 
         #expect(api.mutedEvents(prefix: "/Applications") == policyEvents)
         #expect(api.mutedEvents(prefix: "/Users/alice/Applications") == policyEvents)
@@ -191,7 +245,7 @@ extension PathMuteControllerTests {
     @Test("a user folder created after start mutes its Applications folder")
     func userFolderCreatedAfterStartMutesItsApplicationsFolder() {
         let (api, controller) = makePermanentScopeController(users: ["alice"])
-        controller.start(client: api.client, rules: [])
+        controller.start(client: api.client, patterns: [])
 
         let outcome = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
 
@@ -206,10 +260,10 @@ extension PathMuteControllerTests {
             permanentSelection: PermanentMuteScope.selection,
             permanentPatterns: PermanentMuteScope.patterns
         )
-        controller.start(client: api.client, rules: [])
+        controller.start(client: api.client, patterns: [])
         fileSystem.listings["/Users"] = .entries(["alice", "carol"])
 
-        controller.updatePolicy([])
+        controller.updatePolicy(patterns: [])
 
         #expect(api.mutedEvents(prefix: "/Users/carol/Applications") == policyEvents)
         #expect(api.mutedEvents(prefix: "/Users/alice/Applications") == policyEvents)
@@ -221,7 +275,7 @@ extension PathMuteControllerTests {
     @Test("refresh keeps an expansion whose operation can still complete after the listing starts")
     func refreshKeepsExpansionOfOperationNotYetComplete() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
         clock.now = completesLater - 1
 
@@ -233,7 +287,7 @@ extension PathMuteControllerTests {
     @Test("refresh that keeps an expansion schedules another deferred refresh")
     func refreshKeepingExpansionSchedulesAnotherRefresh() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
         clock.now = completesLater - 1
 
@@ -245,7 +299,7 @@ extension PathMuteControllerTests {
     @Test("a second change for a recorded entry keeps the expansion until the later operation completes")
     func secondChangeExtendsRecordedExpansion() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
         let outcome = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater * 2)
         clock.now = completesLater + 1
@@ -260,7 +314,7 @@ extension PathMuteControllerTests {
     func missingDirectoryAboveWildcardKeepsLiteralParents() {
         let (api, _, controller) = makeController(listings: [:])
 
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/a/b/*/c")])
+        controller.start(client: api.client, patterns: ["/a/b/*/c"])
 
         #expect(api.mutedEvents(literal: "/a") == policyEvents)
         #expect(api.mutedEvents(literal: "/") == policyEvents)
@@ -272,7 +326,7 @@ extension PathMuteControllerTests {
     @Test("deferred refresh requests made before the refresh runs schedule one refresh")
     func deferredRefreshRequestsCoalesce() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
 
         controller.requestDeferredRefresh()
         controller.requestDeferredRefresh()
@@ -283,7 +337,7 @@ extension PathMuteControllerTests {
     @Test("a deferred refresh narrows recorded expansions to the listing")
     func deferredRefreshNarrowsRecordedExpansions() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         _ = controller.recordNamespaceChange(at: "/Users/carol", completesBy: completesLater)
         controller.requestDeferredRefresh()
         clock.now = completesLater + 1
@@ -296,7 +350,7 @@ extension PathMuteControllerTests {
     @Test("a request made after a deferred refresh starts schedules another refresh")
     func requestAfterDeferredRefreshStartsSchedulesAnother() {
         let (api, _, controller) = makeController(listings: ["/Users": .entries(["alice"])])
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/*/Library/Mail")])
+        controller.start(client: api.client, patterns: ["/Users/*/Library/Mail"])
         controller.requestDeferredRefresh()
         deferredScheduler.runAll()
 
@@ -328,12 +382,12 @@ struct PathMuteControllerFailedCallTests {
     func failedMuteIsTriedAgain() {
         let api = FakeEndpointSecurityAPI()
         let controller = makeController(api: api)
-        let rules = [FAARule(protectedPathPrefix: "/Users/alice/.ssh")]
+        let patterns = ["/Users/alice/.ssh"]
         api.pathsThatFailToMute = ["/Users/alice/.ssh"]
-        controller.start(client: api.client, rules: rules)
+        controller.start(client: api.client, patterns: patterns)
         api.pathsThatFailToMute = []
 
-        controller.updatePolicy(rules)
+        controller.updatePolicy(patterns: patterns)
 
         #expect(api.mutedEvents(prefix: "/Users/alice/.ssh") == policyEvents)
     }
@@ -342,12 +396,12 @@ struct PathMuteControllerFailedCallTests {
     func failedUnmuteIsTriedAgain() {
         let api = FakeEndpointSecurityAPI()
         let controller = makeController(api: api)
-        controller.start(client: api.client, rules: [FAARule(protectedPathPrefix: "/Users/alice/.ssh")])
+        controller.start(client: api.client, patterns: ["/Users/alice/.ssh"])
         api.pathsThatFailToUnmute = ["/Users/alice/.ssh"]
-        controller.updatePolicy([])
+        controller.updatePolicy(patterns: [])
         api.pathsThatFailToUnmute = []
 
-        controller.updatePolicy([])
+        controller.updatePolicy(patterns: [])
 
         #expect(api.mutedEvents(prefix: "/Users/alice/.ssh") == [])
     }
@@ -454,7 +508,7 @@ private final class FakeEndpointSecurityAPI: EndpointSecurityAPI {
     var calls: [Call] = []
     var pathsThatFailToMute: Set<String> = []
     var pathsThatFailToUnmute: Set<String> = []
-    private var muted: MuteSelection = [:]
+    private(set) var muted: MuteSelection = [:]
 
     func mutedEvents(prefix path: String) -> Set<es_event_type_t> {
         muted[MuteTarget(path: path, kind: .prefix)] ?? []

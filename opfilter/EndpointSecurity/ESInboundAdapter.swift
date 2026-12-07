@@ -26,7 +26,7 @@ final class ESInboundAdapter {
         self.esAdapterQueue = esAdapterQueue
     }
 
-    func start(initialRules: [FAARule], onXProtectChanged: @escaping () -> Void) {
+    func start(initialPolicy: EnforcedPolicy, onXProtectChanged: @escaping () -> Void) {
         let interactor = self.interactor
         let esAdapterQueue = self.esAdapterQueue
         let pathMuteController = self.pathMuteController
@@ -99,7 +99,7 @@ final class ESInboundAdapter {
             logger.fault("Failed to invert target-path muting — muting the protected paths would stop their events")
             exit(EXIT_FAILURE)
         }
-        pathMuteController.start(client: client!, rules: initialRules)
+        pathMuteController.start(client: client!, patterns: initialPolicy.mutePatterns)
 
         let eventTypes = ESInboundEventKind.subscribedEventTypes
         guard es_subscribe(client!, eventTypes, UInt32(eventTypes.count)) == ES_RETURN_SUCCESS else {
@@ -109,13 +109,13 @@ final class ESInboundAdapter {
     }
 
     /// Applies an updated policy: updates the muted targets, updates the
-    /// interactor's rule set, then clears the ES authorization cache.
-    /// The clear comes last: an event evaluated with the old rules before the
+    /// interactor's policy, then clears the ES authorization cache.
+    /// The clear comes last: an event evaluated with the old policy before the
     /// update would otherwise leave its cacheable allow in the cache.
-    func updatePolicy(_ rules: [FAARule]) {
+    func updatePolicy(_ policy: EnforcedPolicy) {
         guard let client else { return }
-        pathMuteController.updatePolicy(rules)
-        interactor.updatePolicy(.currentEngine(rules))
+        pathMuteController.updatePolicy(patterns: policy.mutePatterns)
+        interactor.updatePolicy(policy)
         checkCacheClear(es_clear_cache(client), client: .fileAccess)
     }
 
