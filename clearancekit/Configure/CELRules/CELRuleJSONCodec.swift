@@ -1,0 +1,222 @@
+import Foundation
+
+enum CELRuleJSONCodec {
+    private enum Field {
+        static let id = "id"
+        static let title = "title"
+        static let description = "description"
+        static let mitre = "mitre"
+        static let applies = "applies"
+        static let appliesPath = "applies.path"
+        static let appliesWhen = "applies.when"
+        static let evaluate = "evaluate"
+        static let authorizationSessionSeconds = "authorizationSessionSeconds"
+        static let document = "$"
+    }
+
+    private enum Key {
+        static let path = "path"
+        static let when = "when"
+    }
+
+    private static let topLevelKeys: Set<String> = [
+        Field.id, Field.title, Field.description, Field.mitre, Field.applies, Field.evaluate, Field.authorizationSessionSeconds
+    ]
+    private static let appliesKeys: Set<String> = [Key.path, Key.when]
+    private static let maximumNestingDepth = 32
+    private static let defaultDescription = ""
+    private static let syntaxErrorIndexKey = "NSJSONSerializationErrorIndex"
+
+    static func decode(_ text: String) -> Result<CELRuleDefinition, CELRuleJSONError> {
+        parse(text)
+            .flatMap(checkDuplicates(in: text))
+            .flatMap(requireObject(at: Field.document))
+            .flatMap(checkUnknownKeys)
+            .flatMap(buildDefinition)
+            .flatMap(compileChecked)
+    }
+
+    static func encode(_ definition: CELRuleDefinition) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN")
+        guard let data = try? encoder.encode(UserDocument(definition)) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private struct UserDocument: Encodable {
+        struct Applies: Encodable {
+            let path: String
+            let when: String?
+        }
+
+        let id: String
+        let title: String
+        let description: String
+        let mitre: [String]
+        let applies: Applies
+        let evaluate: String
+        let authorizationSessionSeconds: Double
+
+        init(_ definition: CELRuleDefinition) {
+            id = definition.id.uuidString
+            title = definition.title
+            description = definition.ruleDescription
+            mitre = definition.mitreTechniqueIDs.map(\.identifier)
+            applies = Applies(path: definition.appliesPath, when: definition.appliesCondition)
+            evaluate = definition.evaluation
+            authorizationSessionSeconds = definition.authorizationSessionDuration
+        }
+    }
+
+    // MARK: Syntax
+
+    private static func parse(_ text: String) -> Result<Any, CELRuleJSONError> {
+        let data = Data(text.utf8)
+        if let offset = CELRuleJSONKeyScanner.offsetExceedingNestingLimit(maximumNestingDepth, in: text) {
+            let position = lineAndColumn(of: offset, in: data)
+            return .failure(.syntax(line: position.line, column: position.column, message: "The JSON nests deeper than \(maximumNestingDepth) levels."))
+        }
+        do {
+            return .success(try JSONSerialization.jsonObject(with: data))
+        } catch let error as NSError {
+            let offset = (error.userInfo[syntaxErrorIndexKey] as? Int) ?? data.count
+            let position = lineAndColumn(of: offset, in: data)
+            return .failure(.syntax(line: position.line, column: position.column, message: error.localizedDescription))
+        }
+    }
+
+    private static func lineAndColumn(of offset: Int, in data: Data) -> (line: Int, column: Int) {
+        let clampedOffset = min(max(offset, 0), data.count)
+        let prefix = String(decoding: data.prefix(clampedOffset), as: UTF8.self)
+        var line = 1
+        var column = 1
+        for character in prefix {
+            if character.isNewline {
+                line += 1
+                column = 1
+            } else {
+                column += 1
+            }
+        }
+        return (line, column)
+    }
+
+    private static func checkDuplicates(in text: String) -> (Any) -> Result<Any, CELRuleJSONError> {
+        { parsed in
+            guard let path = CELRuleJSONKeyScanner.firstDuplicateKeyPath(in: text) else { return .success(parsed) }
+            return .failure(.duplicateKey(path: path))
+        }
+    }
+
+    // MARK: Structure
+
+    private static func requireObject(at path: String) -> (Any) -> Result<[String: Any], CELRuleJSONError> {
+        { value in
+            guard let object = value as? [String: Any] else { return .failure(.wrongType(path: path, expected: .object)) }
+            return .success(object)
+        }
+    }
+
+    private static func checkUnknownKeys(_ object: [String: Any]) -> Result<[String: Any], CELRuleJSONError> {
+        if let unknown = object.keys.sorted().first(where: { !topLevelKeys.contains($0) }) {
+            return .failure(.unknownKey(path: unknown))
+        }
+        if let applies = object[Field.applies] as? [String: Any],
+           let unknown = applies.keys.sorted().first(where: { !appliesKeys.contains($0) }) {
+            return .failure(.unknownKey(path: "\(Field.applies).\(unknown)"))
+        }
+        return .success(object)
+    }
+
+    // MARK: Values
+
+    private static func buildDefinition(_ object: [String: Any]) -> Result<CELRuleDefinition, CELRuleJSONError> {
+        do {
+            let identifier = try requiredString(object[Field.id], at: Field.id)
+            guard let id = UUID(uuidString: identifier) else {
+                throw CELRuleJSONError.invalidValue(path: Field.id, reason: "\"\(identifier)\" is not a UUID")
+            }
+            let title = try requiredString(object[Field.title], at: Field.title)
+            guard !title.isEmpty else { throw CELRuleJSONError.invalidValue(path: Field.title, reason: "the title is empty") }
+            let description = try optionalString(object[Field.description], at: Field.description) ?? defaultDescription
+            let mitre = try techniqueIDs(object[Field.mitre])
+            let applies = try requireObject(at: Field.applies)(try required(object[Field.applies], at: Field.applies)).get()
+            let appliesPath = try requiredString(applies[Key.path], at: Field.appliesPath)
+            let appliesWhen = try optionalString(applies[Key.when], at: Field.appliesWhen)
+            let evaluate = try requiredString(object[Field.evaluate], at: Field.evaluate)
+            let seconds = try sessionSeconds(object[Field.authorizationSessionSeconds])
+            return .success(CELRuleDefinition(
+                id: id,
+                title: title,
+                ruleDescription: description,
+                mitreTechniqueIDs: mitre,
+                appliesPath: appliesPath,
+                appliesCondition: appliesWhen,
+                evaluation: evaluate,
+                authorizationSessionDuration: seconds
+            ))
+        } catch let error as CELRuleJSONError {
+            return .failure(error)
+        } catch {
+            preconditionFailure("buildDefinition throws only CELRuleJSONError")
+        }
+    }
+
+    private static func required(_ value: Any?, at path: String) throws -> Any {
+        guard let value else { throw CELRuleJSONError.missingField(path: path) }
+        return value
+    }
+
+    private static func requiredString(_ value: Any?, at path: String) throws -> String {
+        guard let string = try required(value, at: path) as? String else {
+            throw CELRuleJSONError.wrongType(path: path, expected: .string)
+        }
+        return string
+    }
+
+    private static func optionalString(_ value: Any?, at path: String) throws -> String? {
+        guard value != nil else { return nil }
+        return try requiredString(value, at: path)
+    }
+
+    private static func techniqueIDs(_ value: Any?) throws -> [MITRETechniqueID] {
+        guard let value else { return [] }
+        guard let entries = value as? [Any] else { throw CELRuleJSONError.wrongType(path: Field.mitre, expected: .array) }
+        return try entries.enumerated().map { index, entry in
+            let path = "\(Field.mitre)[\(index)]"
+            let identifier = try requiredString(entry, at: path)
+            guard let techniqueID = MITRETechniqueID(identifier) else {
+                throw CELRuleJSONError.invalidValue(path: path, reason: "\"\(identifier)\" is not a MITRE ATT&CK technique ID")
+            }
+            return techniqueID
+        }
+    }
+
+    private static func sessionSeconds(_ value: Any?) throws -> TimeInterval {
+        guard let value else { return CELRuleDefinition.defaultAuthorizationSessionDuration }
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else {
+            throw CELRuleJSONError.wrongType(path: Field.authorizationSessionSeconds, expected: .number)
+        }
+        let seconds = number.doubleValue
+        guard seconds.isFinite, seconds > 0 else {
+            throw CELRuleJSONError.invalidValue(path: Field.authorizationSessionSeconds, reason: "the session length must be greater than zero")
+        }
+        return seconds
+    }
+
+    // MARK: Compile
+
+    private static func compileChecked(_ definition: CELRuleDefinition) -> Result<CELRuleDefinition, CELRuleJSONError> {
+        switch CELRuleDefinitionCompiler.compile(definition, source: .user) {
+        case .success:
+            return .success(definition)
+        case .failure(.invalidPath(let error)):
+            return .failure(.invalidValue(path: Field.appliesPath, reason: "\(error)"))
+        case .failure(.appliesCondition(let error)):
+            return .failure(.celError(field: Field.appliesWhen, error))
+        case .failure(.evaluation(let error)):
+            return .failure(.celError(field: Field.evaluate, error))
+        }
+    }
+}
