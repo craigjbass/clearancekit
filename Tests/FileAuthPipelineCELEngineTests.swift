@@ -98,11 +98,11 @@ struct FileAuthPipelineCELEngineTests {
         )
     }
 
-    private func celPolicy(faaRules: [FAARule] = [], userCELRules: [CELRuleDefinition] = []) -> EnforcedPolicy {
+    private func celPolicy(faaRules: [FAARule] = [], managedCELRules: [CELRuleDefinition] = [], userCELRules: [CELRuleDefinition] = []) -> EnforcedPolicy {
         .cel(CELDecidingPolicy(CELPolicySources(
             builtinRules: [],
             managedRules: [],
-            managedCELRules: [],
+            managedCELRules: managedCELRules,
             userRules: faaRules,
             userCELRules: userCELRules
         )))
@@ -155,6 +155,7 @@ struct FileAuthPipelineCELEngineTests {
     private func makePipeline(
         processTree: FakeProcessTree,
         policyProvider: @escaping @Sendable () -> EnforcedPolicy,
+        allowlist: [AllowlistEntry] = [],
         postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void = { _, _, _, _ in },
         authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in Issue.record("unexpected authorization request") },
         eventBufferCapacity: Int = 1024
@@ -162,7 +163,7 @@ struct FileAuthPipelineCELEngineTests {
         FileAuthPipeline(
             processTree: processTree,
             policyProvider: policyProvider,
-            allowlistProvider: { [] },
+            allowlistProvider: { allowlist },
             ancestorAllowlistProvider: { [] },
             postRespond: postRespond,
             authorizationHandler: authorizationHandler,
@@ -176,6 +177,7 @@ struct FileAuthPipelineCELEngineTests {
     private func outcome(
         policyProvider: @escaping @Sendable () -> EnforcedPolicy,
         processTree: FakeProcessTree = FakeProcessTree(),
+        allowlist: [AllowlistEntry] = [],
         event makeEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
     ) -> PipelineOutcome? {
         let responded = DispatchSemaphore(value: 0)
@@ -185,6 +187,7 @@ struct FileAuthPipelineCELEngineTests {
         let pipeline = makePipeline(
             processTree: processTree,
             policyProvider: policyProvider,
+            allowlist: allowlist,
             postRespond: { _, decision, _, _ in
                 capturedDecision.withLock { $0 = decision }
                 postRespondCalled.signal()
@@ -214,9 +217,10 @@ struct FileAuthPipelineCELEngineTests {
     private func outcome(
         policy: EnforcedPolicy,
         processTree: FakeProcessTree = FakeProcessTree(),
+        allowlist: [AllowlistEntry] = [],
         event makeEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
     ) -> PipelineOutcome? {
-        outcome(policyProvider: { policy }, processTree: processTree, event: makeEvent)
+        outcome(policyProvider: { policy }, processTree: processTree, allowlist: allowlist, event: makeEvent)
     }
 
     private func authorizationRequest(policy: EnforcedPolicy, processTree: FakeProcessTree, responsibleIdentity: ProcessIdentity) -> AuthorizationRequest? {
@@ -401,6 +405,37 @@ struct FileAuthPipelineCELEngineTests {
         #expect(result?.allowed == true)
         #expect(result?.cache == false)
         #expect(isNoRuleApplies(result?.decision))
+    }
+
+    @Test("an MDM or user CEL rule that reads responsible makes a globally allowed allow not cacheable",
+          arguments: [CELRuleTier.mdm, .user])
+    func responsibleReadingRuleMakesGlobalAllowUncacheable(tier: CELRuleTier) {
+        let readsResponsible = definition(Self.celOnlyPath, evaluation: Self.readsResponsible)
+        let policy = celPolicy(readsResponsibleRule: readsResponsible, tier: tier)
+        let globallyAllowedTool = [AllowlistEntry(processPath: "/usr/bin/test")]
+
+        let result = outcome(policy: policy, allowlist: globallyAllowedTool) { event(path: Self.celOnlyPath, respond: $0) }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+        #expect(isGloballyAllowed(result?.decision))
+    }
+
+    enum CELRuleTier {
+        case mdm
+        case user
+    }
+
+    private func celPolicy(readsResponsibleRule rule: CELRuleDefinition, tier: CELRuleTier) -> EnforcedPolicy {
+        switch tier {
+        case .mdm: return celPolicy(managedCELRules: [rule])
+        case .user: return celPolicy(userCELRules: [rule])
+        }
+    }
+
+    private func isGloballyAllowed(_ decision: PolicyDecision?) -> Bool {
+        guard case .globallyAllowed = decision else { return false }
+        return true
     }
 
     @Test("without a CEL rule that reads responsible, cacheability equals the current engine")
