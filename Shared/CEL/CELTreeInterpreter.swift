@@ -11,7 +11,7 @@ struct CELTreeInterpreter: CELCompiledExpression {
 
     func evaluate(_ context: CELEvaluationContext) -> Result<CELValue, CELError> {
         guard expression.loopSlotCount >= 0 else {
-            return .failure(.internalInvariant("negative loop slot count \(expression.loopSlotCount)"))
+            return .failure(.internalInvariant(CELEvaluationFailure.negativeLoopSlotCount(expression.loopSlotCount)))
         }
         var evaluation = CELTreeEvaluation(expression: expression, context: context)
         return evaluation.run()
@@ -27,6 +27,10 @@ private enum CELEvaluationFailure {
     static let ancestorOutOfRange = "ancestor index is outside the ancestry"
     static let ancestorsOfAncestor = "an ancestor record has no ancestors field"
     static let fieldOfNull = "field access on a null process"
+
+    static func negativeLoopSlotCount(_ count: Int) -> String {
+        "negative loop slot count \(count)"
+    }
 
     static func unexpectedOperand(_ value: CELValue, for operation: String) -> String {
         "\(operation) found an operand of the wrong kind: \(value)"

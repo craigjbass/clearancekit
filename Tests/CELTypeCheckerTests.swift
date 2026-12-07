@@ -254,6 +254,18 @@ struct CELTypeCheckerTests {
         }
     }
 
+    @Test("double negation of a literal is a positive constant")
+    func doubleNegation() throws {
+        let typed = try check("--1 == 1")
+        #expect(typed.constants.values == [.int(1), .int(1)])
+    }
+
+    @Test("a list literal holds Int64.min")
+    func listHoldsMinimum() throws {
+        let typed = try check("1 in [-9223372036854775808]")
+        #expect(typed.constants.values.contains(.list([.int(Int64.min)])))
+    }
+
     @Test("rejects negation of a non-literal")
     func rejectsNegatedVariable() throws {
         let error = try checkError("-size(path) == 1")

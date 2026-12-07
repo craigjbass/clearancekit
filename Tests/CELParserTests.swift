@@ -92,6 +92,18 @@ struct CELParserTests {
         #expect(value == Int64.min)
     }
 
+    @Test("rejects a negated magnitude above Int64.min")
+    func rejectsNegatedMagnitudeAboveMinimum() {
+        let result = CELParser.parse("-9223372036854775809")
+        #expect(result == .failure(.integerOverflow(CELSourceLocation(offset: 1, line: 1, column: 2))))
+    }
+
+    @Test("a member access after a negative literal is an unexpected token")
+    func memberAfterNegativeLiteral() {
+        let result = CELParser.parse("-1.x")
+        #expect(result == .failure(.unexpectedToken(.dot, CELSourceLocation(offset: 2, line: 1, column: 3))))
+    }
+
     @Test("rejects an unfolded magnitude above Int64.max")
     func rejectsUnfoldedMagnitude() {
         let location = CELSourceLocation(offset: 0, line: 1, column: 1)

@@ -142,8 +142,14 @@ private struct CELParserState {
 
     private mutating func parseNegativeLiteral(magnitude: UInt64, minus: CELToken) throws(CELError) -> CELSyntax {
         advance()
-        let negativeValue = Int64(truncatingIfNeeded: 0 &- magnitude)
+        let negativeValue = try Self.negativeValue(of: magnitude, at: minus.location)
         return try finish(.literal(.int(negativeValue), minus.location), aboveHeight: 0, at: minus.location)
+    }
+
+    private static func negativeValue(of magnitude: UInt64, at location: CELSourceLocation) throws(CELError) -> Int64 {
+        if magnitude == Int64.min.magnitude { return Int64.min }
+        guard let positive = Int64(exactly: magnitude) else { throw CELError.integerOverflow(location) }
+        return -positive
     }
 
     private mutating func parseMember() throws(CELError) -> CELSyntax {
