@@ -83,6 +83,10 @@ public let spotlightIndexerBinaryNames: Set<String> = Set(
     spotlightIndexerSigningIDs.map { String($0.dropFirst(appleSigningIDPrefix.count)) }
 )
 
+public func spotlightIndexerSigningID(forBinaryName binaryName: String) -> String {
+    "\(appleSigningIDPrefix)\(binaryName)"
+}
+
 // MARK: - Baseline quiet list
 
 private let baselineQuietListIDPrefix = "D0000000-0000-0000-0000-"

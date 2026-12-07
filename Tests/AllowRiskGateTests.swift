@@ -85,6 +85,12 @@ struct AllowRiskGateTests {
         #expect(AllowRiskCopy.body(for: .broadResponsibleProcessCheck) == "This rule checks processes other than Apple's WebKit services as the app responsible for them. Any process that app starts can then use this rule's access.")
     }
 
+    @Test("the sheet copy for too many identities asks for a manual review")
+    func tooManyIdentitiesToCheckCopy() {
+        #expect(AllowRiskCopy.title(for: .tooManyIdentitiesToCheck) == "Save a rule that could not be checked?")
+        #expect(AllowRiskCopy.body(for: .tooManyIdentitiesToCheck) == "This rule names too many apps and processes for ClearanceKit to check it for known risks. Review the rule yourself before you save it.")
+    }
+
     @Test("allow anyway applies the pending change once and clears it")
     func allowAnywayAppliesOnce() {
         let gate = AllowRiskGate()

@@ -216,7 +216,7 @@ struct RuleEditView: View {
             AllowRiskBadge(risk: .webKitService)
         case .broadResponsibleProcessCheck:
             AllowRiskBadge(risk: .broadResponsibleProcessCheck)
-        case .spotlightIndexer, .responsibleProcessAllow, .signingIDFromAnyTeam, .noKnownRisk:
+        case .spotlightIndexer, .responsibleProcessAllow, .signingIDFromAnyTeam, .tooManyIdentitiesToCheck, .noKnownRisk:
             Text("When a listed WebKit service opens a protected file, this rule checks the app that started the service instead.")
                 .foregroundStyle(.secondary)
         }

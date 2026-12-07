@@ -5,6 +5,16 @@ import Testing
 struct CELAllowRiskTests {
     private static let protectedPath = "/Users/*/Secrets"
     private static let sessionDuration: TimeInterval = 60
+    private static let maximumProbeIdentities = 64
+    private static let maximumProbeDuration: Duration = .seconds(5)
+
+    private static func harmlessSignatures(count: Int) -> [String] {
+        (0..<count).map { "TEAM\($0):com.example.app\($0)" }
+    }
+
+    private static func listLiteral(_ values: [String]) -> String {
+        values.map { "'\($0)'" }.joined(separator: ", ")
+    }
 
     private func definition(appliesCondition: String? = nil, evaluation: String) -> CELRuleDefinition {
         CELRuleDefinition(
@@ -117,6 +127,49 @@ struct CELAllowRiskTests {
         #expect(allowRisk(for: rule) == .spotlightIndexer)
     }
 
+    @Test("an indexer allowed by path and signature is a Spotlight risk")
+    func indexerByPathAndSignatureIsSpotlightRisk() {
+        let evaluation = "process.path == '/System/Library/PrivateFrameworks/Spotlight.framework/mds' && process.signature == 'apple:com.apple.mds' ? ALLOW : DENY"
+
+        #expect(risk(of: evaluation) == .spotlightIndexer)
+    }
+
+    @Test("the applies condition's constants give probe identities")
+    func appliesConditionConstantsGiveIdentities() {
+        #expect(risk(of: "ALLOW", appliesCondition: "process.signing_id == 'com.example.tool'") == .signingIDFromAnyTeam)
+    }
+
+    @Test("a rule with the maximum number of identities runs the probes")
+    func maximumIdentitiesRunsProbes() {
+        let signatures = Self.harmlessSignatures(count: Self.maximumProbeIdentities - 1) + ["apple:com.apple.mds"]
+
+        #expect(risk(of: "process.signature in [\(Self.listLiteral(signatures))] ? ALLOW : DENY") == .spotlightIndexer)
+    }
+
+    @Test("a rule with more identities than the maximum is too many to check")
+    func moreThanMaximumIdentitiesIsTooMany() {
+        let signatures = Self.harmlessSignatures(count: Self.maximumProbeIdentities) + ["apple:com.apple.mds"]
+
+        #expect(risk(of: "process.signature in [\(Self.listLiteral(signatures))] ? ALLOW : DENY") == .tooManyIdentitiesToCheck)
+    }
+
+    @Test("a deny-only rule with the maximum number of identities finishes in time")
+    func maximumIdentitiesDenyOnlyFinishesInTime() {
+        let signatures = Self.harmlessSignatures(count: Self.maximumProbeIdentities)
+        let clock = ContinuousClock()
+
+        let elapsed = clock.measure {
+            #expect(risk(of: "process.signature in [\(Self.listLiteral(signatures))] ? DENY : DENY") == .noKnownRisk)
+        }
+
+        #expect(elapsed < Self.maximumProbeDuration)
+    }
+
+    @Test("the too-many-identities risk names what it could not test")
+    func tooManyIdentitiesSubject() {
+        #expect(AllowRisk.tooManyIdentitiesToCheck.subject == "too many process identities for the risk check to test")
+    }
+
     @Test("a definition that does not compile has no known risk")
     func uncompilableDefinitionHasNoKnownRisk() {
         #expect(risk(of: "ALLOW +") == .noKnownRisk)
@@ -140,7 +193,7 @@ struct CELAllowRiskTests {
         switch faaRisk {
         case .spotlightIndexer, .webKitService:
             return faaRisk
-        case .noKnownRisk, .responsibleProcessAllow, .broadResponsibleProcessCheck, .signingIDFromAnyTeam:
+        case .noKnownRisk, .responsibleProcessAllow, .broadResponsibleProcessCheck, .signingIDFromAnyTeam, .tooManyIdentitiesToCheck:
             break
         }
         if rule.keepsWebKitResponsibleCheck && rule.allowsAnIdentityByItself { return .responsibleProcessAllow }

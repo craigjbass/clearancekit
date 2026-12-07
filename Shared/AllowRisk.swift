@@ -12,6 +12,7 @@ public enum AllowRisk: Hashable {
     case responsibleProcessAllow
     case broadResponsibleProcessCheck
     case signingIDFromAnyTeam
+    case tooManyIdentitiesToCheck
 }
 
 public extension AllowRisk {
@@ -23,6 +24,7 @@ public extension AllowRisk {
         case .responsibleProcessAllow: return "an app that is the responsible process for WebKit services"
         case .broadResponsibleProcessCheck: return "the processes that an app starts, through a responsible process check outside Apple's WebKit services"
         case .signingIDFromAnyTeam: return "any program that uses this signing ID, including a program that a local user signs ad hoc"
+        case .tooManyIdentitiesToCheck: return "too many process identities for the risk check to test"
         }
     }
 }

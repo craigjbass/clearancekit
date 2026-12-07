@@ -9,8 +9,14 @@ func allowRisk(for definition: CELRuleDefinition) -> AllowRisk {
     }
 }
 
+// The broad responsible check runs each allowed identity against each other
+// one, so the probe count grows with the square of the identity count. Past
+// this bound a save-time check could run for minutes.
+private let maximumProbeIdentities = 64
+
 func allowRisk(for rule: CELRule) -> AllowRisk {
     let prober = CELAllowRiskProber(rule: rule)
+    guard prober.identityCount <= maximumProbeIdentities else { return .tooManyIdentitiesToCheck }
     let probesInRiskOrder: [(risk: AllowRisk, isAllowed: () -> Bool)] = [
         (.spotlightIndexer, prober.allowsSpotlightIndexer),
         (.webKitService, prober.allowsUncheckedWebKitService),
@@ -77,9 +83,14 @@ private struct CELAllowRiskProber {
     init(rule: CELRule) {
         self.rule = rule
         self.probePath = Self.probePath(for: rule.appliesPath)
-        let constants = rule.evaluation.stringConstants.filter { !$0.isEmpty }.sorted()
+        let appliesConstants = rule.appliesCondition?.stringConstants ?? []
+        let constants = rule.evaluation.stringConstants.union(appliesConstants).filter { !$0.isEmpty }.sorted()
         self.constants = constants
         self.allowedIdentities = constants.flatMap(Self.allowedIdentities(of:))
+    }
+
+    var identityCount: Int {
+        allowedIdentities.count
     }
 
     func allowsSpotlightIndexer() -> Bool {
@@ -87,7 +98,7 @@ private struct CELAllowRiskProber {
             CELProcessFacts(path: CELAllowRiskProbeFacts.identityPath, teamID: appleTeamID, signingID: $0)
         }
         let pathIdentities = pathConstants(lastComponentIn: spotlightIndexerBinaryNames).map {
-            CELProcessFacts(path: $0, teamID: "", signingID: "")
+            CELProcessFacts(path: $0, teamID: appleTeamID, signingID: spotlightIndexerSigningID(forBinaryName: Self.lastComponent(of: $0)))
         }
         return (signingIDIdentities + pathIdentities).contains { allowsIdentity($0, responsible: .itself) }
     }
