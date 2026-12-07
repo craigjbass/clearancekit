@@ -1,7 +1,7 @@
 enum CELTokenKind: Equatable, Sendable {
     case identifier(String)
     case stringLiteral(String)
-    case intLiteral(Int64)
+    case intLiteral(magnitude: UInt64)
     case trueLiteral
     case falseLiteral
     case nullLiteral

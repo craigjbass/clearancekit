@@ -4,7 +4,6 @@ import Testing
 // - String ==, ordering, startsWith, endsWith and contains use Swift String semantics
 //   (canonical equivalence). size counts Unicode scalars.
 // - matches, map, filter, maps, doubles, uint, bytes and timestamps are rejected as unsupported.
-// - Int64.min cannot be written as a literal.
 // - Valid CEL forms that are rejected: list equality ([1] == [1]), an empty list (1 in []),
 //   and membership of a process record (process in [process]).
 // - A type error that CEL reports at run time is a compile error here, because the type checker is strict.
@@ -26,6 +25,7 @@ private enum CELErrorKind: Equatable, Sendable {
     case unsupportedFeature
     case wrongResultType
     case costLimitExceeded
+    case internalInvariant
 
     init(_ error: CELError) {
         switch error {
@@ -45,6 +45,7 @@ private enum CELErrorKind: Equatable, Sendable {
         case .nestingTooDeep: self = .nestingTooDeep
         case .expressionTooTall: self = .expressionTooTall
         case .evaluationFailed: self = .evaluationFailed
+        case .internalInvariant: self = .internalInvariant
         }
     }
 }
@@ -285,7 +286,9 @@ struct CELConformanceTests {
         .init("9223372036854775807 > 0", isTrue),
         .init("-9223372036854775807 < 0", isTrue),
         .init("9223372036854775808 > 0", .compileFails(.integerOverflow)),
-        .init("-9223372036854775808 < 0", .compileFails(.integerOverflow)),
+        .init("-9223372036854775808 < 0", isTrue),
+        .init("-9223372036854775808 < -9223372036854775807", isTrue),
+        .init(#""é" == "é""#, isTrue),
         .init("1 < \"a\"", .compileFails(.typeMismatch)),
         .init("true < false", .compileFails(.typeMismatch)),
         .init("1 == \"1\"", .compileFails(.typeMismatch)),

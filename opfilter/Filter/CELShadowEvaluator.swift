@@ -402,7 +402,7 @@ private extension CELShadowCompileStage {
              .unexpectedToken, .nestingTooDeep, .expressionTooTall:
             self = .parse
         case .unknownIdentifier, .unknownField, .unknownFunction, .typeMismatch, .unsupportedFeature,
-             .evaluationFailed, .wrongResultType:
+             .evaluationFailed, .internalInvariant, .wrongResultType:
             self = .typeCheck
         case .costLimitExceeded:
             self = .costLimit

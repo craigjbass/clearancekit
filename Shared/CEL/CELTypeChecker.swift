@@ -73,14 +73,64 @@ private struct CELLoopVariable {
     let type: CELType
 }
 
-private struct CELActiveLoop {
+struct CELActiveLoop {
     let list: CELIR
     let slot: Int
 }
 
-private struct CELLoweredNode {
+struct CELLoweredNode {
     let ir: CELIR
     let type: CELType
+}
+
+private enum CELInvariantMessage {
+    static let emptyValueStack = "type checker value stack is empty"
+    static let shortValueStack = "type checker value stack has fewer than two values"
+    static let noActiveLoop = "type checker has no active loop"
+}
+
+struct CELLoweredValueStack {
+    private var nodes: [CELLoweredNode] = []
+
+    mutating func push(_ node: CELLoweredNode) {
+        nodes.append(node)
+    }
+
+    mutating func pop() throws(CELError) -> CELLoweredNode {
+        guard let node = nodes.popLast() else {
+            throw CELError.internalInvariant(CELInvariantMessage.emptyValueStack)
+        }
+        return node
+    }
+
+    func topType() throws(CELError) -> CELType {
+        guard let node = nodes.last else {
+            throw CELError.internalInvariant(CELInvariantMessage.emptyValueStack)
+        }
+        return node.type
+    }
+
+    func belowTopType() throws(CELError) -> CELType {
+        guard nodes.count >= 2 else {
+            throw CELError.internalInvariant(CELInvariantMessage.shortValueStack)
+        }
+        return nodes[nodes.count - 2].type
+    }
+}
+
+struct CELActiveLoopStack {
+    private var loops: [CELActiveLoop] = []
+
+    mutating func push(_ loop: CELActiveLoop) {
+        loops.append(loop)
+    }
+
+    mutating func pop() throws(CELError) -> CELActiveLoop {
+        guard let loop = loops.popLast() else {
+            throw CELError.internalInvariant(CELInvariantMessage.noActiveLoop)
+        }
+        return loop
+    }
 }
 
 private enum CELCheckStep {
@@ -110,8 +160,8 @@ private enum CELCheckStep {
 // recursive lowering in a Debug build needs about 3.5 KB of stack per tree level,
 // which overflows the 512 KB stack of a secondary thread.
 //
-// Every build step pops only the values that the steps scheduled before it pushed,
-// so the value stack never underflows.
+// Every build step pops only the values that the steps scheduled before it pushed.
+// The stack types still return an invariant error, so a scheduling fault cannot trap.
 private struct CELTypeCheckerState {
     private static let macroArgumentCount = 2
 
@@ -119,8 +169,8 @@ private struct CELTypeCheckerState {
     private var constants = CELConstantPool(values: [], stringSets: [])
     private var loopSlotCount = 0
     private var pendingSteps: [CELCheckStep] = []
-    private var values: [CELLoweredNode] = []
-    private var activeLoops: [CELActiveLoop] = []
+    private var values = CELLoweredValueStack()
+    private var activeLoops = CELActiveLoopStack()
     private var loopVariables: [String: CELLoopVariable] = [:]
     private var narrowedVariables: Set<CELVariable> = []
 
@@ -133,7 +183,7 @@ private struct CELTypeCheckerState {
         while let step = pendingSteps.popLast() {
             try perform(step)
         }
-        let root = popValue()
+        let root = try popValue()
         return CELTypedExpression(root: root.ir, type: root.type, constants: constants, loopSlotCount: loopSlotCount)
     }
 
@@ -142,19 +192,11 @@ private struct CELTypeCheckerState {
     }
 
     private mutating func push(_ ir: CELIR, _ type: CELType) {
-        values.append(CELLoweredNode(ir: ir, type: type))
+        values.push(CELLoweredNode(ir: ir, type: type))
     }
 
-    private mutating func popValue() -> CELLoweredNode {
-        values.removeLast()
-    }
-
-    private var topType: CELType {
-        values[values.count - 1].type
-    }
-
-    private var belowTopType: CELType {
-        values[values.count - 2].type
+    private mutating func popValue() throws(CELError) -> CELLoweredNode {
+        try values.pop()
     }
 
     private mutating func pushConstant(_ constant: CELConstantDeclaration) {
@@ -168,20 +210,20 @@ private struct CELTypeCheckerState {
         case .requireType(let expected, let location): try requireType(expected, at: location)
         case .requireEquality(let location): try requireEquality(at: location)
         case .requireOrdering(let location): try requireOrdering(at: location)
-        case .requireOperandType(let location): try requireType(belowTopType, at: location)
-        case .requireListOfOperandType(let location): try requireType(.list(belowTopType), at: location)
+        case .requireOperandType(let location): try requireType(try values.belowTopType(), at: location)
+        case .requireListOfOperandType(let location): try requireType(.list(try values.belowTopType()), at: location)
         case .enterNarrowing(let variable): narrowedVariables.insert(variable)
         case .exitNarrowing(let variable): narrowedVariables.remove(variable)
         case .enterLoop(let macro, let name, let location): try enterLoop(macro, variable: name, at: location)
-        case .exitLoop(let macro, let name): exitLoop(macro, variable: name)
+        case .exitLoop(let macro, let name): try exitLoop(macro, variable: name)
         case .buildSelect(let field, let location): try buildSelect(field: field, at: location)
-        case .buildStringFunction(let function): buildStringFunction(function)
-        case .buildNot: push(.not(popValue().ir), .bool)
-        case .buildLogical(let logicalOperator): buildLogical(logicalOperator)
-        case .buildComparison(let comparison): buildComparison(comparison)
+        case .buildStringFunction(let function): try buildStringFunction(function)
+        case .buildNot: push(.not(try popValue().ir), .bool)
+        case .buildLogical(let logicalOperator): try buildLogical(logicalOperator)
+        case .buildComparison(let comparison): try buildComparison(comparison)
         case .buildNullCheck(let comparison, let operand, let location): try buildNullCheck(comparison, operand, at: location)
-        case .buildStringSetMembership(let strings): buildStringSetMembership(strings)
-        case .buildListMembership: buildListMembership()
+        case .buildStringSetMembership(let strings): try buildStringSetMembership(strings)
+        case .buildListMembership: try buildListMembership()
         case .buildConditional(let location): try buildConditional(at: location)
         }
     }
@@ -210,21 +252,21 @@ private struct CELTypeCheckerState {
     // MARK: Type requirements
 
     private func requireType(_ expected: CELType, at location: CELSourceLocation) throws(CELError) {
-        let found = topType
+        let found = try values.topType()
         guard found == expected else {
             throw CELError.typeMismatch(expected: expected, found: found, location)
         }
     }
 
     private func requireEquality(at location: CELSourceLocation) throws(CELError) {
-        let found = topType
+        let found = try values.topType()
         guard Self.supportsEquality(found) else {
             throw CELError.unsupportedFeature(CELUnsupportedFeature.equality(on: found), location)
         }
     }
 
     private func requireOrdering(at location: CELSourceLocation) throws(CELError) {
-        let found = topType
+        let found = try values.topType()
         guard found == .int || found == .string else {
             throw CELError.typeMismatch(expected: .int, found: found, location)
         }
@@ -262,7 +304,7 @@ private struct CELTypeCheckerState {
     }
 
     private mutating func buildSelect(field name: String, at location: CELSourceLocation) throws(CELError) {
-        let record = popValue()
+        let record = try popValue()
         guard record.type == .process || record.type == .ancestor else {
             throw CELError.typeMismatch(expected: .process, found: record.type, location)
         }
@@ -331,13 +373,13 @@ private struct CELTypeCheckerState {
         }
     }
 
-    private mutating func buildStringFunction(_ function: CELStringFunction) {
+    private mutating func buildStringFunction(_ function: CELStringFunction) throws(CELError) {
         switch function {
         case .size:
-            push(.stringFunction(.size, popValue().ir, nil), .int)
+            push(.stringFunction(.size, try popValue().ir, nil), .int)
         case .startsWith, .endsWith, .contains:
-            let argument = popValue()
-            let receiver = popValue()
+            let argument = try popValue()
+            let receiver = try popValue()
             push(.stringFunction(function, receiver.ir, argument.ir), .bool)
         }
     }
@@ -363,19 +405,19 @@ private struct CELTypeCheckerState {
     }
 
     private mutating func enterLoop(_ macro: CELMacro, variable name: String, at location: CELSourceLocation) throws(CELError) {
-        let list = popValue()
+        let list = try popValue()
         guard case .list(let elementType) = list.type else {
             throw CELError.unsupportedFeature(CELUnsupportedFeature.macroTarget("\(macro)", on: list.type), location)
         }
         let slot = loopSlotCount
         loopSlotCount += 1
         loopVariables[name] = CELLoopVariable(slot: slot, type: elementType)
-        activeLoops.append(CELActiveLoop(list: list.ir, slot: slot))
+        activeLoops.push(CELActiveLoop(list: list.ir, slot: slot))
     }
 
-    private mutating func exitLoop(_ macro: CELMacro, variable name: String) {
-        let body = popValue()
-        let loop = activeLoops.removeLast()
+    private mutating func exitLoop(_ macro: CELMacro, variable name: String) throws(CELError) {
+        let body = try popValue()
+        let loop = try activeLoops.pop()
         loopVariables[name] = nil
         switch macro {
         case .exists: push(.exists(list: loop.list, slot: loop.slot, body: body.ir), .bool)
@@ -405,8 +447,8 @@ private struct CELTypeCheckerState {
         switch syntax {
         case .literal(let literal, _):
             return Self.constant(of: literal)
-        case .unary(.negate, .literal(.int(let magnitude), _), _):
-            return CELConstantDeclaration(value: .int(-magnitude), type: .int)
+        case .unary(.negate, .literal(.int(let operand), _), let location):
+            return CELConstantDeclaration(value: .int(try Self.negated(operand, at: location)), type: .int)
         case .identifier(let name, _):
             guard let constant = environment.constants[name] else { break }
             return constant
@@ -414,6 +456,12 @@ private struct CELTypeCheckerState {
             break
         }
         throw CELError.unsupportedFeature(CELUnsupportedFeature.nonConstantListItem, Self.location(of: syntax))
+    }
+
+    private static func negated(_ operand: Int64, at location: CELSourceLocation) throws(CELError) -> Int64 {
+        let (negation, overflowed) = Int64(0).subtractingReportingOverflow(operand)
+        guard !overflowed else { throw CELError.integerOverflow(location) }
+        return negation
     }
 
     private static func constant(of literal: CELLiteral) -> CELConstantDeclaration {
@@ -432,10 +480,10 @@ private struct CELTypeCheckerState {
         case .not:
             schedule([.lower(operand), .requireType(.bool, Self.location(of: operand)), .buildNot])
         case .negate:
-            guard case .literal(.int(let magnitude), _) = operand else {
+            guard case .literal(.int(let literalValue), _) = operand else {
                 throw CELError.unsupportedFeature(CELUnsupportedFeature.negatedExpression, location)
             }
-            pushConstant(CELConstantDeclaration(value: .int(-magnitude), type: .int))
+            pushConstant(CELConstantDeclaration(value: .int(try Self.negated(literalValue, at: location)), type: .int))
         }
     }
 
@@ -463,9 +511,9 @@ private struct CELTypeCheckerState {
         ])
     }
 
-    private mutating func buildLogical(_ logicalOperator: CELLogicalOperator) {
-        let right = popValue()
-        let left = popValue()
+    private mutating func buildLogical(_ logicalOperator: CELLogicalOperator) throws(CELError) {
+        let right = try popValue()
+        let left = try popValue()
         switch logicalOperator {
         case .and: push(.and(left.ir, right.ir), .bool)
         case .or: push(.or(left.ir, right.ir), .bool)
@@ -500,9 +548,9 @@ private struct CELTypeCheckerState {
         ])
     }
 
-    private mutating func buildComparison(_ comparison: CELComparison) {
-        let right = popValue()
-        let left = popValue()
+    private mutating func buildComparison(_ comparison: CELComparison) throws(CELError) {
+        let right = try popValue()
+        let left = try popValue()
         push(.compare(comparison, left.ir, right.ir), .bool)
     }
 
@@ -512,7 +560,7 @@ private struct CELTypeCheckerState {
     }
 
     private mutating func buildNullCheck(_ comparison: CELComparison, _ operandKind: CELNullCheckOperand, at location: CELSourceLocation) throws(CELError) {
-        let operand = popValue()
+        let operand = try popValue()
         guard operandKind == .declaredNullableVariable || Self.isNullable(operand.type) else {
             throw CELError.typeMismatch(expected: .nullable(operand.type), found: operand.type, location)
         }
@@ -541,14 +589,14 @@ private struct CELTypeCheckerState {
         ])
     }
 
-    private mutating func buildStringSetMembership(_ strings: Set<String>) {
+    private mutating func buildStringSetMembership(_ strings: Set<String>) throws(CELError) {
         constants.stringSets.append(strings)
-        push(.inStringSet(popValue().ir, setIndex: constants.stringSets.count - 1), .bool)
+        push(.inStringSet(try popValue().ir, setIndex: constants.stringSets.count - 1), .bool)
     }
 
-    private mutating func buildListMembership() {
-        let list = popValue()
-        let operand = popValue()
+    private mutating func buildListMembership() throws(CELError) {
+        let list = try popValue()
+        let operand = try popValue()
         push(.inList(operand.ir, list.ir), .bool)
     }
 
@@ -586,9 +634,9 @@ private struct CELTypeCheckerState {
     }
 
     private mutating func buildConditional(at location: CELSourceLocation) throws(CELError) {
-        let whenFalse = popValue()
-        let whenTrue = popValue()
-        let condition = popValue()
+        let whenFalse = try popValue()
+        let whenTrue = try popValue()
+        let condition = try popValue()
         guard whenFalse.type == whenTrue.type else {
             throw CELError.typeMismatch(expected: whenTrue.type, found: whenFalse.type, location)
         }

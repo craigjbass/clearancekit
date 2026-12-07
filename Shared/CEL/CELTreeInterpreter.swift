@@ -10,6 +10,9 @@ struct CELTreeInterpreter: CELCompiledExpression {
     }
 
     func evaluate(_ context: CELEvaluationContext) -> Result<CELValue, CELError> {
+        guard expression.loopSlotCount >= 0 else {
+            return .failure(.internalInvariant("negative loop slot count \(expression.loopSlotCount)"))
+        }
         var evaluation = CELTreeEvaluation(expression: expression, context: context)
         return evaluation.run()
     }

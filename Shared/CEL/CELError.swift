@@ -14,5 +14,6 @@ enum CELError: Error, Equatable, Sendable {
     case unsupportedFeature(String, CELSourceLocation)
     case evaluationFailed(String)
     case costLimitExceeded(CELCost, CELCostLimit)
+    case internalInvariant(String)
     case wrongResultType(expected: CELType, found: CELType)
 }

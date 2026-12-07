@@ -131,10 +131,19 @@ private struct CELParserState {
         default: return try parseMember()
         }
         advance()
+        if unaryOperator == .negate, case .intLiteral(let magnitude) = current.kind {
+            return try parseNegativeLiteral(magnitude: magnitude, minus: token)
+        }
         try enterNesting()
         defer { depth -= 1 }
         let operand = try parseUnary()
         return try finish(.unary(unaryOperator, operand, token.location), aboveHeight: finishedHeight, at: token.location)
+    }
+
+    private mutating func parseNegativeLiteral(magnitude: UInt64, minus: CELToken) throws(CELError) -> CELSyntax {
+        advance()
+        let negativeValue = Int64(truncatingIfNeeded: 0 &- magnitude)
+        return try finish(.literal(.int(negativeValue), minus.location), aboveHeight: 0, at: minus.location)
     }
 
     private mutating func parseMember() throws(CELError) -> CELSyntax {
@@ -201,7 +210,9 @@ private struct CELParserState {
     private mutating func parseLiteral(_ token: CELToken) throws(CELError) -> CELSyntax {
         let literal: CELLiteral
         switch token.kind {
-        case .intLiteral(let value): literal = .int(value)
+        case .intLiteral(let magnitude):
+            guard magnitude <= UInt64(Int64.max) else { throw CELError.integerOverflow(token.location) }
+            literal = .int(Int64(magnitude))
         case .stringLiteral(let value): literal = .string(value)
         case .trueLiteral: literal = .bool(true)
         case .falseLiteral: literal = .bool(false)

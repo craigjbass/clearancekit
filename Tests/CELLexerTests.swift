@@ -40,11 +40,13 @@ struct CELLexerTests {
         #expect(result == .failure(.unterminatedString(CELSourceLocation(offset: 5, line: 1, column: 6))))
     }
 
-    @Test("rejects an integer above Int64.max")
+    @Test("reads 9223372036854775808 as a magnitude and rejects one more")
     func rejectsIntegerOverflow() throws {
         let maximum = try CELLexer.tokens(of: "9223372036854775807").get().map(\.kind)
-        #expect(maximum == [.intLiteral(Int64.max), .end])
-        let result = CELLexer.tokens(of: "9223372036854775808")
+        #expect(maximum == [.intLiteral(magnitude: UInt64(Int64.max)), .end])
+        let minimumMagnitude = try CELLexer.tokens(of: "9223372036854775808").get().map(\.kind)
+        #expect(minimumMagnitude == [.intLiteral(magnitude: 9_223_372_036_854_775_808), .end])
+        let result = CELLexer.tokens(of: "9223372036854775809")
         #expect(result == .failure(.integerOverflow(CELSourceLocation(offset: 0, line: 1, column: 1))))
     }
 
@@ -93,6 +95,6 @@ struct CELLexerTests {
     @Test("splits a minus sign from the integer after it")
     func splitsMinus() throws {
         let kinds = try CELLexer.tokens(of: "-1").get().map(\.kind)
-        #expect(kinds == [.minus, .intLiteral(1), .end])
+        #expect(kinds == [.minus, .intLiteral(magnitude: 1), .end])
     }
 }

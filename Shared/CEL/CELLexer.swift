@@ -11,6 +11,7 @@ struct CELLexer {
 }
 
 private struct CELScanner {
+    private static let maximumIntegerMagnitude = UInt64(Int64.max) + 1
     private static let hexadecimalRadix = 16
     private static let unicodeEscapeDigitCount = 4
     private static let keywords: [String: CELTokenKind] = [
@@ -106,10 +107,10 @@ private struct CELScanner {
             digits.append(scalar)
             advance()
         }
-        guard let value = Int64(String(digits)) else {
+        guard let magnitude = UInt64(String(digits)), magnitude <= Self.maximumIntegerMagnitude else {
             return .failure(.integerOverflow(location))
         }
-        return .success(CELToken(kind: .intLiteral(value), location: location))
+        return .success(CELToken(kind: .intLiteral(magnitude: magnitude), location: location))
     }
 
     private mutating func scanString(quote: Unicode.Scalar, at location: CELSourceLocation) -> Result<CELToken, CELError> {

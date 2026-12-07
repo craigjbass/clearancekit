@@ -83,12 +83,29 @@ struct CELParserTests {
         #expect(CELParser.parse("a ==") == .failure(.unexpectedToken(.end, CELSourceLocation(offset: 4, line: 1, column: 5))))
     }
 
+    @Test("folds minus and an integer literal into one negative literal")
+    func foldsNegativeLiteral() throws {
+        guard case .literal(.int(let value), _) = try parse("-9223372036854775808") else {
+            Issue.record("expected an integer literal")
+            return
+        }
+        #expect(value == Int64.min)
+    }
+
+    @Test("rejects an unfolded magnitude above Int64.max")
+    func rejectsUnfoldedMagnitude() {
+        let location = CELSourceLocation(offset: 0, line: 1, column: 1)
+        #expect(CELParser.parse("9223372036854775808") == .failure(.integerOverflow(location)))
+        let parenthesised = CELParser.parse("-(9223372036854775808)")
+        #expect(parenthesised == .failure(.integerOverflow(CELSourceLocation(offset: 2, line: 1, column: 3))))
+    }
+
     @Test("parses unary not and negative integers")
     func unaryOperators() throws {
         #expect(shape(try parse("!a")) == "not(a)")
-        #expect(shape(try parse("-1")) == "negate(int(1))")
+        #expect(shape(try parse("-1")) == "int(-1)")
         #expect(shape(try parse("-x")) == "negate(x)")
-        #expect(shape(try parse("!!a == -2")) == "equal(not(not(a)),negate(int(2)))")
+        #expect(shape(try parse("!!a == -2")) == "equal(not(not(a)),int(-2))")
     }
 
     @Test("rejects a long || chain taller than the expression height limit")

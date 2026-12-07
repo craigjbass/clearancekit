@@ -226,6 +226,34 @@ struct CELTypeCheckerTests {
         }
     }
 
+    @Test("popping an empty value stack gives internalInvariant")
+    func emptyValueStack() {
+        var stack = CELLoweredValueStack()
+        #expect(throws: CELError.internalInvariant("type checker value stack is empty")) { _ = try stack.pop() }
+    }
+
+    @Test("belowTopType with one value gives internalInvariant")
+    func shortValueStack() {
+        var stack = CELLoweredValueStack()
+        stack.push(CELLoweredNode(ir: .constant(index: 0), type: .bool))
+        #expect(throws: CELError.internalInvariant("type checker value stack has fewer than two values")) { _ = try stack.belowTopType() }
+    }
+
+    @Test("popping an empty loop stack gives internalInvariant")
+    func emptyLoopStack() {
+        var stack = CELActiveLoopStack()
+        #expect(throws: CELError.internalInvariant("type checker has no active loop")) { _ = try stack.pop() }
+    }
+
+    @Test("negating Int64.min reports integerOverflow")
+    func negatingMinimumOverflows() throws {
+        let error = try checkError("- -9223372036854775808 == 1")
+        guard case .integerOverflow = error else {
+            Issue.record("expected integerOverflow, got \(String(describing: error))")
+            return
+        }
+    }
+
     @Test("rejects negation of a non-literal")
     func rejectsNegatedVariable() throws {
         let error = try checkError("-size(path) == 1")

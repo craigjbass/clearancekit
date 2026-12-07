@@ -69,6 +69,17 @@ struct CELTreeInterpreterTests {
         .constant(index: index)
     }
 
+    @Test("a negative loop slot count gives internalInvariant")
+    func negativeLoopSlotCount() {
+        let expression = CELTypedExpression(
+            root: .constant(index: 0),
+            type: .bool,
+            constants: CELConstantPool(values: [.bool(true)], stringSets: []),
+            loopSlotCount: -1
+        )
+        #expect(CELTreeInterpreter(expression).evaluate(context()) == .failure(.internalInvariant("negative loop slot count -1")))
+    }
+
     @Test("returns ALLOW when the signature is in the literal set")
     func allowsSignatureInLiteralSet() throws {
         let rule = try compile(#"process.signature in ["X:Y", "apple:com.apple.vim"] ? ALLOW : DENY"#)
