@@ -44,6 +44,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let shadowSubmit: @Sendable (CELShadowSubmission) -> Void
     private let hotPathQueue: DispatchQueue
     private let slowWorkerQueue: DispatchQueue
+    private let slowDispatchQueue: DispatchQueue
     private let slowWorkerSemaphore: DispatchSemaphore
     private let eventSignal: DispatchSemaphore
     private let slowSignal: DispatchSemaphore
@@ -65,6 +66,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         slowQueueCapacity: Int = 256,
         hotPathQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.hot", qos: .userInteractive),
         slowWorkerQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.slow", qos: .userInitiated, attributes: .concurrent),
+        slowDispatchQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.slow-dispatch", qos: .userInitiated),
         slowWorkerSemaphore: DispatchSemaphore = DispatchSemaphore(value: 2),
         eventSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
         slowSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
@@ -86,6 +88,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.shadowSubmit = shadowSubmit
         self.hotPathQueue = hotPathQueue
         self.slowWorkerQueue = slowWorkerQueue
+        self.slowDispatchQueue = slowDispatchQueue
         self.slowWorkerSemaphore = slowWorkerSemaphore
         self.eventSignal = eventSignal
         self.slowSignal = slowSignal
@@ -101,7 +104,11 @@ final class FileAuthPipeline: @unchecked Sendable {
         hotPathQueue.async { [weak self] in
             self?.hotPathLoop()
         }
-        slowWorkerQueue.async { [weak self] in
+        // The dispatch loop blocks its thread until stop(). A concurrent queue
+        // gets a thread only while fewer than one busy thread per core runs at
+        // its QoS or higher, so under CPU load the loop did not start for tens
+        // of seconds. A serial queue gets a thread at once.
+        slowDispatchQueue.async { [weak self] in
             self?.slowDispatchLoop()
         }
     }

@@ -14,6 +14,7 @@ let esAdapterQueue     = DispatchQueue(label: "uk.craigbass.clearancekit.es-adap
 let esJailAdapterQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-jail-adapter",       qos: .userInteractive)
 let hotPathQueue       = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.hot",          qos: .userInteractive)
 let slowWorkerQueue    = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.slow",         qos: .userInitiated,    attributes: .concurrent)
+let slowDispatchQueue  = DispatchQueue(label: "uk.craigbass.clearancekit.pipeline.slow-dispatch", qos: .userInitiated)
 let processTreeQueue   = DispatchQueue(label: "uk.craigbass.clearancekit.process-tree",          qos: .userInitiated)
 let postRespondQueue   = DispatchQueue(label: "uk.craigbass.clearancekit.post-respond",          qos: .background)
 let xpcServerQueue     = DispatchQueue(label: "uk.craigbass.clearancekit.xpc-server",            qos: .userInitiated)
@@ -235,6 +236,7 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     },
     hotPathQueue: hotPathQueue,
     slowWorkerQueue: slowWorkerQueue,
+    slowDispatchQueue: slowDispatchQueue,
     slowWorkerSemaphore: slowWorkerSemaphore,
     eventSignal: eventSignal,
     slowSignal: slowSignal,

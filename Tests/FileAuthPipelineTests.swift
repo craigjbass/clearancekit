@@ -1537,12 +1537,12 @@ struct FileAuthPipelineTests {
         #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
     }
 
-    private let stopLoopsReturnTimeoutSeconds = 30
+    private let stopLoopsReturnTimeoutSeconds = 5
 
     @Test("after stop, the loops return and a submitted event is not processed")
     func stopReturnsLoopsAndLeavesSubmittedEventUnprocessed() {
         let hotPathQueue = DispatchQueue(label: "test.pipeline.hot")
-        let slowWorkerQueue = DispatchQueue(label: "test.pipeline.slow", attributes: .concurrent)
+        let slowDispatchQueue = DispatchQueue(label: "test.pipeline.slow-dispatch")
         let responded = OSAllocatedUnfairLock(initialState: false)
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
@@ -1552,7 +1552,7 @@ struct FileAuthPipelineTests {
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             hotPathQueue: hotPathQueue,
-            slowWorkerQueue: slowWorkerQueue,
+            slowDispatchQueue: slowDispatchQueue,
             shadowEnabled: { true },
             shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection()
@@ -1564,10 +1564,7 @@ struct FileAuthPipelineTests {
         loopsReturned.enter()
         hotPathQueue.async { loopsReturned.leave() }
         loopsReturned.enter()
-        slowWorkerQueue.async(flags: .barrier) { loopsReturned.leave() }
-        // A CI runner with few cores can take seconds to schedule the loop blocks
-        // while other suites run in parallel; the bound only stops a fault from
-        // leaving the run with no output.
+        slowDispatchQueue.async { loopsReturned.leave() }
         guard loopsReturned.wait(timeout: .now() + .seconds(stopLoopsReturnTimeoutSeconds)) == .success else {
             Issue.record("the pipeline loops did not return after stop")
             return
