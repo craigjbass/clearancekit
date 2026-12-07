@@ -50,13 +50,6 @@ enum CELRuleDefinitionCompiler {
             }
     }
 
-    static func compileFailures(of definitions: [CELRuleDefinition], source: RuleSource) -> [CELRuleCompileFailure] {
-        definitions.compactMap { definition in
-            guard case .failure(let error) = compile(definition, source: source) else { return nil }
-            return compileFailure(of: definition, source: source, error: error)
-        }
-    }
-
     static func compileFailure(of definition: CELRuleDefinition, source: RuleSource, error: CELRuleCompileError) -> CELRuleCompileFailure {
         CELRuleCompileFailure(
             ruleID: definition.id,

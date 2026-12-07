@@ -225,7 +225,7 @@ struct PolicyRepositoryTests {
 
         let repo = PolicyRepository(database: db)
 
-        #expect(repo.mergedRules().contains { $0.id == rule.id })
+        #expect(enforcedFAARules(of: repo).contains { $0.id == rule.id })
     }
 
     @Test("loads user allowlist from database on init")
@@ -287,7 +287,7 @@ struct PolicyRepositoryTests {
             source: .user,
             requireValidSigning: true
         )
-        #expect(repo.mergedRules().filter { $0.id == suspect.id } == [expected])
+        #expect(enforcedFAARules(of: repo).filter { $0.id == suspect.id } == [expected])
     }
 
     @Test("suspect user allowlist sets pending issue flag and clear active entries")
@@ -324,14 +324,14 @@ struct PolicyRepositoryTests {
 
     // MARK: - Merged views
 
-    @Test("mergedRules prepends builtin policy before managed then user rules")
-    func mergedRulesOrder() {
+    @Test("the enforced FAARules put the builtin policy before managed then user rules")
+    func enforcedFAARulesOrder() {
         let managed = makeRule(source: .mdm)
         let user = makeRule(source: .user)
         let repo = PolicyRepository(database: FakeDatabase(), managedRules: [managed])
         _ = repo.addRule(user)
 
-        let merged = repo.mergedRules()
+        let merged = enforcedFAARules(of: repo)
 
         let builtinCount = faaPolicy.count
         #expect(merged.count == builtinCount + 2)
@@ -475,7 +475,7 @@ struct PolicyRepositoryTests {
         let outcome = repo.addRule(makeRule(id: existing.id, prefix: "/second"))
 
         #expect(outcome == .duplicateID)
-        #expect(repo.mergedRules().filter { $0.id == existing.id } == [existing])
+        #expect(enforcedFAARules(of: repo).filter { $0.id == existing.id } == [existing])
     }
 
     @Test("addAllowlistEntry with an existing ID is rejected")
@@ -540,7 +540,7 @@ struct PolicyRepositoryTests {
 
         _ = repo.addRule(rule)
 
-        #expect(repo.mergedRules().contains { $0.id == rule.id })
+        #expect(enforcedFAARules(of: repo).contains { $0.id == rule.id })
         #expect(db.savedRules.contains { $0.id == rule.id })
     }
 
@@ -555,7 +555,7 @@ struct PolicyRepositoryTests {
 
         repo.updateRule(updated)
 
-        let merged = repo.mergedRules()
+        let merged = enforcedFAARules(of: repo)
         #expect(merged.contains { $0.id == id && $0.protectedPathPrefix == "/updated" })
         #expect(!merged.contains { $0.protectedPathPrefix == "/original" })
         #expect(db.savedRules.contains { $0.protectedPathPrefix == "/updated" })
@@ -569,7 +569,7 @@ struct PolicyRepositoryTests {
 
         repo.updateRule(unknown)
 
-        #expect(!repo.mergedRules().contains { $0.id == unknown.id })
+        #expect(!enforcedFAARules(of: repo).contains { $0.id == unknown.id })
         #expect(db.savedRules.isEmpty)
     }
 
@@ -582,7 +582,7 @@ struct PolicyRepositoryTests {
 
         repo.removeRule(ruleID: rule.id)
 
-        #expect(!repo.mergedRules().contains { $0.id == rule.id })
+        #expect(!enforcedFAARules(of: repo).contains { $0.id == rule.id })
         #expect(db.savedRules.isEmpty)
     }
 
@@ -753,7 +753,7 @@ struct PolicyRepositoryTests {
 
         repo.resync(managedRules: [replacement], managedCELRules: [], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil)
 
-        let merged = repo.mergedRules()
+        let merged = enforcedFAARules(of: repo)
         #expect(!merged.contains { $0.id == initial.id })
         #expect(merged.contains { $0.id == replacement.id })
     }
@@ -853,7 +853,7 @@ struct PolicyRepositoryTests {
 
         repo.resolveSignatureIssue(.approve)
 
-        #expect(repo.mergedRules().filter { $0.id == suspect.id } == [suspect])
+        #expect(enforcedFAARules(of: repo).filter { $0.id == suspect.id } == [suspect])
         #expect(!repo.hasPendingSignatureIssue)
         #expect(db.savedRules.contains { $0.id == suspect.id })
     }
@@ -867,7 +867,7 @@ struct PolicyRepositoryTests {
 
         repo.resolveSignatureIssue(.reject)
 
-        #expect(!repo.mergedRules().contains { $0.id == suspect.id })
+        #expect(!enforcedFAARules(of: repo).contains { $0.id == suspect.id })
         #expect(!repo.hasPendingSignatureIssue)
         #expect(db.savedRules.isEmpty)
     }
@@ -911,7 +911,7 @@ struct PolicyRepositoryTests {
 
         repo.resolveSignatureIssue(.approve)
 
-        #expect(repo.mergedRules().contains { $0.id == verifiedRule.id })
+        #expect(enforcedFAARules(of: repo).contains { $0.id == verifiedRule.id })
         #expect(db.savedResolutions.first?.userRules == .keep)
     }
 
@@ -927,7 +927,7 @@ struct PolicyRepositoryTests {
 
         repo.resolveSignatureIssue(.reject)
 
-        #expect(repo.mergedRules().contains { $0.id == verifiedRule.id })
+        #expect(enforcedFAARules(of: repo).contains { $0.id == verifiedRule.id })
         #expect(repo.mergedAllowlist().contains { $0.id == verifiedEntry.id })
         #expect(db.savedResolutions.first?.userRules == .keep)
         #expect(db.savedResolutions.first.map { replacedIDs($0.userAllowlist) } == .keep)
@@ -1519,6 +1519,10 @@ struct PolicyRepositoryCELEngineFlagTests {
 
 private let celRuleSessionDuration: TimeInterval = 300
 
+private func enforcedFAARules(of repository: PolicyRepository) -> [FAARule] {
+    CELDecidingPolicy(repository.policySources()).faaRules
+}
+
 private func makeCELRule(
     id: UUID = UUID(),
     appliesPath: String = "/etc/pam.d",
@@ -1920,7 +1924,7 @@ struct PolicyRepositoryCELRuleTests {
         let outcome = repo.updateRule(makeRuleWithTooLongCELSource(id: existing.id))
 
         #expect(outcome == .compileFailed(.sourceTooLong(limit: CELLexer.maximumSourceLength)))
-        #expect(repo.mergedRules().filter { $0.id == existing.id } == [existing])
+        #expect(enforcedFAARules(of: repo).filter { $0.id == existing.id } == [existing])
         #expect(db.ruleSaveCount == 0)
     }
 

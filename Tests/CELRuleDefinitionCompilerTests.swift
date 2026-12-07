@@ -73,7 +73,10 @@ struct CELRuleDefinitionCompilerTests {
         let invalidEvaluation = definition(title: "Invalid evaluation", evaluation: "true")
         let valid = definition()
 
-        let failures = CELRuleDefinitionCompiler.compileFailures(of: [invalidPath, invalidEvaluation, valid], source: .user)
+        let failures = [invalidPath, invalidEvaluation, valid].compactMap { definition -> CELRuleCompileFailure? in
+            guard let error = CELRuleDefinitionCompiler.compile(definition, source: .user).failure else { return nil }
+            return CELRuleDefinitionCompiler.compileFailure(of: definition, source: .user, error: error)
+        }
 
         #expect(failures == [
             CELRuleCompileFailure(

@@ -150,7 +150,7 @@ private extension PolicyRepository.State {
 
     /// AR-19: a table that protects as well as allows stays in force with no
     /// allow criteria while it is suspect. Suspect user rules get the same
-    /// treatment in `mergedRules`, from the pending rules.
+    /// treatment in `policySources`, from the pending rules.
     mutating func applyFailClosedValuesForSuspectTables() {
         if let rules = pendingSuspectUserJailRules {
             userJailRules = rules.map(\.lockedDown)
@@ -346,13 +346,6 @@ final class PolicyRepository: @unchecked Sendable {
     }
 
     // MARK: - Merged views
-
-    func mergedRules() -> [FAARule] {
-        storage.withLock { state in
-            let lockedDownSuspectRules = (state.pendingSuspectUserRules ?? []).map(\.lockedDown)
-            return faaPolicy + state.managedRules + state.userRules + lockedDownSuspectRules
-        }
-    }
 
     func policySources() -> CELPolicySources {
         storage.withLock { state in
