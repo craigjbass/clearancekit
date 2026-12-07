@@ -521,6 +521,21 @@ struct DatabaseTests {
         #expect(loadedRows(result) == [kept])
     }
 
+    @Test("an added CEL rule row that does not decode makes the table suspect")
+    func addedUndecodableCELRuleRowMakesTableSuspect() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let signed = makeCELRule(title: "Signed")
+        database.saveUserCELRules([signed])
+
+        database.execute("INSERT INTO user_cel_rules (id, definition) VALUES (?, '{}')", bindings: [.text(UUID().uuidString)])
+
+        let result = database.loadUserCELRulesResult()
+        #expect(isSuspect(result))
+        #expect(loadedRows(result) == [signed])
+    }
+
     @Test("an empty user_cel_rules table with no signature is not suspect")
     func emptyUserCELRulesTableIsNotSuspect() {
         let fixture = DatabaseFixture()

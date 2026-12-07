@@ -223,7 +223,7 @@ final class Database {
         case .userAncestorAllowlist:         canonicalJSON(readUserAncestorAllowlist(), id: \.id)
         case .userQuietList:                 canonicalJSON(readUserQuietList(), id: \.id)
         case .userJailRules:                 canonicalJSON(readUserJailRules(), id: \.id)
-        case .userCELRules:                  canonicalJSON(readUserCELRules(), id: \.id)
+        case .userCELRules:                  canonicalJSON(readUserCELRules().decoded, id: \.id)
         case .featureFlags:                  canonicalJSON(readFeatureFlags(), id: \.id)
         case .bundleUpdaterSignatures:       canonicalJSON(readBundleUpdaterSignatures(), id: \.id)
         case .userDisabledBaselineAllowlist: canonicalDisabledBaselineJSON(readUserDisabledBaselineSigningIDs())
@@ -544,22 +544,34 @@ final class Database {
     // MARK: - User CEL Rules
 
     func loadUserCELRulesResult() -> DatabaseLoadResult<CELRuleDefinition> {
-        let rules = readUserCELRules()
-        return loadResult(.userCELRules, rows: rules, content: canonicalJSON(rules, id: \.id))
+        let rows = readUserCELRules()
+        guard rows.undecodableRowCount == 0 else {
+            logger.error("Database: \(rows.undecodableRowCount, privacy: .public) user_cel_rules row(s) do not decode — treating \(rows.decoded.count, privacy: .public) row(s) as suspect")
+            return .suspect(rows.decoded)
+        }
+        return loadResult(.userCELRules, rows: rows.decoded, content: canonicalJSON(rows.decoded, id: \.id))
     }
 
     func saveUserCELRules(_ rules: [CELRuleDefinition]) {
         replace(.userCELRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertCELRule) }
     }
 
-    private func readUserCELRules() -> [CELRuleDefinition] {
+    private struct StoredCELRuleRows {
+        let decoded: [CELRuleDefinition]
+        let undecodableRowCount: Int
+    }
+
+    private func readUserCELRules() -> StoredCELRuleRows {
         var rules: [CELRuleDefinition] = []
+        var undecodableRowCount = 0
         query("SELECT id, definition FROM user_cel_rules ORDER BY rowid") { stmt in
-            if let rule = celRuleFromRow(stmt) {
-                rules.append(rule)
+            guard let rule = celRuleFromRow(stmt) else {
+                undecodableRowCount += 1
+                return
             }
+            rules.append(rule)
         }
-        return rules
+        return StoredCELRuleRows(decoded: rules, undecodableRowCount: undecodableRowCount)
     }
 
     private func insertCELRule(_ rule: CELRuleDefinition) {
