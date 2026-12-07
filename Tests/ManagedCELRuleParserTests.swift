@@ -37,6 +37,25 @@ struct ManagedCELRuleParserTests {
         return parseManagedCELRule(dictionary)?.authorizationSessionDuration
     }
 
+    private func parsedRule(appliesWhenPlistFragment fragment: String) throws -> CELRuleDefinition? {
+        let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <plist version="1.0"><dict>
+        <key>Title</key><string>Protect PAM</string>
+        <key>AppliesPath</key><string>/etc/pam.d</string>
+        <key>AppliesWhen</key>\(fragment)
+        <key>Evaluate</key><string>ALLOW</string>
+        </dict></plist>
+        """
+        let object = try PropertyListSerialization.propertyList(from: Data(plist.utf8), options: [], format: nil)
+        let dictionary = try #require(object as? [String: Any])
+        return parseManagedCELRule(dictionary)
+    }
+
+    private func managedSources(_ definition: CELRuleDefinition) -> CELPolicySources {
+        CELPolicySources(builtinRules: [], managedRules: [], managedCELRules: [definition], userRules: [], userCELRules: [])
+    }
+
     @Test("parses every key")
     func parsesEveryKey() {
         let rule = parseManagedCELRule(completeDictionary())
@@ -68,12 +87,30 @@ struct ManagedCELRuleParserTests {
         }
     }
 
-    @Test("skips an applies path that is not valid", arguments: ["", "etc", "/", "/etc//pam.d"])
-    func skipsInvalidAppliesPath(path: String) {
+    @Test("keeps an applies path that is not valid so the policy lists the rule as not enforced", arguments: ["", "etc", "/", "/etc//pam.d"])
+    func keepsInvalidAppliesPathAsNotEnforced(path: String) throws {
         var dictionary = completeDictionary()
         dictionary["AppliesPath"] = path
 
-        #expect(parseManagedCELRule(dictionary) == nil)
+        let definition = try #require(parseManagedCELRule(dictionary))
+        let policy = CELDecidingPolicy(managedSources(definition))
+
+        #expect(definition.appliesPath == path)
+        #expect(policy.compileFailures.map(\.ruleID) == [definition.id])
+        #expect(policy.compileFailures.map(\.enforcement) == [.notEnforced])
+        #expect(policy.policy.rules.isEmpty)
+    }
+
+    @Test("fails closed on an applies condition that is not text",
+          arguments: ["<integer>1</integer>", "<array><string>true</string></array>"])
+    func failsClosedOnAppliesConditionThatIsNotText(fragment: String) throws {
+        let definition = try #require(try parsedRule(appliesWhenPlistFragment: fragment))
+        let policy = CELDecidingPolicy(managedSources(definition))
+
+        #expect(policy.compileFailures.map(\.ruleID) == [definition.id])
+        #expect(policy.compileFailures.map(\.enforcement) == [.deniesAllAccess])
+        #expect(policy.policy.rules.map(\.appliesPath) == ["/etc/pam.d"])
+        #expect(policy.policy.rules.map(\.evaluation.source) == [CELDecidingPolicy.denyAll.source])
     }
 
     @Test("keeps a rule whose applies path has one trailing slash")

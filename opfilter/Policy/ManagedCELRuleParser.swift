@@ -4,7 +4,8 @@
 //
 //  Parses a plist dictionary entry from the MDM-delivered CELRules array into
 //  a CELRuleDefinition. The parser reads typed plist values only and does not
-//  compile CEL; the policy builder reports a compile failure.
+//  compile CEL or check AppliesPath; the policy builder reports a compile
+//  failure, so an invalid AppliesPath is listed as not enforced.
 //
 
 import Foundation
@@ -32,25 +33,27 @@ func parseManagedCELRule(_ dict: [String: Any]) -> CELRuleDefinition? {
         logger.warning("ManagedCELRuleLoader: Skipping rule \(title, privacy: .public) with missing AppliesPath")
         return nil
     }
-    guard case .valid = PathPatternValidator.validity(of: appliesPath) else {
-        logger.warning("ManagedCELRuleLoader: Skipping rule \(title, privacy: .public) with an invalid AppliesPath")
-        return nil
-    }
     guard let evaluation = dict[ManagedCELRuleKey.evaluate] as? String else {
         logger.warning("ManagedCELRuleLoader: Skipping rule \(title, privacy: .public) with missing Evaluate")
         return nil
     }
 
-    return CELRuleDefinition(
+    let appliesWhenValue = dict[ManagedCELRuleKey.appliesWhen]
+    let definition = CELRuleDefinition(
         id: parseRuleID(dict[ManagedCELRuleKey.id], appliesPath: appliesPath, title: title),
         title: title,
         ruleDescription: dict[ManagedCELRuleKey.description] as? String ?? "",
         mitreTechniqueIDs: parseMITRETechniqueIDs(dict[ManagedCELRuleKey.mitre], title: title),
         appliesPath: appliesPath,
-        appliesCondition: dict[ManagedCELRuleKey.appliesWhen] as? String,
+        appliesCondition: appliesWhenValue as? String,
         evaluation: evaluation,
         authorizationSessionDuration: parseSessionDuration(dict[ManagedCELRuleKey.authorizationSessionSeconds], title: title)
     )
+    guard appliesWhenValue == nil || appliesWhenValue is String else {
+        logger.error("ManagedCELRuleLoader: AppliesWhen for rule \(title, privacy: .public) is not a string — the rule denies all access to its AppliesPath")
+        return definition.withAppliesConditionIssue(.notText)
+    }
+    return definition
 }
 
 private func parseRuleID(_ value: Any?, appliesPath: String, title: String) -> UUID {

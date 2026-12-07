@@ -15,8 +15,12 @@
 //    Description                 (string, optional)
 //    MITRE                       (array of strings, optional) — technique IDs
 //                                                       such as "T1556.003"
-//    AppliesPath                 (string, required)  — absolute path or glob
-//    AppliesWhen                 (string, optional)  — CEL condition
+//    AppliesPath                 (string, required)  — absolute path or glob; an
+//                                                       invalid pattern is listed
+//                                                       and not enforced
+//    AppliesWhen                 (string, optional)  — CEL condition; any other
+//                                                       type denies all access
+//                                                       to AppliesPath
 //    Evaluate                    (string, required)  — CEL expression
 //    AuthorizationSessionSeconds (number, optional)  — finite and above zero;
 //                                                       any other value gives 300

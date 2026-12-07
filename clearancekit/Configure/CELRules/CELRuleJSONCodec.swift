@@ -234,6 +234,8 @@ enum CELRuleJSONCodec {
             return .failure(.invalidValue(path: Field.appliesPath, reason: "\(error)"))
         case .failure(.appliesCondition(let error)):
             return .failure(.celError(field: Field.appliesWhen, error))
+        case .failure(.appliesConditionIssue(let issue)):
+            return .failure(.invalidValue(path: Field.appliesWhen, reason: "\(issue)"))
         case .failure(.evaluation(let error)):
             return .failure(.celError(field: Field.evaluate, error))
         }

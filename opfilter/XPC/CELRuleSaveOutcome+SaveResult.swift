@@ -27,6 +27,8 @@ extension CELRuleSaveOutcome {
             self.init(kind: .rejected, field: Field.appliesPath, errorText: String(describing: error))
         case .rejected(.appliesCondition(let error)):
             self.init(kind: .rejected, field: Field.appliesWhen, errorText: String(describing: error))
+        case .rejected(.appliesConditionIssue(let issue)):
+            self.init(kind: .rejected, field: Field.appliesWhen, errorText: String(describing: issue))
         case .rejected(.evaluation(let error)):
             self.init(kind: .rejected, field: Field.evaluate, errorText: String(describing: error))
         case .invalidAuthorizationSessionDuration:

@@ -3,6 +3,7 @@ import Foundation
 enum CELRuleCompileError: Error, Equatable, Sendable {
     case invalidPath(PathPatternError)
     case appliesCondition(CELError)
+    case appliesConditionIssue(CELAppliesConditionIssue)
     case evaluation(CELError)
 }
 
@@ -25,7 +26,7 @@ extension CELRuleCompileError {
     var enforcement: CELCompileFailureEnforcement {
         switch self {
         case .invalidPath: return .notEnforced
-        case .appliesCondition, .evaluation: return .deniesAllAccess
+        case .appliesCondition, .appliesConditionIssue, .evaluation: return .deniesAllAccess
         }
     }
 }
@@ -33,7 +34,7 @@ extension CELRuleCompileError {
 enum CELRuleDefinitionCompiler {
     static func compile(_ definition: CELRuleDefinition, source: RuleSource) -> Result<CELRule, CELRuleCompileError> {
         validatePath(definition.appliesPath)
-            .flatMap { compileAppliesCondition(definition.appliesCondition) }
+            .flatMap { compileAppliesCondition(of: definition) }
             .flatMap { appliesCondition in
                 compileEvaluation(definition.evaluation).map { evaluation in
                     CELRule(
@@ -68,8 +69,9 @@ enum CELRuleDefinitionCompiler {
         }
     }
 
-    private static func compileAppliesCondition(_ source: String?) -> Result<CELCompiledProgram?, CELRuleCompileError> {
-        guard let source else { return .success(nil) }
+    private static func compileAppliesCondition(of definition: CELRuleDefinition) -> Result<CELCompiledProgram?, CELRuleCompileError> {
+        if let issue = definition.appliesConditionIssue { return .failure(.appliesConditionIssue(issue)) }
+        guard let source = definition.appliesCondition else { return .success(nil) }
         return CELCompiler.compile(source, expecting: .bool)
             .map { $0 }
             .mapError { .appliesCondition($0) }

@@ -45,6 +45,12 @@ struct MITRETechniqueID: Hashable, Sendable, Codable {
     }
 }
 
+/// Says why an applies condition that arrived in the rule source is not usable
+/// as CEL text. A rule with an issue fails closed when it compiles.
+enum CELAppliesConditionIssue: String, Equatable, Sendable, Codable {
+    case notText
+}
+
 struct CELRuleDefinition: Equatable, Sendable, Codable {
     static let defaultAuthorizationSessionDuration: TimeInterval = 300
 
@@ -56,6 +62,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
     let appliesCondition: String?
     let evaluation: String
     let authorizationSessionDuration: TimeInterval
+    let appliesConditionIssue: CELAppliesConditionIssue?
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -66,6 +73,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         case appliesCondition
         case evaluation
         case authorizationSessionDuration
+        case appliesConditionIssue
     }
 
     init(
@@ -86,6 +94,23 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         self.appliesCondition = appliesCondition
         self.evaluation = evaluation
         self.authorizationSessionDuration = authorizationSessionDuration
+        self.appliesConditionIssue = nil
+    }
+
+    private init(_ definition: CELRuleDefinition, appliesConditionIssue: CELAppliesConditionIssue) {
+        self.id = definition.id
+        self.title = definition.title
+        self.ruleDescription = definition.ruleDescription
+        self.mitreTechniqueIDs = definition.mitreTechniqueIDs
+        self.appliesPath = definition.appliesPath
+        self.appliesCondition = definition.appliesCondition
+        self.evaluation = definition.evaluation
+        self.authorizationSessionDuration = definition.authorizationSessionDuration
+        self.appliesConditionIssue = appliesConditionIssue
+    }
+
+    func withAppliesConditionIssue(_ issue: CELAppliesConditionIssue) -> CELRuleDefinition {
+        CELRuleDefinition(self, appliesConditionIssue: issue)
     }
 
     init(from decoder: Decoder) throws {
@@ -98,6 +123,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         appliesCondition = try container.decodeIfPresent(String.self, forKey: .appliesCondition)
         evaluation = try container.decode(String.self, forKey: .evaluation)
         authorizationSessionDuration = try container.decode(TimeInterval.self, forKey: .authorizationSessionDuration)
+        appliesConditionIssue = try container.decodeIfPresent(CELAppliesConditionIssue.self, forKey: .appliesConditionIssue)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -110,5 +136,6 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         try container.encodeIfPresent(appliesCondition, forKey: .appliesCondition)
         try container.encode(evaluation, forKey: .evaluation)
         try container.encode(authorizationSessionDuration, forKey: .authorizationSessionDuration)
+        try container.encodeIfPresent(appliesConditionIssue, forKey: .appliesConditionIssue)
     }
 }
