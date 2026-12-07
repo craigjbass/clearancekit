@@ -16,7 +16,7 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 
 private struct SlowWorkItem: @unchecked Sendable {
     let fileEvent: FileAuthEvent
-    let rules: [FAARule]
+    let policy: EnforcedPolicy
     let allowlist: [AllowlistEntry]
     let ancestorAllowlist: [AncestorAllowlistEntry]
 }
@@ -34,7 +34,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let eventBuffer: BoundedQueue<FileAuthEvent>
     private let slowQueue: BoundedQueue<SlowWorkItem>
     private let processTree: ProcessTreeProtocol
-    private let rulesProvider: @Sendable () -> [FAARule]
+    private let policyProvider: @Sendable () -> EnforcedPolicy
     private let allowlistProvider: @Sendable () -> [AllowlistEntry]
     private let ancestorAllowlistProvider: @Sendable () -> [AncestorAllowlistEntry]
     private let postRespondHandler: @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void
@@ -55,7 +55,7 @@ final class FileAuthPipeline: @unchecked Sendable {
 
     init(
         processTree: ProcessTreeProtocol,
-        rulesProvider: @escaping @Sendable () -> [FAARule],
+        policyProvider: @escaping @Sendable () -> EnforcedPolicy,
         allowlistProvider: @escaping @Sendable () -> [AllowlistEntry],
         ancestorAllowlistProvider: @escaping @Sendable () -> [AncestorAllowlistEntry],
         postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void,
@@ -76,7 +76,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.eventBuffer = BoundedQueue(capacity: eventBufferCapacity)
         self.slowQueue = BoundedQueue(capacity: slowQueueCapacity)
         self.processTree = processTree
-        self.rulesProvider = rulesProvider
+        self.policyProvider = policyProvider
         self.allowlistProvider = allowlistProvider
         self.ancestorAllowlistProvider = ancestorAllowlistProvider
         self.postRespondHandler = postRespond
@@ -130,32 +130,32 @@ final class FileAuthPipeline: @unchecked Sendable {
         case .full:
             metricsStorage.withLock { $0.eventBufferDropCount += 1 }
             logger.warning("PIPELINE-DROP cid=\(event.correlationID, privacy: .public) pid=\(event.processID, privacy: .public) path=\(event.path, privacy: .private(mask: .hash)) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
-            respondToDroppedEvent(event, rules: rulesProvider(), allowlist: allowlistProvider())
+            respondToDroppedEvent(event, policy: policyProvider(), allowlist: allowlistProvider())
         }
     }
 
     // A dropped event gets no policy check. An event that a rule or bundle
     // protection covers is denied, so a full queue never allows a protected
     // operation (GHSA-6895-3p2c-rjr8). Other events are allowed.
-    private func respondToDroppedEvent(_ event: FileAuthEvent, rules: [FAARule], allowlist: [AllowlistEntry]) {
-        let decision = droppedEventDecision(for: event, rules: rules, allowlist: allowlist)
+    private func respondToDroppedEvent(_ event: FileAuthEvent, policy: EnforcedPolicy, allowlist: [AllowlistEntry]) {
+        let decision = droppedEventDecision(for: event, policy: policy, allowlist: allowlist)
         event.respond(decision.isAllowed, false)
         let ancestors = processTree.ancestors(of: event.processIdentity)
         postRespondHandler(event, decision, ancestors, 0)
     }
 
-    private func droppedEventDecision(for event: FileAuthEvent, rules: [FAARule], allowlist: [AllowlistEntry]) -> PolicyDecision {
+    private func droppedEventDecision(for event: FileAuthEvent, policy: EnforcedPolicy, allowlist: [AllowlistEntry]) -> PolicyDecision {
         if isGloballyAllowed(allowlist: allowlist, processPath: event.processPath, signingID: event.signingID, teamID: event.teamID) {
             return .globallyAllowed
         }
         if let bundlePath = writtenBundlePath(of: event) {
             return droppedEventDenial(ruleID: BundleProtectionEvaluator.sentinelRuleID, ruleName: bundlePath, ruleSource: .builtin)
         }
-        switch classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: rules) {
+        switch policy.classify(path: event.path, secondaryPath: event.secondaryPath, reach: event.reach) {
         case .noRuleApplies:
             return .noRuleApplies
         case .processLevelOnly(let matchingRule), .ancestryRequired(let matchingRule):
-            return droppedEventDenial(ruleID: matchingRule.id, ruleName: matchingRule.protectedPathPrefix, ruleSource: matchingRule.source)
+            return droppedEventDenial(ruleID: matchingRule.id, ruleName: matchingRule.name, ruleSource: matchingRule.source)
         }
     }
 
@@ -200,59 +200,60 @@ final class FileAuthPipeline: @unchecked Sendable {
         let policySnapshot = policyGeneration.snapshot()
         let allowlist = allowlistProvider()
         let ancestorAllowlist = ancestorAllowlistProvider()
-        let rules = rulesProvider()
+        let policy = policyProvider()
 
         if isGloballyAllowed(allowlist: allowlist, processPath: event.processPath, signingID: event.signingID, teamID: event.teamID) {
-            policyGeneration.respondAllow(to: event, cacheable: allowIsCacheable(for: event, rules: rules), decidedAt: policySnapshot)
+            policyGeneration.respondAllow(to: event, cacheable: allowIsCacheable(for: event, policy: policy), decidedAt: policySnapshot)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             let ancestors = processTree.ancestors(of: event.processIdentity)
             postRespondHandler(event, .globallyAllowed, ancestors, 0)
-            submitToShadow(event, rules: rules)
+            submitToShadow(event, policy: policy)
             return
         }
 
         if event.bundleWritePaths.contains(where: bundleProtectionEvaluator.isBundleWrite) {
             enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
-                rules: rules,
+                policy: policy,
                 allowlist: allowlist,
                 ancestorAllowlist: ancestorAllowlist
             ))
             return
         }
 
-        let classification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: rules)
+        let classification = policy.classify(path: event.path, secondaryPath: event.secondaryPath, reach: event.reach)
 
         switch classification {
         case .noRuleApplies:
-            policyGeneration.respondAllow(to: event, cacheable: allowIsCacheable(for: event, rules: rules), decidedAt: policySnapshot)
+            policyGeneration.respondAllow(to: event, cacheable: allowIsCacheable(for: event, policy: policy), decidedAt: policySnapshot)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             let ancestors = processTree.ancestors(of: event.processIdentity)
             postRespondHandler(event, .noRuleApplies, ancestors, 0)
 
         case .processLevelOnly where ancestorAllowlist.isEmpty:
             let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
-            let decision = evaluateAccess(
-                rules: rules, allowlist: allowlist, ancestorAllowlist: [],
-                path: event.path, secondaryPath: event.secondaryPath, reach: event.reach,
-                subject: policySubjectFactory.policySubject(for: event, ancestors: [], responsibleRecord: responsibleRecord, responsibleAncestors: []),
-                accessKind: event.accessKind
+            let subject = policySubjectFactory.policySubject(for: event, ancestors: [], responsibleRecord: responsibleRecord, responsibleAncestors: [])
+            let decision = PolicyDecider.decide(
+                PolicyQuery(event: event, subject: subject),
+                policy: policy,
+                allowlist: allowlist,
+                ancestorAllowlist: []
             )
             let hotAncestors = processTree.ancestors(of: event.processIdentity)
             if handleDecisionWithAuthorization(decision, event: event, ancestors: hotAncestors, dwellNanoseconds: 0) {
                 metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
-                submitToShadow(event, rules: rules)
+                submitToShadow(event, policy: policy)
                 return
             }
             event.respond(decision.isAllowed, false)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             postRespondHandler(event, decision, hotAncestors, 0)
-            submitToShadow(event, rules: rules)
+            submitToShadow(event, policy: policy)
 
         case .processLevelOnly, .ancestryRequired:
             enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
-                rules: rules,
+                policy: policy,
                 allowlist: allowlist,
                 ancestorAllowlist: ancestorAllowlist
             ))
@@ -269,7 +270,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             metricsStorage.withLock { $0.slowQueueDropCount += 1 }
             logger.warning("SLOW-DROP cid=\(event.correlationID, privacy: .public) pid=\(event.processID, privacy: .public) path=\(event.path, privacy: .private(mask: .hash)) ttdMs=\(MachTime.millisecondsToDeadline(event.deadline))")
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
-            respondToDroppedEvent(event, rules: workItem.rules, allowlist: workItem.allowlist)
+            respondToDroppedEvent(event, policy: workItem.policy, allowlist: workItem.allowlist)
         }
     }
 
@@ -301,34 +302,31 @@ final class FileAuthPipeline: @unchecked Sendable {
         let ancestors = processTree.ancestors(of: event.processIdentity)
         let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
 
-        let faaDecision = evaluateAccess(
-            rules: workItem.rules,
+        let subject = policySubjectFactory.policySubject(
+            for: event,
+            ancestors: ancestors,
+            responsibleRecord: responsibleRecord,
+            responsibleAncestors: policySubjectFactory.responsibleAncestors(of: responsibleRecord)
+        )
+        let ruleDecision = PolicyDecider.decide(
+            PolicyQuery(event: event, subject: subject),
+            policy: workItem.policy,
             allowlist: workItem.allowlist,
-            ancestorAllowlist: workItem.ancestorAllowlist,
-            path: event.path,
-            secondaryPath: event.secondaryPath,
-            reach: event.reach,
-            subject: policySubjectFactory.policySubject(
-                for: event,
-                ancestors: ancestors,
-                responsibleRecord: responsibleRecord,
-                responsibleAncestors: policySubjectFactory.responsibleAncestors(of: responsibleRecord)
-            ),
-            accessKind: event.accessKind
+            ancestorAllowlist: workItem.ancestorAllowlist
         )
         let decision = combinedDecision(
             bundleDecision: bundleProtectionDecision(for: event, ancestors: ancestors),
-            faaDecision: faaDecision
+            ruleDecision: ruleDecision
         )
 
         let logAncestors = processTree.ancestors(of: event.processIdentity)
         if handleDecisionWithAuthorization(decision, event: event, ancestors: logAncestors, dwellNanoseconds: dwellNanoseconds) {
-            submitToShadow(event, rules: workItem.rules)
+            submitToShadow(event, policy: workItem.policy)
             return
         }
         event.respond(decision.isAllowed, false)
         postRespondHandler(event, decision, logAncestors, dwellNanoseconds)
-        submitToShadow(event, rules: workItem.rules)
+        submitToShadow(event, policy: workItem.policy)
     }
 
     // MARK: - CEL shadow submission
@@ -338,18 +336,28 @@ final class FileAuthPipeline: @unchecked Sendable {
     // The pipeline does not classify paths for the shadow: a global allow and
     // a bundle write reach this point without a classification, and the
     // evaluator classifies them on its own queue.
-    private func submitToShadow(_ event: FileAuthEvent, rules: [FAARule]) {
+    private func submitToShadow(_ event: FileAuthEvent, policy: EnforcedPolicy) {
         guard shadowEnabled() else { return }
-        shadowSubmit(CELShadowSubmission(event: event, rules: rules))
+        shadowSubmit(CELShadowSubmission(event: event, policy: policy))
     }
 
     // ES caches an allow per executable file and target file, and every
     // WebKit Networking process shares one executable. A cached allow given to
     // one service process would also skip the rule check for the next one,
-    // whose responsible process can be a different app.
-    private func allowIsCacheable(for event: FileAuthEvent, rules: [FAARule]) -> Bool {
+    // whose responsible process can be a different app. A CEL rule can read
+    // responsible for any process, so one such rule makes no allow cacheable.
+    private func allowIsCacheable(for event: FileAuthEvent, policy: EnforcedPolicy) -> Bool {
         guard event.cachesAllowResponse else { return false }
-        return !anyRuleChecksResponsibleProcess(of: event, rules: rules)
+        guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return false }
+        return !aCELRuleReadsResponsible(in: policy)
+    }
+
+    private func aCELRuleReadsResponsible(in policy: EnforcedPolicy) -> Bool {
+        guard case .cel(let deciding) = policy else { return false }
+        switch deciding.responsibleUse {
+        case .aCELRuleReadsResponsible: return true
+        case .noCELRuleReadsResponsible: return false
+        }
     }
 
     private func anyRuleChecksResponsibleProcess(of event: FileAuthEvent, rules: [FAARule]) -> Bool {
@@ -376,9 +384,9 @@ final class FileAuthPipeline: @unchecked Sendable {
 
     // The bundle decision is the first argument so that it names the matched
     // criterion in the audit log when both decisions allow.
-    private func combinedDecision(bundleDecision: PolicyDecision?, faaDecision: PolicyDecision) -> PolicyDecision {
-        guard let bundleDecision else { return faaDecision }
-        return moreRestrictiveDecision(bundleDecision, faaDecision)
+    private func combinedDecision(bundleDecision: PolicyDecision?, ruleDecision: PolicyDecision) -> PolicyDecision {
+        guard let bundleDecision else { return ruleDecision }
+        return moreRestrictiveDecision(bundleDecision, ruleDecision)
     }
 
     /// Returns true if the decision was handled as an authorization case (either

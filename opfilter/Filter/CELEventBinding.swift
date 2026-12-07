@@ -4,13 +4,14 @@
 //
 
 enum CELEventBinding {
-    static func request(for event: FileAuthEvent, subject: PolicySubject) -> CELPolicyRequest {
-        CELPolicyRequest(
-            path: event.path,
-            secondaryPath: event.secondaryPath,
-            reach: event.reach,
-            access: celAccessKind(of: event.accessKind),
-            operation: event.operation.rawValue,
+    static func request(for query: PolicyQuery) -> CELPolicyRequest {
+        let subject = query.subject
+        return CELPolicyRequest(
+            path: query.path,
+            secondaryPath: query.secondaryPath,
+            reach: query.reach,
+            access: celAccessKind(of: query.accessKind),
+            operation: query.operation,
             process: celProcessFacts(of: subject.process),
             responsible: celResponsibleFacts(of: subject.responsibleProcess),
             processAncestors: { subject.ancestors.map(celProcessFacts) },

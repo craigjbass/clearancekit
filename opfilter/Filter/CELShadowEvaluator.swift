@@ -10,7 +10,7 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 
 struct CELShadowSubmission: @unchecked Sendable {
     let event: FileAuthEvent
-    let rules: [FAARule]
+    let policy: EnforcedPolicy
 }
 
 final class CELShadowEvaluator: @unchecked Sendable {
@@ -101,18 +101,32 @@ final class CELShadowEvaluator: @unchecked Sendable {
     // MARK: - Evaluation
 
     // The pipeline submits without a path classification, so the evaluator
-    // classifies here, off the AUTH path, and skips events that no rule covers.
+    // classifies here, off the AUTH path, and skips events that no FAARule
+    // covers. The current engine side is checkFAAPolicy over the FAARules, so an
+    // event that only a CEL rule covers has nothing to compare and is counted.
     private func evaluateNextSubmission() {
         guard let submission = pendingSubmissions.dequeue() else { return }
-        guard submissionHasApplicableRule(submission) else { return }
-        let compiledRules = compiledRules(forSubmitted: submission.rules)
+        switch coverage(of: submission) {
+        case .noRule:
+            return
+        case .celRuleOnly:
+            metricsStorage.withLock { $0.shadowCELOnlyCount += 1 }
+            return
+        case .faaRule:
+            compare(submission)
+        }
+    }
+
+    private func compare(_ submission: CELShadowSubmission) {
+        let rules = submission.policy.rules
+        let compiledRules = compiledRules(forSubmitted: rules)
         let event = submission.event
         let subject = policySubject(for: event)
 
         let clock = ContinuousClock()
         let currentEngineStart = clock.now
         let currentDecision = checkFAAPolicy(
-            rules: submission.rules,
+            rules: rules,
             path: event.path,
             secondaryPath: event.secondaryPath,
             reach: event.reach,
@@ -120,7 +134,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
             accessKind: event.accessKind
         )
         let currentEngineElapsed = currentEngineStart.duration(to: clock.now)
-        let request = CELEventBinding.request(for: event, subject: subject)
+        let request = CELEventBinding.request(for: PolicyQuery(event: event, subject: subject))
         let start = clock.now
         let celDecision = compiledRules.policy.decide(request)
         let elapsed = start.duration(to: clock.now)
@@ -130,7 +144,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
             metrics.shadowEvaluatedCount += 1
             metrics.shadowEvaluationNanoseconds += elapsed.wholeNanoseconds
             metrics.currentEngineEvaluationNanoseconds += currentEngineElapsed.wholeNanoseconds
-            metrics.activeRuleCount = UInt64(submission.rules.count)
+            metrics.activeRuleCount = UInt64(rules.count)
             if comparison.celDecisionKind == .error { metrics.shadowErrorCount += 1 }
             if comparison.isMismatch { metrics.shadowMismatchCount += 1 }
         }
@@ -138,11 +152,14 @@ final class CELShadowEvaluator: @unchecked Sendable {
         recordMismatch(comparison, submission: submission, subject: subject, compiledRules: compiledRules)
     }
 
-    private func submissionHasApplicableRule(_ submission: CELShadowSubmission) -> Bool {
+    private func coverage(of submission: CELShadowSubmission) -> CELShadowCoverage {
         let event = submission.event
-        let classification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: submission.rules)
-        if case .noRuleApplies = classification { return false }
-        return true
+        let faaClassification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: submission.policy.rules)
+        guard case .noRuleApplies = faaClassification else { return .faaRule }
+        guard case .cel(let deciding) = submission.policy else { return .noRule }
+        let celClassification = deciding.classify(path: event.path, secondaryPath: event.secondaryPath, reach: event.reach)
+        guard case .noRuleApplies = celClassification else { return .celRuleOnly }
+        return .noRule
     }
 
     // The current engine and the CEL engine receive the same facts: ancestry is
@@ -241,7 +258,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
         compiledRules: CELShadowCompiledRules
     ) {
         guard let ruleID = comparison.ruleID,
-              let rule = submission.rules.first(where: { $0.id == ruleID }) else { return }
+              let rule = submission.policy.rules.first(where: { $0.id == ruleID }) else { return }
         let event = submission.event
         let sources = compiledRules.sourcesByRuleID[rule.id] ?? .ruleFailedToCompile
         let processSignature = ProcessSignature(teamID: subject.process.teamID, signingID: subject.process.signingID).description
@@ -274,6 +291,12 @@ final class CELShadowEvaluator: @unchecked Sendable {
 }
 
 // MARK: - Supporting types
+
+private enum CELShadowCoverage {
+    case noRule
+    case celRuleOnly
+    case faaRule
+}
 
 private struct CELShadowCompiledRules {
     let rules: [FAARule]

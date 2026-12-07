@@ -67,7 +67,7 @@ private func makeFAAInteractor(
     let ref = WeakBox<FAAFilterInteractor>()
     let pipeline = FileAuthPipeline(
         processTree: processTree,
-        rulesProvider: { ref.value?.currentRules() ?? [] },
+        policyProvider: { ref.value?.currentPolicy() ?? .currentEngine([]) },
         allowlistProvider: { allowlistState.currentAllowlist() },
         ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
         postRespond: { _, _, _, _ in },
@@ -78,7 +78,7 @@ private func makeFAAInteractor(
         policyGeneration: policyGeneration
     )
     let interactor = FAAFilterInteractor(
-        initialRules: rules,
+        initialPolicy: .currentEngine(rules),
         allowlistState: allowlistState,
         processTree: processTree,
         pipeline: pipeline,
@@ -506,9 +506,31 @@ struct FAAFilterInteractorPolicyGenerationTests {
         let interactor = harness.interactor
         let before = policyGeneration.snapshot()
 
-        interactor.updatePolicy([])
+        interactor.updatePolicy(.currentEngine([]))
 
         #expect(policyGeneration.snapshot() != before)
+    }
+
+    @Test("currentPolicy returns the policy that updatePolicy stores")
+    func currentPolicyReturnsUpdatedPolicy() {
+        let harness = makeFAAInteractor(processTree: FakeProcessTree())
+        defer { harness.pipeline.stop() }
+        let rule = FAARule(protectedPathPrefix: "/updated")
+        let deciding = CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: [rule],
+            userCELRules: []
+        ))
+
+        harness.interactor.updatePolicy(.cel(deciding))
+
+        guard case .cel(let stored) = harness.interactor.currentPolicy() else {
+            Issue.record("expected the CEL policy")
+            return
+        }
+        #expect(stored.faaRules == [rule])
     }
 
     @Test("an allowlist update changes the policy generation")

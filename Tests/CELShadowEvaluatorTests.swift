@@ -141,7 +141,7 @@ struct CELShadowEvaluatorTests {
         path: String = "\(protectedPath)/file",
         responsibleIdentity: ProcessIdentity = processIdentity
     ) -> CELShadowSubmission {
-        CELShadowSubmission(event: fileAuthEvent(path: path, responsibleIdentity: responsibleIdentity), rules: rules)
+        CELShadowSubmission(event: fileAuthEvent(path: path, responsibleIdentity: responsibleIdentity), policy: .currentEngine(rules))
     }
 
     private func fileAuthEvent(path: String, responsibleIdentity: ProcessIdentity) -> FileAuthEvent {
@@ -468,6 +468,68 @@ struct CELShadowEvaluatorTests {
 
         #expect(processTree.ancestorReads == [Self.processIdentity, responsibleIdentity])
         #expect(processTree.recordReads == [responsibleIdentity])
+    }
+
+    @Test("with the CEL engine an event that only a CEL rule covers counts as CEL only and writes no mismatch")
+    func celOnlyEventCountsAsCELOnly() {
+        let harness = makeHarness()
+        let celOnly = CELRuleDefinition(
+            id: UUID(),
+            title: "CEL only",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/cel-only",
+            appliesCondition: nil,
+            evaluation: "DENY",
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        )
+        let deciding = CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: [protectingRule()],
+            userCELRules: [celOnly]
+        ))
+
+        harness.submitAndDrain(CELShadowSubmission(
+            event: fileAuthEvent(path: "/cel-only/file", responsibleIdentity: Self.processIdentity),
+            policy: .cel(deciding)
+        ))
+
+        #expect(harness.evaluator.shadowMetrics().shadowCELOnlyCount == 1)
+        #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 0)
+        #expect(harness.buffer.snapshot().isEmpty)
+    }
+
+    @Test("with the CEL engine an event that an FAARule covers is compared over the FAARules")
+    func celEngineComparesFAARuleEvents() {
+        let harness = makeHarness()
+        let deciding = CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: [protectingRule()],
+            userCELRules: []
+        ))
+
+        harness.submitAndDrain(CELShadowSubmission(
+            event: fileAuthEvent(path: "\(Self.protectedPath)/file", responsibleIdentity: Self.processIdentity),
+            policy: .cel(deciding)
+        ))
+
+        #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 1)
+        #expect(harness.evaluator.shadowMetrics().shadowCELOnlyCount == 0)
+        #expect(harness.evaluator.shadowMetrics().activeRuleCount == 1)
+    }
+
+    @Test("an event that no rule of either engine covers counts nothing")
+    func uncoveredEventCountsNothing() {
+        let harness = makeHarness()
+
+        harness.submitAndDrain(submission(rules: [protectingRule()], path: "/unprotected/file"))
+
+        #expect(harness.evaluator.shadowMetrics().shadowCELOnlyCount == 0)
+        #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 0)
     }
 
     @Test("a policy change while the flag is off lets the first submission after the flag turns on report its compile failures")

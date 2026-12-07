@@ -1,0 +1,94 @@
+//
+//  EnforcedPolicy.swift
+//  opfilter
+//
+
+import Foundation
+
+enum CELEngineSetting {
+    case decides
+    case doesNotDecide
+}
+
+struct DroppedEventRule: Equatable {
+    let id: UUID
+    let name: String
+    let source: RuleSource
+}
+
+enum EnforcedClassification: Equatable {
+    case noRuleApplies
+    case processLevelOnly(DroppedEventRule)
+    case ancestryRequired(DroppedEventRule)
+}
+
+// @unchecked because FAARule is a public type with no Sendable declaration.
+// Both cases hold immutable values.
+enum EnforcedPolicy: @unchecked Sendable {
+    case currentEngine([FAARule])
+    case cel(CELDecidingPolicy)
+
+    static func make(_ deciding: CELDecidingPolicy, setting: CELEngineSetting) -> EnforcedPolicy {
+        switch setting {
+        case .decides: return .cel(deciding)
+        case .doesNotDecide: return .currentEngine(deciding.faaRules)
+        }
+    }
+
+    var rules: [FAARule] {
+        switch self {
+        case .currentEngine(let rules): return rules
+        case .cel(let deciding): return deciding.faaRules
+        }
+    }
+
+    var mutePatterns: [String] {
+        switch self {
+        case .currentEngine(let rules): return rules.map(\.protectedPathPrefix)
+        case .cel(let deciding): return deciding.mutePatterns
+        }
+    }
+
+    func classify(path: String, secondaryPath: String?, reach: OperationReach) -> EnforcedClassification {
+        switch self {
+        case .currentEngine(let rules):
+            return EnforcedClassification(classifyPaths(path, secondaryPath: secondaryPath, reach: reach, rules: rules))
+        case .cel(let deciding):
+            return EnforcedClassification(deciding.classify(path: path, secondaryPath: secondaryPath, reach: reach))
+        }
+    }
+}
+
+private extension EnforcedClassification {
+    init(_ classification: PathRuleClassification) {
+        switch classification {
+        case .noRuleApplies:
+            self = .noRuleApplies
+        case .processLevelOnly(let matchingRule):
+            self = .processLevelOnly(DroppedEventRule(matchingRule))
+        case .ancestryRequired(let matchingRule):
+            self = .ancestryRequired(DroppedEventRule(matchingRule))
+        }
+    }
+
+    init(_ classification: CELPathClassification) {
+        switch classification {
+        case .noRuleApplies:
+            self = .noRuleApplies
+        case .processLevelOnly(let identity):
+            self = .processLevelOnly(DroppedEventRule(identity))
+        case .ancestryRequired(let identity):
+            self = .ancestryRequired(DroppedEventRule(identity))
+        }
+    }
+}
+
+private extension DroppedEventRule {
+    init(_ rule: FAARule) {
+        self.init(id: rule.id, name: rule.protectedPathPrefix, source: rule.source)
+    }
+
+    init(_ identity: CELRuleIdentity) {
+        self.init(id: identity.id, name: identity.appliesPath, source: identity.source)
+    }
+}

@@ -9,7 +9,7 @@ import os
 // MARK: - FAAFilterInteractor
 
 final class FAAFilterInteractor: @unchecked Sendable {
-    private let rulesStorage: OSAllocatedUnfairLock<[FAARule]>
+    private let policyStorage: OSAllocatedUnfairLock<EnforcedPolicy>
     private let allowlistState: AllowlistState
     private let processTree: ProcessTreeProtocol
     private let processTreeQueue: DispatchQueue
@@ -18,7 +18,7 @@ final class FAAFilterInteractor: @unchecked Sendable {
     let pipeline: FileAuthPipeline
 
     init(
-        initialRules: [FAARule] = faaPolicy,
+        initialPolicy: EnforcedPolicy = .currentEngine(faaPolicy),
         allowlistState: AllowlistState,
         processTree: ProcessTreeProtocol,
         pipeline: FileAuthPipeline,
@@ -26,7 +26,7 @@ final class FAAFilterInteractor: @unchecked Sendable {
         postRespondHandler: PostRespondHandler,
         policyGeneration: PolicyGeneration
     ) {
-        self.rulesStorage = OSAllocatedUnfairLock(initialState: initialRules)
+        self.policyStorage = OSAllocatedUnfairLock(initialState: initialPolicy)
         self.allowlistState = allowlistState
         self.processTree = processTree
         self.pipeline = pipeline
@@ -35,8 +35,8 @@ final class FAAFilterInteractor: @unchecked Sendable {
         self.policyGeneration = policyGeneration
     }
 
-    func currentRules() -> [FAARule] {
-        rulesStorage.withLock { $0 }
+    func currentPolicy() -> EnforcedPolicy {
+        policyStorage.withLock { $0 }
     }
 
     func currentAllowlist() -> [AllowlistEntry] {
@@ -47,8 +47,8 @@ final class FAAFilterInteractor: @unchecked Sendable {
         allowlistState.currentAncestorAllowlist()
     }
 
-    func updatePolicy(_ rules: [FAARule]) {
-        rulesStorage.withLock { $0 = rules }
+    func updatePolicy(_ policy: EnforcedPolicy) {
+        policyStorage.withLock { $0 = policy }
         policyGeneration.advance()
     }
 

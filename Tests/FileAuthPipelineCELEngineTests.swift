@@ -1,0 +1,477 @@
+//
+//  FileAuthPipelineCELEngineTests.swift
+//  clearancekitTests
+//
+
+import Testing
+import Foundation
+import os
+
+// MARK: - FileAuthPipelineCELEngineTests
+
+@Suite("FileAuthPipeline CEL engine", .serialized)
+struct FileAuthPipelineCELEngineTests {
+    private static let responseTimeout: DispatchTimeInterval = .seconds(10)
+    private static let processIdentity = ProcessIdentity(pid: 100, pidVersion: 1)
+    private static let responsibleIdentity = ProcessIdentity(pid: 300, pidVersion: 4)
+    private static let celOnlyPath = "/cel-only"
+    private static let unprotectedPath = "/unprotected/file"
+    private static let parentPath = "/usr/bin/parent"
+    private static let readsResponsible = "responsible == null ? DENY : ALLOW"
+    private static let readsAncestors = "process.ancestors.exists(ancestor, ancestor.path == \"/usr/bin/parent\") ? ALLOW : DENY"
+    private static let networkingProcessPath = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
+    private static let networkingSigningID = "com.apple.WebKit.Networking"
+
+    // MARK: Fakes
+
+    private final class FakeProcessTree: @unchecked Sendable, ProcessTreeProtocol {
+        private let recordsByIdentity: [ProcessIdentity: ProcessRecord]
+        private let ancestorsByIdentity: [ProcessIdentity: [AncestorInfo]]
+
+        init(records: [ProcessRecord] = [], ancestors: [AncestorInfo] = []) {
+            self.recordsByIdentity = Dictionary(uniqueKeysWithValues: records.map { ($0.identity, $0) })
+            self.ancestorsByIdentity = [FileAuthPipelineCELEngineTests.processIdentity: ancestors]
+        }
+
+        func insert(_ record: ProcessRecord) {}
+        func replaceImage(previousImage: ProcessIdentity, newImage: ProcessRecord) {}
+        func remove(identity: ProcessIdentity) {}
+        func contains(identity: ProcessIdentity) -> Bool { ancestorsByIdentity[identity] != nil }
+        func ancestors(of identity: ProcessIdentity) -> [AncestorInfo] { ancestorsByIdentity[identity] ?? [] }
+        func record(of identity: ProcessIdentity) -> ProcessRecord? { recordsByIdentity[identity] }
+        func allRecords() -> [ProcessRecord] { [] }
+    }
+
+    private struct FakeFailingExpression: CELCompiledExpression {
+        let resultType = CELType.decision
+
+        func evaluate(_ context: CELEvaluationContext) -> Result<CELValue, CELError> {
+            .failure(.evaluationFailed("fake failure"))
+        }
+    }
+
+    private final class FakePolicySequence: @unchecked Sendable {
+        private let remaining: OSAllocatedUnfairLock<[EnforcedPolicy]>
+        private let last: EnforcedPolicy
+
+        init(first: EnforcedPolicy, then last: EnforcedPolicy) {
+            self.remaining = OSAllocatedUnfairLock(initialState: [first])
+            self.last = last
+        }
+
+        func next() -> EnforcedPolicy {
+            remaining.withLock { policies in
+                guard !policies.isEmpty else { return last }
+                return policies.removeFirst()
+            }
+        }
+    }
+
+    private struct PipelineOutcome {
+        let allowed: Bool
+        let cache: Bool
+        let decision: PolicyDecision?
+        let metrics: PipelineMetrics
+    }
+
+    private struct AuthorizationRequest {
+        let sessions: [AuthorizationSessionRequirement]
+        let subject: AuthorizationSubject
+    }
+
+    // MARK: Helpers
+
+    private func definition(
+        _ appliesPath: String = celOnlyPath,
+        appliesCondition: String? = nil,
+        evaluation: String
+    ) -> CELRuleDefinition {
+        CELRuleDefinition(
+            id: UUID(),
+            title: "A CEL rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: appliesPath,
+            appliesCondition: appliesCondition,
+            evaluation: evaluation,
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        )
+    }
+
+    private func celPolicy(faaRules: [FAARule] = [], userCELRules: [CELRuleDefinition] = []) -> EnforcedPolicy {
+        .cel(CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: faaRules,
+            userCELRules: userCELRules
+        )))
+    }
+
+    private func event(
+        path: String,
+        accessKind: AccessKind = .write,
+        processPath: String = "/usr/bin/test",
+        teamID: String = "",
+        signingID: String = "",
+        responsibleIdentity: ProcessIdentity = processIdentity,
+        respond: @escaping @Sendable (Bool, Bool) -> Void
+    ) -> FileAuthEvent {
+        FileAuthEvent(
+            correlationID: UUID(),
+            operation: .open,
+            accessKind: accessKind,
+            path: path,
+            secondaryPath: nil,
+            movedEntryKind: .noDirectory,
+            processIdentity: Self.processIdentity,
+            responsibleIdentity: responsibleIdentity,
+            processID: 100,
+            parentPID: 1,
+            parentPIDVersion: 0,
+            processPath: processPath,
+            teamID: teamID,
+            signingID: signingID,
+            uid: 501,
+            gid: 20,
+            ttyPath: nil,
+            deadline: 0,
+            respond: respond
+        )
+    }
+
+    private func responsibleRecord() -> ProcessRecord {
+        ProcessRecord(
+            identity: Self.responsibleIdentity,
+            parentIdentity: ProcessIdentity(pid: 1, pidVersion: 1),
+            path: "/Applications/Example.app/Contents/MacOS/Example",
+            teamID: "EXAMPLETEAM",
+            signingID: "com.example.app",
+            uid: 501,
+            gid: 20
+        )
+    }
+
+    private func makePipeline(
+        processTree: FakeProcessTree,
+        policyProvider: @escaping @Sendable () -> EnforcedPolicy,
+        postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void = { _, _, _, _ in },
+        authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in Issue.record("unexpected authorization request") },
+        eventBufferCapacity: Int = 1024
+    ) -> FileAuthPipeline {
+        FileAuthPipeline(
+            processTree: processTree,
+            policyProvider: policyProvider,
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: postRespond,
+            authorizationHandler: authorizationHandler,
+            eventBufferCapacity: eventBufferCapacity,
+            shadowEnabled: { false },
+            shadowSubmit: { _ in },
+            bundleProtectionEvaluator: disabledBundleProtection()
+        )
+    }
+
+    private func outcome(
+        policyProvider: @escaping @Sendable () -> EnforcedPolicy,
+        processTree: FakeProcessTree = FakeProcessTree(),
+        event makeEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
+    ) -> PipelineOutcome? {
+        let responded = DispatchSemaphore(value: 0)
+        let postRespondCalled = DispatchSemaphore(value: 0)
+        let response = OSAllocatedUnfairLock(initialState: (allowed: false, cache: false))
+        let capturedDecision = OSAllocatedUnfairLock<PolicyDecision?>(initialState: nil)
+        let pipeline = makePipeline(
+            processTree: processTree,
+            policyProvider: policyProvider,
+            postRespond: { _, decision, _, _ in
+                capturedDecision.withLock { $0 = decision }
+                postRespondCalled.signal()
+            }
+        )
+        pipeline.start()
+        defer { pipeline.stop() }
+
+        pipeline.submit(makeEvent { allowed, cache in
+            response.withLock { $0 = (allowed, cache) }
+            responded.signal()
+        })
+        guard responded.wait(timeout: .now() + Self.responseTimeout) == .success,
+              postRespondCalled.wait(timeout: .now() + Self.responseTimeout) == .success else {
+            Issue.record("the pipeline did not respond")
+            return nil
+        }
+        let finalResponse = response.withLock { $0 }
+        return PipelineOutcome(
+            allowed: finalResponse.allowed,
+            cache: finalResponse.cache,
+            decision: capturedDecision.withLock { $0 },
+            metrics: pipeline.metrics()
+        )
+    }
+
+    private func outcome(
+        policy: EnforcedPolicy,
+        processTree: FakeProcessTree = FakeProcessTree(),
+        event makeEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
+    ) -> PipelineOutcome? {
+        outcome(policyProvider: { policy }, processTree: processTree, event: makeEvent)
+    }
+
+    private func authorizationRequest(policy: EnforcedPolicy, processTree: FakeProcessTree, responsibleIdentity: ProcessIdentity) -> AuthorizationRequest? {
+        let handlerCalled = DispatchSemaphore(value: 0)
+        let captured = OSAllocatedUnfairLock<AuthorizationRequest?>(initialState: nil)
+        let pipeline = makePipeline(
+            processTree: processTree,
+            policyProvider: { policy },
+            authorizationHandler: { _, sessions, subject in
+                captured.withLock { $0 = AuthorizationRequest(sessions: sessions, subject: subject) }
+                handlerCalled.signal()
+            }
+        )
+        pipeline.start()
+        defer { pipeline.stop() }
+
+        pipeline.submit(event(path: "\(Self.celOnlyPath)/file", responsibleIdentity: responsibleIdentity) { _, _ in })
+        guard handlerCalled.wait(timeout: .now() + Self.responseTimeout) == .success else {
+            Issue.record("the pipeline did not call the authorization handler")
+            return nil
+        }
+        return captured.withLock { $0 }
+    }
+
+    private func deniedRuleID(_ decision: PolicyDecision?) -> UUID? {
+        guard case .denied(let ruleID, _, _, _, _) = decision else { return nil }
+        return ruleID
+    }
+
+    private func isNoRuleApplies(_ decision: PolicyDecision?) -> Bool {
+        guard case .noRuleApplies = decision else { return false }
+        return true
+    }
+
+    // MARK: Decisions
+
+    @Test("a CEL-only rule denies and the response is false")
+    func celOnlyRuleDenies() {
+        let celOnly = definition(evaluation: "DENY")
+
+        let result = outcome(policy: celPolicy(userCELRules: [celOnly])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.allowed == false)
+        #expect(deniedRuleID(result?.decision) == celOnly.id)
+    }
+
+    @Test("a CEL-only rule allows and the allow is not cacheable")
+    func celOnlyRuleAllowsWithoutCache() {
+        let celOnly = definition(evaluation: "ALLOW")
+
+        let result = outcome(policy: celPolicy(userCELRules: [celOnly])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+        guard case .allowed(let ruleID, _, _, _, _) = result?.decision else {
+            Issue.record("expected an allowed decision, got \(String(describing: result?.decision))")
+            return
+        }
+        #expect(ruleID == celOnly.id)
+    }
+
+    @Test("REQUIRE_AUTHORIZATION on the process hands the process subject to the authorization handler")
+    func processAuthorizationHandsProcessSubject() {
+        let celOnly = definition(evaluation: "REQUIRE_AUTHORIZATION")
+
+        let request = authorizationRequest(
+            policy: celPolicy(userCELRules: [celOnly]),
+            processTree: FakeProcessTree(),
+            responsibleIdentity: Self.processIdentity
+        )
+
+        #expect(request?.sessions == [AuthorizationSessionRequirement(rulePrefix: Self.celOnlyPath, sessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration)])
+        #expect(request?.subject.checkedProcess == .itself)
+        #expect(request?.subject.processPath == "/usr/bin/test")
+        #expect(request?.subject.processIdentity == Self.processIdentity)
+    }
+
+    @Test("REQUIRE_AUTHORIZATION on the responsible process hands the responsible subject to the authorization handler")
+    func responsibleAuthorizationHandsResponsibleSubject() {
+        let celOnly = definition(evaluation: "responsible == null ? DENY : REQUIRE_AUTHORIZATION")
+        let record = responsibleRecord()
+
+        let request = authorizationRequest(
+            policy: celPolicy(userCELRules: [celOnly]),
+            processTree: FakeProcessTree(records: [record]),
+            responsibleIdentity: Self.responsibleIdentity
+        )
+
+        let responsibleFacts = ProcessFacts(processPath: record.path, teamID: record.teamID, signingID: record.signingID)
+        #expect(request?.subject.checkedProcess == .responsible(responsibleFacts))
+        #expect(request?.subject.processPath == record.path)
+        #expect(request?.subject.processIdentity == Self.responsibleIdentity)
+        #expect(request?.subject.sessionOwnerIdentity == Self.responsibleIdentity)
+    }
+
+    // A rule-decided response is never cached, as with the current engine: the
+    // condition can read the access kind, and ES caches an allow per process and
+    // file, so a cached read allow would skip the rule on a later write.
+    @Test("a false applies condition gives noRuleApplies and an allow that is not cached")
+    func falseAppliesConditionGivesUncachedNoRuleApplies() {
+        let writeOnly = definition(appliesCondition: "access == WRITE", evaluation: "DENY")
+
+        let result = outcome(policy: celPolicy(userCELRules: [writeOnly])) {
+            event(path: "\(Self.celOnlyPath)/file", accessKind: .read, respond: $0)
+        }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+        #expect(isNoRuleApplies(result?.decision))
+    }
+
+    @Test("an evaluation error denies")
+    func evaluationErrorDenies() throws {
+        let compiled = try CELCompiler.compile("DENY", expecting: .decision).get()
+        let failing = CELCompiledProgram(
+            expression: FakeFailingExpression(),
+            analysis: compiled.analysis,
+            cost: compiled.cost,
+            source: compiled.source,
+            stringConstants: compiled.stringConstants
+        )
+        let ruleID = UUID()
+        let rule = CELRule(
+            id: ruleID,
+            source: .user,
+            title: "Failing rule",
+            appliesPath: Self.celOnlyPath,
+            doubleStarParentMatching: .allNestedDirectories,
+            appliesCondition: nil,
+            evaluation: failing,
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        )
+        let deciding = CELDecidingPolicy(
+            faaRules: [],
+            policy: CELPolicy(rules: [rule]),
+            compileFailures: [],
+            responsibleUse: .noCELRuleReadsResponsible,
+            mutePatterns: [Self.celOnlyPath]
+        )
+
+        let result = outcome(policy: .cel(deciding)) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.allowed == false)
+        #expect(deniedRuleID(result?.decision) == ruleID)
+    }
+
+    @Test("a CEL rule that reads ancestors goes to the slow path")
+    func ancestorReadingRuleGoesToSlowPath() {
+        let gated = definition(evaluation: Self.readsAncestors)
+        let processTree = FakeProcessTree(ancestors: [AncestorInfo(path: Self.parentPath, teamID: "", signingID: "")])
+
+        let result = outcome(policy: celPolicy(userCELRules: [gated]), processTree: processTree) {
+            event(path: "\(Self.celOnlyPath)/file", respond: $0)
+        }
+
+        #expect(result?.allowed == true)
+        #expect(result?.metrics.slowQueueEnqueueCount == 1)
+        #expect(result?.metrics.slowPathProcessedCount == 1)
+    }
+
+    @Test("the slow path decides with the policy captured at classification")
+    func slowPathDecidesWithCapturedPolicy() {
+        let gated = definition(evaluation: Self.readsAncestors)
+        let sequence = FakePolicySequence(first: celPolicy(userCELRules: [gated]), then: celPolicy())
+
+        let result = outcome(policyProvider: { sequence.next() }, processTree: FakeProcessTree()) {
+            event(path: "\(Self.celOnlyPath)/file", respond: $0)
+        }
+
+        #expect(result?.allowed == false)
+        #expect(deniedRuleID(result?.decision) == gated.id)
+    }
+
+    // MARK: Cache gate
+
+    @Test("a user CEL rule that reads responsible makes a noRuleApplies allow not cacheable")
+    func responsibleReadingRuleMakesNoRuleAppliesUncacheable() {
+        let readsResponsible = definition("/elsewhere", evaluation: Self.readsResponsible)
+
+        let result = outcome(policy: celPolicy(userCELRules: [readsResponsible])) { event(path: Self.unprotectedPath, respond: $0) }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+        #expect(isNoRuleApplies(result?.decision))
+    }
+
+    @Test("without a CEL rule that reads responsible, cacheability equals the current engine")
+    func cacheabilityEqualsCurrentEngineWithoutResponsibleRead() {
+        let rule = FAARule(protectedPathPrefix: "/protected")
+        let celOnly = definition(evaluation: "DENY")
+        let ordinaryEvent = { (respond: @escaping @Sendable (Bool, Bool) -> Void) in
+            event(path: Self.unprotectedPath, respond: respond)
+        }
+        let networkingEvent = { (respond: @escaping @Sendable (Bool, Bool) -> Void) in
+            event(path: Self.unprotectedPath, accessKind: .read, processPath: Self.networkingProcessPath, teamID: appleTeamID, signingID: Self.networkingSigningID, respond: respond)
+        }
+
+        let celOrdinary = outcome(policy: celPolicy(faaRules: [rule], userCELRules: [celOnly]), event: ordinaryEvent)
+        let currentOrdinary = outcome(policy: .currentEngine([rule]), event: ordinaryEvent)
+        let celNetworking = outcome(policy: celPolicy(faaRules: [rule], userCELRules: [celOnly]), event: networkingEvent)
+        let currentNetworking = outcome(policy: .currentEngine([rule]), event: networkingEvent)
+
+        #expect(celOrdinary?.cache == true)
+        #expect(currentOrdinary?.cache == true)
+        #expect(celNetworking?.cache == false)
+        #expect(currentNetworking?.cache == false)
+    }
+
+    // MARK: Dropped event
+
+    @Test("a dropped event on a CEL-only path is denied with the CEL rule ID and path")
+    func droppedEventOnCELOnlyPathIsDenied() {
+        let celOnly = definition(evaluation: "ALLOW")
+        let responded = DispatchSemaphore(value: 0)
+        let allowedResult = OSAllocatedUnfairLock(initialState: true)
+        let postedDecision = OSAllocatedUnfairLock<PolicyDecision?>(initialState: nil)
+        let policy = celPolicy(userCELRules: [celOnly])
+        let pipeline = makePipeline(
+            processTree: FakeProcessTree(),
+            policyProvider: { policy },
+            postRespond: { _, decision, _, _ in postedDecision.withLock { $0 = decision } },
+            eventBufferCapacity: 1
+        )
+        defer { pipeline.stop() }
+
+        pipeline.submit(event(path: "/first") { _, _ in })
+        pipeline.submit(event(path: "\(Self.celOnlyPath)/file") { allowed, _ in
+            allowedResult.withLock { $0 = allowed }
+            responded.signal()
+        })
+        #expect(responded.wait(timeout: .now() + Self.responseTimeout) == .success)
+
+        #expect(allowedResult.withLock { $0 } == false)
+        guard case .denied(let ruleID, let ruleName, let ruleSource, _, _) = postedDecision.withLock({ $0 }) else {
+            Issue.record("expected a denied decision, got \(String(describing: postedDecision.withLock { $0 }))")
+            return
+        }
+        #expect(ruleID == celOnly.id)
+        #expect(ruleName == Self.celOnlyPath)
+        #expect(ruleSource == .user)
+    }
+}
+
+// Bundle protection turned off, so these tests cover the rule engines only.
+private func disabledBundleProtection() -> BundleProtectionEvaluator {
+    BundleProtectionEvaluator(
+        cache: BundleCodesignCache(
+            currentTime: { Date(timeIntervalSince1970: 0) },
+            executableEnumerator: { _ in
+                Issue.record("bundle protection is off and reads no bundle")
+                return []
+            },
+            signatureReader: { _ in nil }
+        ),
+        updaterSignaturesProvider: { [] },
+        enabledProvider: { false }
+    )
+}

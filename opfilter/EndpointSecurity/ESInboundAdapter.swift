@@ -115,7 +115,7 @@ final class ESInboundAdapter {
     func updatePolicy(_ rules: [FAARule]) {
         guard let client else { return }
         pathMuteController.updatePolicy(rules)
-        interactor.updatePolicy(rules)
+        interactor.updatePolicy(.currentEngine(rules))
         checkCacheClear(es_clear_cache(client), client: .fileAccess)
     }
 

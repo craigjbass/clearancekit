@@ -165,7 +165,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { allowlist },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -209,7 +209,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -249,7 +249,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -303,7 +303,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [writeOnlyRule] },
+            policyProvider: { .currentEngine([writeOnlyRule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -347,7 +347,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [rule] },
+            policyProvider: { .currentEngine([rule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -385,7 +385,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -425,7 +425,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [rule] },
+            policyProvider: { .currentEngine([rule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -512,7 +512,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [rule] },
+            policyProvider: { .currentEngine([rule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -550,7 +550,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { rules },
+            policyProvider: { .currentEngine(rules) },
             allowlistProvider: { allowlist },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -583,9 +583,9 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: {
+            policyProvider: {
                 policyGeneration.advance()
-                return []
+                return .currentEngine([])
             },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
@@ -615,7 +615,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -646,7 +646,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [AllowlistEntry(processPath: "/usr/bin/test")] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in
@@ -689,7 +689,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -766,7 +766,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -815,7 +815,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -856,7 +856,7 @@ struct FileAuthPipelineTests {
         let evaluator = makeBundleEvaluator(allowExternalUpdater: true)
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -898,7 +898,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -940,7 +940,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", requiresAuthorization: true)] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", requiresAuthorization: true)]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -983,7 +983,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -1031,7 +1031,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1088,7 +1088,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1126,7 +1126,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1159,7 +1159,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorProcessPaths: ["/usr/bin/parent"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorProcessPaths: ["/usr/bin/parent"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1191,7 +1191,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1224,7 +1224,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -1262,7 +1262,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1293,7 +1293,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1325,7 +1325,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [AllowlistEntry(processPath: "/tmp/poc")] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1357,7 +1357,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])] },
+            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -1396,7 +1396,7 @@ struct FileAuthPipelineTests {
     ) -> FileAuthPipeline {
         FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { rules },
+            policyProvider: { .currentEngine(rules) },
             allowlistProvider: { allowlist },
             ancestorAllowlistProvider: { ancestorAllowlist },
             postRespond: postRespond,
@@ -1425,7 +1425,7 @@ struct FileAuthPipelineTests {
         #expect(sink.waitForSubmission() == .success)
         #expect(respondedBeforeSubmission.withLock { $0 } == true)
         #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.rules) == [rules])
+        #expect(sink.submissions.map(\.policy.rules) == [rules])
     }
 
     @Test("a slow-path rule event submits to shadow after respond")
@@ -1447,7 +1447,7 @@ struct FileAuthPipelineTests {
         #expect(sink.waitForSubmission() == .success)
         #expect(respondedBeforeSubmission.withLock { $0 } == true)
         #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.rules) == [rules])
+        #expect(sink.submissions.map(\.policy.rules) == [rules])
         #expect(pipeline.metrics().slowPathProcessedCount == 1)
     }
 
@@ -1470,7 +1470,7 @@ struct FileAuthPipelineTests {
         #expect(sink.waitForSubmission() == .success)
         #expect(handedToAuthorizationBeforeSubmission.withLock { $0 } == true)
         #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.rules) == [rules])
+        #expect(sink.submissions.map(\.policy.rules) == [rules])
     }
 
     @Test("a noRuleApplies event does not submit")
@@ -1519,7 +1519,7 @@ struct FileAuthPipelineTests {
 
         #expect(sink.waitForSubmission() == .success)
         #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.rules) == [rules])
+        #expect(sink.submissions.map(\.policy.rules) == [rules])
     }
 
     @Test("a globally allowed event whose path matches no rule submits without a path classification")
@@ -1546,7 +1546,7 @@ struct FileAuthPipelineTests {
         let responded = OSAllocatedUnfairLock(initialState: false)
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            rulesProvider: { [] },
+            policyProvider: { .currentEngine([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -1604,7 +1604,7 @@ struct FileAuthPipelineTests {
         #expect(sink.waitForSubmission() == .success)
         #expect(handedToAuthorizationBeforeSubmission.withLock { $0 } == true)
         #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.rules) == [rules])
+        #expect(sink.submissions.map(\.policy.rules) == [rules])
         #expect(pipeline.metrics().slowPathProcessedCount == 1)
     }
 
@@ -1705,7 +1705,7 @@ private func runPipeline(
 
     let pipeline = FileAuthPipeline(
         processTree: processTree,
-        rulesProvider: { rules },
+        policyProvider: { .currentEngine(rules) },
         allowlistProvider: { allowlist },
         ancestorAllowlistProvider: { [] },
         postRespond: { _, decision, _, _ in

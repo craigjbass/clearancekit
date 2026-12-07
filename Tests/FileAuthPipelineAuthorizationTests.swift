@@ -92,7 +92,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakeAuthPipelineProcessTree(),
-            rulesProvider: { directoryMoveRules() },
+            policyProvider: { .currentEngine(directoryMoveRules()) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -126,7 +126,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakeAuthPipelineProcessTree(),
-            rulesProvider: { directoryMoveRules() },
+            policyProvider: { .currentEngine(directoryMoveRules()) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -162,7 +162,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [authorizationRule()] },
+            policyProvider: { .currentEngine([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -201,7 +201,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [authorizationRule()] },
+            policyProvider: { .currentEngine([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -236,7 +236,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [authorizationRule()] },
+            policyProvider: { .currentEngine([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -279,7 +279,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [authorizationRule()] },
+            policyProvider: { .currentEngine([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -317,7 +317,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            rulesProvider: { [authorizationRule()] },
+            policyProvider: { .currentEngine([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },

@@ -167,6 +167,7 @@ struct MetricsBroadcasterTests {
             shadowErrorCount: 0,
             shadowDropCount: 0,
             shadowCompileFailureCount: 0,
+            shadowCELOnlyCount: 0,
             shadowEvaluationNanoseconds: 0,
             currentEngineEvaluationNanoseconds: 0,
             activeRuleCount: 0,

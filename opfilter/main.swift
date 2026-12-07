@@ -194,12 +194,12 @@ let faaInteractorRef = WeakBox<FAAFilterInteractor>()
 let policyGeneration = PolicyGeneration()
 let pipeline: FileAuthPipeline = FileAuthPipeline(
     processTree: processTree,
-    rulesProvider: {
+    policyProvider: {
         guard let interactor = faaInteractorRef.value else {
-            compositionLogger.fault("FileAuthPipeline asked for rules before the FAAFilterInteractor was set; the event is evaluated with no rules")
-            return []
+            compositionLogger.fault("FileAuthPipeline asked for the policy before the FAAFilterInteractor was set; the event is evaluated with no rules")
+            return .currentEngine([])
         }
-        return interactor.currentRules()
+        return interactor.currentPolicy()
     },
     allowlistProvider: { allowlistState.currentAllowlist() },
     ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
@@ -230,7 +230,7 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     policyGeneration: policyGeneration
 )
 let faaInteractor = FAAFilterInteractor(
-    initialRules: faaPolicy,
+    initialPolicy: .currentEngine(faaPolicy),
     allowlistState: allowlistState,
     processTree: processTree,
     pipeline: pipeline,
