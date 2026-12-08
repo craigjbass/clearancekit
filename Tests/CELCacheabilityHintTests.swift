@@ -6,6 +6,10 @@ struct CELCacheabilityHintTests {
     private static let protectedPath = "/Users/*/Secrets"
     private static let sessionDuration: TimeInterval = 60
 
+    private func rule(appliesCondition: String? = nil, evaluation: String) throws -> CELRule {
+        try CELRuleDefinitionCompiler.compile(definition(appliesCondition: appliesCondition, evaluation: evaluation), source: .user).get()
+    }
+
     private func definition(appliesCondition: String? = nil, evaluation: String) -> CELRuleDefinition {
         CELRuleDefinition(
             id: UUID(),
@@ -19,14 +23,14 @@ struct CELCacheabilityHintTests {
         )
     }
 
-    private func definition(translating rule: FAARule) -> CELRuleDefinition {
-        let translation = FAARuleTranslator.translate(rule)
-        return definition(appliesCondition: translation.appliesCondition, evaluation: translation.evaluation)
+    private func rule(translating faaRule: FAARule) throws -> CELRule {
+        let translation = FAARuleTranslator.translate(faaRule)
+        return try rule(appliesCondition: translation.appliesCondition, evaluation: translation.evaluation)
     }
 
     @Test("a rule that reads only the process and the access is always cacheable")
-    func processOnlyRuleIsAlwaysCacheable() {
-        let hint = CELCacheabilityHint(for: definition(evaluation: "process.team_id == \"T\" ? ALLOW : DENY"))
+    func processOnlyRuleIsAlwaysCacheable() throws {
+        let hint = CELCacheabilityHint(for: try rule(evaluation: "process.team_id == \"T\" ? ALLOW : DENY"))
 
         #expect(hint == .alwaysCacheable)
     }
@@ -38,44 +42,37 @@ struct CELCacheabilityHintTests {
             ("responsible != null" as String?, "ALLOW"),
         ]
     )
-    func responsibleRuleIsNotCacheableForSomeProcesses(appliesCondition: String?, evaluation: String) {
-        let hint = CELCacheabilityHint(for: definition(appliesCondition: appliesCondition, evaluation: evaluation))
+    func responsibleRuleIsNotCacheableForSomeProcesses(appliesCondition: String?, evaluation: String) throws {
+        let hint = CELCacheabilityHint(for: try rule(appliesCondition: appliesCondition, evaluation: evaluation))
 
         #expect(hint == .notCacheableForSomeProcesses)
     }
 
     @Test("a rule that reads process ancestors is not cacheable for some processes")
-    func ancestorRuleIsNotCacheableForSomeProcesses() {
-        let hint = CELCacheabilityHint(for: definition(evaluation: "process.ancestors.exists(a, a.team_id == \"T\") ? ALLOW : DENY"))
+    func ancestorRuleIsNotCacheableForSomeProcesses() throws {
+        let hint = CELCacheabilityHint(for: try rule(evaluation: "process.ancestors.exists(a, a.team_id == \"T\") ? ALLOW : DENY"))
 
         #expect(hint == .notCacheableForSomeProcesses)
     }
 
-    @Test("a rule that does not compile is always cacheable")
-    func uncompilableRuleIsAlwaysCacheable() {
-        let hint = CELCacheabilityHint(for: definition(evaluation: "ALLOW &&"))
-
-        #expect(hint == .alwaysCacheable)
-    }
-
     @Test("a translated rule with WebKit helper handling is not cacheable for some processes")
-    func translatedRuleWithWebKitHandlingIsNotCacheableForSomeProcesses() {
-        let rule = FAARule(
+    func translatedRuleWithWebKitHandlingIsNotCacheableForSomeProcesses() throws {
+        let faaRule = FAARule(
             protectedPathPrefix: Self.protectedPath,
             allowedSignatures: [ProcessSignature(teamID: "T", signingID: "com.example.tool")]
         )
 
-        #expect(CELCacheabilityHint(for: definition(translating: rule)) == .notCacheableForSomeProcesses)
+        #expect(CELCacheabilityHint(for: try rule(translating: faaRule)) == .notCacheableForSomeProcesses)
     }
 
     @Test("a translated signature-only rule is always cacheable")
-    func translatedSignatureOnlyRuleIsAlwaysCacheable() {
-        let rule = FAARule(
+    func translatedSignatureOnlyRuleIsAlwaysCacheable() throws {
+        let faaRule = FAARule(
             protectedPathPrefix: Self.protectedPath,
             allowedSignatures: [ProcessSignature(teamID: "T", signingID: "com.example.tool")],
             responsibleProcessChecks: []
         )
 
-        #expect(CELCacheabilityHint(for: definition(translating: rule)) == .alwaysCacheable)
+        #expect(CELCacheabilityHint(for: try rule(translating: faaRule)) == .alwaysCacheable)
     }
 }

@@ -56,14 +56,19 @@ struct CELRuleJSONEditorState {
     }
 
     mutating func check() {
-        switch CELRuleJSONCodec.decode(text) {
-        case .success(let definition):
-            checkState = checkedID(of: definition)
-            cacheabilityHint = definitionToSave.map(CELCacheabilityHint.init(for:))
+        switch CELRuleJSONCodec.decodeCompiled(text) {
+        case .success(let document):
+            checkState = checkedID(of: document.definition)
+            cacheabilityHint = hintForPassedCheck(of: document.rule)
         case .failure(let error):
             checkState = .failed(CELRuleJSONErrorText.message(for: error))
             cacheabilityHint = nil
         }
+    }
+
+    private func hintForPassedCheck(of rule: CELRule) -> CELCacheabilityHint? {
+        guard case .passed = checkState else { return nil }
+        return CELCacheabilityHint(for: rule)
     }
 
     private func checkedID(of definition: CELRuleDefinition) -> CELRuleJSONCheckState {

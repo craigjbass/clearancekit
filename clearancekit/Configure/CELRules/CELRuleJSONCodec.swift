@@ -1,5 +1,10 @@
 import Foundation
 
+struct CompiledCELRuleDocument {
+    let definition: CELRuleDefinition
+    let rule: CELRule
+}
+
 enum CELRuleJSONCodec {
     private enum Field {
         static let id = "id"
@@ -29,6 +34,10 @@ enum CELRuleJSONCodec {
     private static let syntaxErrorIndexKey = "NSJSONSerializationErrorIndex"
 
     static func decode(_ text: String) -> Result<CELRuleDefinition, CELRuleJSONError> {
+        decodeCompiled(text).map(\.definition)
+    }
+
+    static func decodeCompiled(_ text: String) -> Result<CompiledCELRuleDocument, CELRuleJSONError> {
         checkSize(text)
             .flatMap { parse(text) }
             .flatMap(checkDuplicates(in: text))
@@ -226,10 +235,10 @@ enum CELRuleJSONCodec {
 
     // MARK: Compile
 
-    private static func compileChecked(_ definition: CELRuleDefinition) -> Result<CELRuleDefinition, CELRuleJSONError> {
+    private static func compileChecked(_ definition: CELRuleDefinition) -> Result<CompiledCELRuleDocument, CELRuleJSONError> {
         switch CELRuleDefinitionCompiler.compile(definition, source: .user) {
-        case .success:
-            return .success(definition)
+        case .success(let rule):
+            return .success(CompiledCELRuleDocument(definition: definition, rule: rule))
         case .failure(.invalidPath(let error)):
             return .failure(.invalidValue(path: Field.appliesPath, reason: "\(error)"))
         case .failure(.appliesCondition(let error)):
