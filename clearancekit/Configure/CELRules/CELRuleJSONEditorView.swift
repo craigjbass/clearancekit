@@ -70,14 +70,32 @@ struct CELRuleJSONEditorView: View {
     }
 
     @ViewBuilder
+    private var cacheabilityNote: some View {
+        switch editorState.cacheabilityHint {
+        case .notCacheableForSomeProcesses:
+            Label(
+                "This rule checks the responsible process or process ancestors. For processes that reach those checks, ClearanceKit checks every file access instead of letting macOS remember the answer.",
+                systemImage: "info.circle"
+            )
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        case .alwaysCacheable, nil:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
     private var checkStatus: some View {
         switch editorState.checkState {
         case .notChecked:
             Label("Check the rule before you save it.", systemImage: "info.circle")
                 .foregroundStyle(.secondary)
         case .passed:
-            Label("The rule is valid.", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+            VStack(alignment: .leading, spacing: 4) {
+                Label("The rule is valid.", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                cacheabilityNote
+            }
         case .failed(let message):
             Label {
                 Text(message)

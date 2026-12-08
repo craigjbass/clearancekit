@@ -59,6 +59,61 @@ struct CELRuleJSONEditorStateTests {
         #expect(state.definitionToSave?.id == Self.ruleID)
     }
 
+    private static var responsibleReadingText: String {
+        validText.replacingOccurrences(
+            of: "\"evaluate\": \"process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY\"",
+            with: "\"evaluate\": \"responsible == null ? DENY : ALLOW\""
+        )
+    }
+
+    @Test("a clean check sets the cacheability hint")
+    func cleanCheckSetsCacheabilityHint() {
+        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .newRule)
+        #expect(state.cacheabilityHint == nil)
+
+        state.check()
+
+        #expect(state.cacheabilityHint == .notCacheableForSomeProcesses)
+    }
+
+    @Test("a clean check of a process-only rule sets an always cacheable hint")
+    func cleanCheckOfProcessOnlyRuleSetsAlwaysCacheable() {
+        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
+
+        state.check()
+
+        #expect(state.cacheabilityHint == .alwaysCacheable)
+    }
+
+    @Test("an edit after a clean check clears the cacheability hint")
+    func editAfterCleanCheckClearsCacheabilityHint() {
+        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .newRule)
+        state.check()
+
+        state.replaceText(Self.responsibleReadingText + " ")
+
+        #expect(state.cacheabilityHint == nil)
+    }
+
+    @Test("a failed check clears the cacheability hint")
+    func failedCheckClearsCacheabilityHint() {
+        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .existingRule(UUID()))
+
+        state.check()
+
+        #expect(state.cacheabilityHint == nil)
+    }
+
+    @Test("the cacheability hint does not block save")
+    func cacheabilityHintDoesNotBlockSave() {
+        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .newRule)
+
+        state.check()
+
+        #expect(state.cacheabilityHint == .notCacheableForSomeProcesses)
+        #expect(state.definitionToSave != nil)
+    }
+
     @Test("an edit that changes the ID fails the check")
     func editThatChangesIDFailsCheck() {
         let otherID = UUID()

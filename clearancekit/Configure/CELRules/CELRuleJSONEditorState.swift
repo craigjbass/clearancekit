@@ -35,6 +35,7 @@ struct CELRuleEditorSession: Identifiable {
 struct CELRuleJSONEditorState {
     private(set) var text: String
     private(set) var checkState: CELRuleJSONCheckState = .notChecked
+    private(set) var cacheabilityHint: CELCacheabilityHint?
     private let target: CELRuleEditTarget
 
     init(text: String, target: CELRuleEditTarget) {
@@ -51,14 +52,17 @@ struct CELRuleJSONEditorState {
         guard newText != text else { return }
         text = newText
         checkState = .notChecked
+        cacheabilityHint = nil
     }
 
     mutating func check() {
         switch CELRuleJSONCodec.decode(text) {
         case .success(let definition):
             checkState = checkedID(of: definition)
+            cacheabilityHint = definitionToSave.map(CELCacheabilityHint.init(for:))
         case .failure(let error):
             checkState = .failed(CELRuleJSONErrorText.message(for: error))
+            cacheabilityHint = nil
         }
     }
 
