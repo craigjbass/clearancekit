@@ -45,9 +45,6 @@ final class PolicyGeneration: @unchecked Sendable {
         state.withLock { $0.generation += 1 }
     }
 
-    // A clear that starts later also removes every entry that an earlier
-    // clear had to remove, so a success covers every ticket up to its own.
-    // An older success does not cover a newer clear that is not finished.
     func beginCacheClear() -> CacheClearTicket {
         state.withLock { current in
             current.generation += 1
@@ -59,6 +56,9 @@ final class PolicyGeneration: @unchecked Sendable {
     func finishCacheClear(_ ticket: CacheClearTicket, outcome: CacheClearOutcome) {
         switch outcome {
         case .succeeded:
+            // A clear that starts later also removes every entry that an earlier
+            // clear had to remove, so a success covers every ticket up to its own.
+            // An older success does not cover a newer clear that is not finished.
             state.withLock { $0.lastSucceededClear = max($0.lastSucceededClear, ticket.sequence) }
         case .failed:
             return
