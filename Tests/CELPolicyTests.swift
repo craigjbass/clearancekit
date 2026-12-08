@@ -531,6 +531,23 @@ struct CELPolicyTests {
         policy.decide(policyRequest, cacheScope: scope)
     }
 
+    @Test("only the requested and other access scope runs the other access evaluation")
+    func onlyRequestedAndOtherAccessScopeRunsOtherAccessEvaluation() throws {
+        let readsAncestryOnWrite = "access == WRITE ? (process.ancestors.exists(a, a.team_id == \"EDITORTEAM\") ? ALLOW : DENY) : ALLOW"
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: readsAncestryOnWrite)])
+        let notCachedAncestry = FakeAncestry()
+        let requestedAccessAncestry = FakeAncestry()
+        let otherAccessAncestry = FakeAncestry()
+
+        _ = cacheability(of: policy, request(path: "/etc/hosts", access: .read, processAncestors: notCachedAncestry.ancestors), scope: .notCached)
+        _ = cacheability(of: policy, request(path: "/etc/hosts", access: .read, processAncestors: requestedAccessAncestry.ancestors), scope: .requestedAccess)
+        _ = cacheability(of: policy, request(path: "/etc/hosts", access: .read, processAncestors: otherAccessAncestry.ancestors), scope: .requestedAndOtherAccess)
+
+        #expect(notCachedAncestry.readCount == 0)
+        #expect(requestedAccessAncestry.readCount == 0)
+        #expect(otherAccessAncestry.readCount == 1)
+    }
+
     @Test("a stable allow on both accesses is cacheable")
     func stableAllowOnBothAccessesIsCacheable() throws {
         let policy = CELPolicy(rules: [try rule("/etc", evaluation: "ALLOW")])

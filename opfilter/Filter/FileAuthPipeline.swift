@@ -241,7 +241,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
             let subject = policySubjectFactory.policySubject(for: event, ancestors: [], responsibleRecord: responsibleRecord, responsibleAncestors: [])
             let decision = PolicyDecider.decide(
-                PolicyQuery(event: event, subject: subject),
+                PolicyQuery(event: event, subject: subject, allowCacheScope: .notCached),
                 policy: policy,
                 allowlist: allowlist,
                 ancestorAllowlist: []
@@ -316,7 +316,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             responsibleAncestors: policySubjectFactory.responsibleAncestors(of: responsibleRecord)
         )
         let ruleDecision = PolicyDecider.decide(
-            PolicyQuery(event: event, subject: subject),
+            PolicyQuery(event: event, subject: subject, allowCacheScope: .notCached),
             policy: workItem.policy,
             allowlist: workItem.allowlist,
             ancestorAllowlist: workItem.ancestorAllowlist

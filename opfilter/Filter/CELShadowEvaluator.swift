@@ -134,7 +134,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
             accessKind: event.accessKind
         )
         let currentEngineElapsed = currentEngineStart.duration(to: clock.now)
-        let request = CELEventBinding.request(for: PolicyQuery(event: event, subject: subject))
+        let request = CELEventBinding.request(for: PolicyQuery(event: event, subject: subject, allowCacheScope: .notCached))
         let start = clock.now
         let celDecision = compiledRules.policy.decide(request)
         let elapsed = start.duration(to: clock.now)

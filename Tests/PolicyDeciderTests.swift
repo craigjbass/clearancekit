@@ -57,14 +57,14 @@ struct PolicyDeciderTests {
         )
     }
 
-    private func strangerQuery(path: String) -> PolicyQuery {
+    private func strangerQuery(path: String, allowCacheScope: CELAllowCacheScope = .requestedAndOtherAccess) -> PolicyQuery {
         PolicyQuery(
             path: path,
             secondaryPath: nil,
             reach: .singlePath,
             accessKind: .write,
             operation: Self.operation,
-            allowCacheScope: .requestedAndOtherAccess,
+            allowCacheScope: allowCacheScope,
             subject: PolicySubject(process: Self.stranger, ancestors: [Self.launcher], responsibleProcess: .unknown, responsibleAncestors: [])
         )
     }
@@ -178,5 +178,43 @@ struct PolicyDeciderTests {
 
         #expect(outcome.decision.isAllowed)
         #expect(outcome.ruleAllowCacheability == .cacheable)
+    }
+
+    @Test("a stable CEL allow for a query with the notCached scope is not cacheable")
+    func notCachedQueryIsNotCacheable() {
+        let outcome = PolicyDecider.decide(strangerQuery(path: "/protected/file", allowCacheScope: .notCached), policy: allowingPolicies().cel, allowlist: [], ancestorAllowlist: [])
+
+        #expect(outcome.decision.isAllowed)
+        #expect(outcome.ruleAllowCacheability == .notCacheable)
+    }
+
+    @Test("a query built from an event keeps the scope it is given, not the scope of the event")
+    func queryFromEventKeepsGivenScope() {
+        let openEvent = FileAuthEvent(
+            correlationID: UUID(),
+            operation: .open,
+            accessKind: .read,
+            path: "/protected/file",
+            secondaryPath: nil,
+            movedEntryKind: .noDirectory,
+            processIdentity: ProcessIdentity(pid: 100, pidVersion: 1),
+            responsibleIdentity: ProcessIdentity(pid: 100, pidVersion: 1),
+            processID: 100,
+            parentPID: 1,
+            parentPIDVersion: 0,
+            processPath: Self.stranger.processPath,
+            teamID: Self.stranger.teamID,
+            signingID: Self.stranger.signingID,
+            uid: 501,
+            gid: 20,
+            ttyPath: nil,
+            deadline: 0,
+            respond: { _, _ in }
+        )
+        let subject = PolicySubject(process: Self.stranger, ancestors: [], responsibleProcess: .unknown, responsibleAncestors: [])
+
+        let query = PolicyQuery(event: openEvent, subject: subject, allowCacheScope: .notCached)
+
+        #expect(query.allowCacheScope == .notCached)
     }
 }

@@ -43,8 +43,8 @@ struct CELPolicy: Sendable {
 
     func evaluate(_ request: CELPolicyRequest) -> CELPolicyEvaluation {
         let contexts = CELPolicyContexts(request)
-        let decision = decision(of: request, contexts: contexts)
-        return CELPolicyEvaluation(decision: decision, inputVolatility: contexts.inputVolatility)
+        let policyDecision = decision(of: request, contexts: contexts)
+        return CELPolicyEvaluation(decision: policyDecision, inputVolatility: contexts.inputVolatility)
     }
 
     private func decision(of request: CELPolicyRequest, contexts: CELPolicyContexts) -> CELPolicyDecision {

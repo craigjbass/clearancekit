@@ -27,20 +27,14 @@ struct FileAuthEventAllowCacheScopeTests {
         )
     }
 
-    private func expectedScope(of operation: FileOperation) -> CELAllowCacheScope {
-        switch operation {
-        case .open: return .requestedAndOtherAccess
-        case .readdir: return .requestedAccess
-        case .rename, .unlink, .link, .create, .truncate, .copyfile, .exchangedata, .clone: return .notCached
-        }
-    }
-
     @Test("open and readdir allow caching, every other operation does not")
     func openAndReaddirAllowCaching() {
+        let uncachedOperations = FileOperation.allCases.filter { $0 != .open && $0 != .readdir }
+
         #expect(event(operation: .open).allowCacheScope == .requestedAndOtherAccess)
         #expect(event(operation: .readdir).allowCacheScope == .requestedAccess)
-        for operation in FileOperation.allCases {
-            #expect(event(operation: operation).allowCacheScope == expectedScope(of: operation), "\(operation)")
+        for operation in uncachedOperations {
+            #expect(event(operation: operation).allowCacheScope == .notCached, "\(operation)")
         }
     }
 }

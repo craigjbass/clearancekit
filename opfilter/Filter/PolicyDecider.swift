@@ -19,14 +19,14 @@ struct PolicyOutcome {
 }
 
 extension PolicyQuery {
-    init(event: FileAuthEvent, subject: PolicySubject) {
+    init(event: FileAuthEvent, subject: PolicySubject, allowCacheScope: CELAllowCacheScope) {
         self.init(
             path: event.path,
             secondaryPath: event.secondaryPath,
             reach: event.reach,
             accessKind: event.accessKind,
             operation: event.operation.rawValue,
-            allowCacheScope: event.allowCacheScope,
+            allowCacheScope: allowCacheScope,
             subject: subject
         )
     }
