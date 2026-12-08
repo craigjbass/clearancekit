@@ -219,6 +219,7 @@ private struct CELTreeEvaluation {
         case .loadField(let target, let field):
             schedule(.evaluate(target), .finishField(field))
         case .loadAncestors(let target):
+            context.recordAncestorsLoad()
             schedule(.evaluate(target), .finishAncestors)
         case .loadLoopVariable(let slot):
             loadLoopVariable(slot: slot)

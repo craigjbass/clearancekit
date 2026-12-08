@@ -24,6 +24,7 @@ final class CELEvaluationContext {
     private var processAncestryCache = CELAncestryCache.notRead
     private var responsibleAncestryCache = CELAncestryCache.notRead
     private(set) var checkedProcess = CELCheckedProcess.itself
+    private(set) var inputVolatility = CELInputVolatility.stableOnly
 
     init(
         path: String,
@@ -50,12 +51,17 @@ final class CELEvaluationContext {
     // Every evaluated load of `responsible` records the process that the rule
     // checked, so a decision can name it in the audit log and in Touch ID.
     func loadResponsible() -> CELValue {
+        inputVolatility = inputVolatility.combined(with: .readsVolatileInput)
         guard let responsible else {
             checkedProcess = .unknownResponsible
             return .null
         }
         checkedProcess = .responsible(responsible)
         return .process(.responsible)
+    }
+
+    func recordAncestorsLoad() {
+        inputVolatility = inputVolatility.combined(with: .readsVolatileInput)
     }
 
     func facts(of reference: CELProcessReference) -> Result<CELProcessFacts, CELError> {

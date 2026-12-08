@@ -281,4 +281,76 @@ struct CELTreeInterpreterTests {
         finished.wait()
         #expect(box.outcomes == [.success(.bool(true)), .success(.bool(true))])
     }
+
+    private func volatility(
+        of source: String,
+        responsible: CELProcessFacts? = nil,
+        processAncestors: [CELProcessFacts] = []
+    ) throws -> CELInputVolatility {
+        let evaluationContext = context(
+            processAncestors: FakeAncestryProvider(processAncestors),
+            responsible: responsible
+        )
+        _ = try compile(source).evaluate(evaluationContext)
+        return evaluationContext.inputVolatility
+    }
+
+    @Test("a signature-only rule reads only stable inputs")
+    func signatureOnlyRuleIsStable() throws {
+        #expect(try volatility(of: #"process.signature in ["T:a"] ? ALLOW : DENY"#) == .stableOnly)
+    }
+
+    @Test("path, access, operation and process fields are stable inputs")
+    func directInputsAreStable() throws {
+        let source = #"(path.startsWith("/p") && access == READ && operation == "open" && process.path == "/bin/x" && process.team_id == "T" && process.signing_id == "a") ? ALLOW : DENY"#
+        #expect(try volatility(of: source) == .stableOnly)
+    }
+
+    @Test(
+        "a taken branch that reads responsible records a volatile read",
+        arguments: [
+            "responsible == null ? DENY : ALLOW",
+            #"responsible == null ? DENY : (responsible.team_id == "T" ? ALLOW : DENY)"#
+        ]
+    )
+    func responsibleReadIsVolatile(source: String) throws {
+        #expect(try volatility(of: source) == .readsVolatileInput)
+        #expect(try volatility(of: source, responsible: Self.shell) == .readsVolatileInput)
+    }
+
+    @Test("a taken branch that reads process ancestors records a volatile read")
+    func ancestorsReadIsVolatile() throws {
+        let source = #"process.ancestors.exists(a, a.team_id == "T") ? ALLOW : DENY"#
+        #expect(try volatility(of: source, processAncestors: [Self.launchd]) == .readsVolatileInput)
+    }
+
+    @Test("an exists over an empty ancestor list still records a volatile read")
+    func emptyAncestorsReadIsVolatile() throws {
+        let source = #"process.ancestors.exists(a, a.team_id == "T") ? ALLOW : DENY"#
+        #expect(try volatility(of: source, processAncestors: []) == .readsVolatileInput)
+    }
+
+    @Test("an untaken branch that reads responsible stays stable")
+    func untakenBranchStaysStable() throws {
+        #expect(try volatility(of: "false ? (responsible == null ? DENY : ALLOW) : ALLOW") == .stableOnly)
+    }
+
+    @Test(
+        "a short-circuited operand that reads responsible stays stable",
+        arguments: [
+            "(false && responsible == null) ? DENY : ALLOW",
+            "(true || responsible == null) ? ALLOW : DENY"
+        ]
+    )
+    func shortCircuitedOperandStaysStable(source: String) throws {
+        #expect(try volatility(of: source) == .stableOnly)
+    }
+
+    @Test("startRuleEvaluation keeps a volatile read")
+    func startRuleEvaluationKeepsVolatileRead() throws {
+        let evaluationContext = context()
+        _ = try compile("responsible == null ? DENY : ALLOW").evaluate(evaluationContext)
+        evaluationContext.startRuleEvaluation()
+        #expect(evaluationContext.inputVolatility == .readsVolatileInput)
+    }
 }
