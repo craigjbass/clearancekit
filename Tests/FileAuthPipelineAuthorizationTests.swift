@@ -103,7 +103,8 @@ struct FileAuthPipelineAuthorizationTests {
             },
             shadowEnabled: { true },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
         )
         pipeline.start()
         defer { pipeline.stop() }
@@ -134,7 +135,8 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, _, _ in handlerCalled.withLock { $0 = true } },
             shadowEnabled: { true },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
         )
         pipeline.start()
         defer { pipeline.stop() }
@@ -172,7 +174,8 @@ struct FileAuthPipelineAuthorizationTests {
             },
             shadowEnabled: { true },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
         )
         pipeline.start()
         defer { pipeline.stop() }
@@ -189,6 +192,56 @@ struct FileAuthPipelineAuthorizationTests {
 
         #expect(allowedResult == true)
         #expect(handlerCalledLock.withLock { $0 } == false)
+    }
+
+    @Test("an allow from an active authorization session is not cached")
+    func activeSessionAllowIsNotCached() {
+        let gate = AuthorizationGate(now: Date.init)
+        gate.createSession(teamID: "ABCDE12345", signingID: "com.example.app", parentPID: 1, parentPIDVersion: 0, ancestors: [], prefix: "/Secrets", duration: 300)
+        let authorizationRule = CELRuleDefinition(
+            id: UUID(),
+            title: "A CEL rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/Secrets",
+            appliesCondition: nil,
+            evaluation: "REQUIRE_AUTHORIZATION",
+            authorizationSessionDuration: 300
+        )
+        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: [],
+            userCELRules: [authorizationRule]
+        )))
+        let responded = DispatchSemaphore(value: 0)
+        let response = OSAllocatedUnfairLock(initialState: (allowed: false, cache: true))
+
+        let pipeline = FileAuthPipeline(
+            processTree: FakeAuthPipelineProcessTree(),
+            policyProvider: { policy },
+            allowlistProvider: { [] },
+            ancestorAllowlistProvider: { [] },
+            postRespond: { _, _, _, _ in },
+            authorizationGate: gate,
+            authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
+            shadowEnabled: { false },
+            shadowSubmit: { _ in },
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
+        )
+        pipeline.start()
+        defer { pipeline.stop() }
+
+        pipeline.submit(authorizationEvent { allowed, cache in
+            response.withLock { $0 = (allowed, cache) }
+            responded.signal()
+        })
+        #expect(responded.wait(timeout: .now() + .seconds(10)) == .success)
+
+        #expect(response.withLock { $0.allowed } == true)
+        #expect(response.withLock { $0.cache } == false)
     }
 
     @Test("event with no session calls authorizationHandler with event and session duration")
@@ -212,7 +265,8 @@ struct FileAuthPipelineAuthorizationTests {
             },
             shadowEnabled: { true },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
         )
         pipeline.start()
         defer { pipeline.stop() }
@@ -247,7 +301,8 @@ struct FileAuthPipelineAuthorizationTests {
             },
             shadowEnabled: { true },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
         )
         pipeline.start()
         defer { pipeline.stop() }
@@ -289,7 +344,8 @@ struct FileAuthPipelineAuthorizationTests {
             },
             shadowEnabled: { true },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
         )
         pipeline.start()
         defer { pipeline.stop() }
@@ -325,7 +381,8 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, _, _ in handlerCalled.signal() },
             shadowEnabled: { true },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { .omitted }
         )
         pipeline.start()
         defer { pipeline.stop() }

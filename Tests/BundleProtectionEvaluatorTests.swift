@@ -34,18 +34,18 @@ struct BundleProtectionEvaluatorTests {
         AncestorInfo(path: "", teamID: teamID, signingID: signingID)
     }
 
-    // MARK: - isBundleWrite
+    // MARK: - isInBundleScope
 
-    @Test("non-bundle write path returns false from isBundleWrite")
-    func nonBundleWriteReturnsFalse() {
+    @Test("a path outside a bundle returns false from isInBundleScope")
+    func pathOutsideBundleIsNotInScope() {
         let evaluator = makeEvaluator(cache: makeCache())
-        #expect(!evaluator.isBundleWrite(path: "/usr/bin/git"))
+        #expect(!evaluator.isInBundleScope(path: "/usr/bin/git"))
     }
 
-    @Test("bundle write path returns true from isBundleWrite")
-    func bundleWriteReturnsTrue() {
+    @Test("a path inside a bundle returns true from isInBundleScope")
+    func pathInsideBundleIsInScope() {
         let evaluator = makeEvaluator(cache: makeCache())
-        #expect(evaluator.isBundleWrite(path: "/Applications/Foo.app/Contents/MacOS/Foo"))
+        #expect(evaluator.isInBundleScope(path: "/Applications/Foo.app/Contents/MacOS/Foo"))
     }
 
     // MARK: - evaluate (existing cases)
@@ -234,10 +234,10 @@ struct BundleProtectionEvaluatorTests {
 
     // MARK: - enabled / disabled
 
-    @Test("when disabled, isBundleWrite returns false even for bundle write")
+    @Test("when disabled, isInBundleScope returns false for a path inside a bundle")
     func disabledIsBundleWriteReturnsFalse() {
         let evaluator = makeEvaluator(cache: makeCache(), enabled: false)
-        #expect(!evaluator.isBundleWrite(path: "/Applications/Foo.app/Contents/MacOS/Foo"))
+        #expect(!evaluator.isInBundleScope(path: "/Applications/Foo.app/Contents/MacOS/Foo"))
     }
 
     @Test("when disabled, evaluate returns nil so FAA rules still run")

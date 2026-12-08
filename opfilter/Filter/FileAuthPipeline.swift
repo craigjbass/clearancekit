@@ -17,6 +17,7 @@ private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", cat
 private struct SlowWorkItem: @unchecked Sendable {
     let fileEvent: FileAuthEvent
     let policy: EnforcedPolicy
+    let policySnapshot: PolicySnapshot
     let allowlist: [AllowlistEntry]
     let ancestorAllowlist: [AncestorAllowlistEntry]
 }
@@ -51,6 +52,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let metricsStorage: OSAllocatedUnfairLock<PipelineMetrics>
     private let runState = OSAllocatedUnfairLock(initialState: PipelineRunState.running)
     private let bundleProtectionEvaluator: BundleProtectionEvaluator
+    private let auditLogAllowDecisionsProvider: @Sendable () -> AuditLogAllowDecisions
     private let policyGeneration: PolicyGeneration
     private let policySubjectFactory: PolicySubjectFactory
 
@@ -73,6 +75,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         shadowEnabled: @escaping @Sendable () -> Bool,
         shadowSubmit: @escaping @Sendable (CELShadowSubmission) -> Void,
         bundleProtectionEvaluator: BundleProtectionEvaluator,
+        auditLogAllowDecisionsProvider: @escaping @Sendable () -> AuditLogAllowDecisions,
         policyGeneration: PolicyGeneration = PolicyGeneration()
     ) {
         self.eventBuffer = BoundedQueue(capacity: eventBufferCapacity)
@@ -94,6 +97,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.slowSignal = slowSignal
         self.metricsStorage = OSAllocatedUnfairLock(initialState: PipelineMetrics())
         self.bundleProtectionEvaluator = bundleProtectionEvaluator
+        self.auditLogAllowDecisionsProvider = auditLogAllowDecisionsProvider
         self.policyGeneration = policyGeneration
         self.policySubjectFactory = PolicySubjectFactory(processTree: processTree)
     }
@@ -168,7 +172,7 @@ final class FileAuthPipeline: @unchecked Sendable {
 
     private func writtenBundlePath(of event: FileAuthEvent) -> String? {
         event.bundleWritePaths
-            .first(where: bundleProtectionEvaluator.isBundleWrite)
+            .first(where: bundleProtectionEvaluator.isInBundleScope)
             .flatMap(BundlePath.extract)
     }
 
@@ -218,10 +222,11 @@ final class FileAuthPipeline: @unchecked Sendable {
             return
         }
 
-        if event.bundleWritePaths.contains(where: bundleProtectionEvaluator.isBundleWrite) {
+        if event.bundleWritePaths.contains(where: bundleProtectionEvaluator.isInBundleScope) {
             enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
                 policy: policy,
+                policySnapshot: policySnapshot,
                 allowlist: allowlist,
                 ancestorAllowlist: ancestorAllowlist
             ))
@@ -240,19 +245,20 @@ final class FileAuthPipeline: @unchecked Sendable {
         case .processLevelOnly where ancestorAllowlist.isEmpty:
             let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
             let subject = policySubjectFactory.policySubject(for: event, ancestors: [], responsibleRecord: responsibleRecord, responsibleAncestors: [])
-            let decision = PolicyDecider.decide(
-                PolicyQuery(event: event, subject: subject, allowCacheScope: .notCached),
+            let outcome = PolicyDecider.decide(
+                PolicyQuery(event: event, subject: subject, allowCacheScope: ruleAllowCacheScope(for: event, policy: policy)),
                 policy: policy,
                 allowlist: allowlist,
                 ancestorAllowlist: []
-            ).decision
+            )
+            let decision = outcome.decision
             let hotAncestors = processTree.ancestors(of: event.processIdentity)
             if handleDecisionWithAuthorization(decision, event: event, ancestors: hotAncestors, dwellNanoseconds: 0) {
                 metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
                 submitToShadow(event, policy: policy)
                 return
             }
-            event.respond(decision.isAllowed, false)
+            respond(to: event, with: decision, cacheable: ruleAllowIsCacheable(outcome), decidedAt: policySnapshot)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             postRespondHandler(event, decision, hotAncestors, 0)
             submitToShadow(event, policy: policy)
@@ -261,6 +267,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             enqueueForSlowPath(SlowWorkItem(
                 fileEvent: event,
                 policy: policy,
+                policySnapshot: policySnapshot,
                 allowlist: allowlist,
                 ancestorAllowlist: ancestorAllowlist
             ))
@@ -315,23 +322,22 @@ final class FileAuthPipeline: @unchecked Sendable {
             responsibleRecord: responsibleRecord,
             responsibleAncestors: policySubjectFactory.responsibleAncestors(of: responsibleRecord)
         )
-        let ruleDecision = PolicyDecider.decide(
-            PolicyQuery(event: event, subject: subject, allowCacheScope: .notCached),
+        let ruleOutcome = PolicyDecider.decide(
+            PolicyQuery(event: event, subject: subject, allowCacheScope: ruleAllowCacheScope(for: event, policy: workItem.policy)),
             policy: workItem.policy,
             allowlist: workItem.allowlist,
             ancestorAllowlist: workItem.ancestorAllowlist
-        ).decision
-        let decision = combinedDecision(
-            bundleDecision: bundleProtectionDecision(for: event, ancestors: ancestors),
-            ruleDecision: ruleDecision
         )
+        let bundleDecision = bundleProtectionDecision(for: event, ancestors: ancestors)
+        let decision = combinedDecision(bundleDecision: bundleDecision, ruleDecision: ruleOutcome.decision)
 
         let logAncestors = processTree.ancestors(of: event.processIdentity)
         if handleDecisionWithAuthorization(decision, event: event, ancestors: logAncestors, dwellNanoseconds: dwellNanoseconds) {
             submitToShadow(event, policy: workItem.policy)
             return
         }
-        event.respond(decision.isAllowed, false)
+        let cacheable = bundleDecision == nil && ruleAllowIsCacheable(ruleOutcome)
+        respond(to: event, with: decision, cacheable: cacheable, decidedAt: workItem.policySnapshot)
         postRespondHandler(event, decision, logAncestors, dwellNanoseconds)
         submitToShadow(event, policy: workItem.policy)
     }
@@ -348,15 +354,55 @@ final class FileAuthPipeline: @unchecked Sendable {
         shadowSubmit(CELShadowSubmission(event: event, policy: policy))
     }
 
+    // MARK: - Cache gates
+
     // ES caches an allow per executable file and target file, and every
     // WebKit Networking process shares one executable. A cached allow given to
     // one service process would also skip the rule check for the next one,
     // whose responsible process can be a different app. A CEL rule can read
     // responsible for any process, so one such rule makes no allow cacheable.
+    // A cached read allow inside a protected bundle is sent for every open
+    // flag, so a later write by the same executable would skip bundle
+    // protection.
     private func allowIsCacheable(for event: FileAuthEvent, policy: EnforcedPolicy) -> Bool {
         guard event.allowCacheScope != .notCached else { return false }
+        guard !anyPathIsInBundleScope(of: event) else { return false }
         guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return false }
         return !aCELRuleReadsResponsible(in: policy)
+    }
+
+    // The cheap gates run before the decision, so the policy does not run
+    // the evaluation for the other access kind when the allow cannot be
+    // cached. The audit setting is read last: a logged allow keeps its audit
+    // line on every access.
+    private func ruleAllowCacheScope(for event: FileAuthEvent, policy: EnforcedPolicy) -> CELAllowCacheScope {
+        let requestedScope = event.allowCacheScope
+        guard requestedScope != .notCached else { return .notCached }
+        guard !anyPathIsInBundleScope(of: event) else { return .notCached }
+        guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return .notCached }
+        switch auditLogAllowDecisionsProvider() {
+        case .logged: return .notCached
+        case .omitted: return requestedScope
+        }
+    }
+
+    private func ruleAllowIsCacheable(_ outcome: PolicyOutcome) -> Bool {
+        guard outcome.ruleAllowCacheability == .cacheable else { return false }
+        return outcome.decision.isAllowed
+    }
+
+    private func anyPathIsInBundleScope(of event: FileAuthEvent) -> Bool {
+        [event.path, event.secondaryPath]
+            .compactMap { $0 }
+            .contains(where: bundleProtectionEvaluator.isInBundleScope)
+    }
+
+    private func respond(to event: FileAuthEvent, with decision: PolicyDecision, cacheable: Bool, decidedAt snapshot: PolicySnapshot) {
+        guard decision.isAllowed else {
+            event.respond(false, false)
+            return
+        }
+        policyGeneration.respondAllow(to: event, cacheable: cacheable, decidedAt: snapshot)
     }
 
     private func aCELRuleReadsResponsible(in policy: EnforcedPolicy) -> Bool {

@@ -75,6 +75,7 @@ private func makeFAAInteractor(
         shadowEnabled: { true },
         shadowSubmit: { _ in },
         bundleProtectionEvaluator: disabledBundleProtection(),
+        auditLogAllowDecisionsProvider: { .omitted },
         policyGeneration: policyGeneration
     )
     let interactor = FAAFilterInteractor(

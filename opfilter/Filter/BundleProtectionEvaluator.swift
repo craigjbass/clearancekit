@@ -24,8 +24,8 @@ final class BundleProtectionEvaluator: @unchecked Sendable {
         self.enabledProvider = enabledProvider
     }
 
-    /// Hot-path gate: returns true when the event should be forced to the slow path.
-    func isBundleWrite(path: String) -> Bool {
+    /// Returns true when the path is inside an app bundle that bundle protection covers.
+    func isInBundleScope(path: String) -> Bool {
         guard enabledProvider() else { return false }
         return BundlePath.extract(from: path) != nil
     }

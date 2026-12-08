@@ -110,6 +110,7 @@ struct FileAuthPipelineCELEngineTests {
 
     private func event(
         path: String,
+        operation: FileOperation = .open,
         accessKind: AccessKind = .write,
         processPath: String = "/usr/bin/test",
         teamID: String = "",
@@ -119,7 +120,7 @@ struct FileAuthPipelineCELEngineTests {
     ) -> FileAuthEvent {
         FileAuthEvent(
             correlationID: UUID(),
-            operation: .open,
+            operation: operation,
             accessKind: accessKind,
             path: path,
             secondaryPath: nil,
@@ -158,7 +159,9 @@ struct FileAuthPipelineCELEngineTests {
         allowlist: [AllowlistEntry] = [],
         postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void = { _, _, _, _ in },
         authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in Issue.record("unexpected authorization request") },
-        eventBufferCapacity: Int = 1024
+        eventBufferCapacity: Int = 1024,
+        auditLogAllowDecisions: AuditLogAllowDecisions = .omitted,
+        policyGeneration: PolicyGeneration = PolicyGeneration()
     ) -> FileAuthPipeline {
         FileAuthPipeline(
             processTree: processTree,
@@ -170,7 +173,9 @@ struct FileAuthPipelineCELEngineTests {
             eventBufferCapacity: eventBufferCapacity,
             shadowEnabled: { false },
             shadowSubmit: { _ in },
-            bundleProtectionEvaluator: disabledBundleProtection()
+            bundleProtectionEvaluator: disabledBundleProtection(),
+            auditLogAllowDecisionsProvider: { auditLogAllowDecisions },
+            policyGeneration: policyGeneration
         )
     }
 
@@ -178,6 +183,8 @@ struct FileAuthPipelineCELEngineTests {
         policyProvider: @escaping @Sendable () -> EnforcedPolicy,
         processTree: FakeProcessTree = FakeProcessTree(),
         allowlist: [AllowlistEntry] = [],
+        auditLogAllowDecisions: AuditLogAllowDecisions = .omitted,
+        policyGeneration: PolicyGeneration = PolicyGeneration(),
         event makeEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
     ) -> PipelineOutcome? {
         let responded = DispatchSemaphore(value: 0)
@@ -191,7 +198,9 @@ struct FileAuthPipelineCELEngineTests {
             postRespond: { _, decision, _, _ in
                 capturedDecision.withLock { $0 = decision }
                 postRespondCalled.signal()
-            }
+            },
+            auditLogAllowDecisions: auditLogAllowDecisions,
+            policyGeneration: policyGeneration
         )
         pipeline.start()
         defer { pipeline.stop() }
@@ -218,9 +227,10 @@ struct FileAuthPipelineCELEngineTests {
         policy: EnforcedPolicy,
         processTree: FakeProcessTree = FakeProcessTree(),
         allowlist: [AllowlistEntry] = [],
+        auditLogAllowDecisions: AuditLogAllowDecisions = .omitted,
         event makeEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
     ) -> PipelineOutcome? {
-        outcome(policyProvider: { policy }, processTree: processTree, allowlist: allowlist, event: makeEvent)
+        outcome(policyProvider: { policy }, processTree: processTree, allowlist: allowlist, auditLogAllowDecisions: auditLogAllowDecisions, event: makeEvent)
     }
 
     private func authorizationRequest(policy: EnforcedPolicy, processTree: FakeProcessTree, responsibleIdentity: ProcessIdentity) -> AuthorizationRequest? {
@@ -267,14 +277,15 @@ struct FileAuthPipelineCELEngineTests {
         #expect(deniedRuleID(result?.decision) == celOnly.id)
     }
 
-    @Test("a CEL-only rule allows and the allow is not cacheable")
-    func celOnlyRuleAllowsWithoutCache() {
+    @Test("a stable CEL allow on an open is cached on the hot path")
+    func stableCELAllowIsCachedOnHotPath() {
         let celOnly = definition(evaluation: "ALLOW")
 
         let result = outcome(policy: celPolicy(userCELRules: [celOnly])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
 
         #expect(result?.allowed == true)
-        #expect(result?.cache == false)
+        #expect(result?.cache == true)
+        #expect(result?.metrics.slowPathProcessedCount == 0)
         guard case .allowed(let ruleID, _, _, _, _) = result?.decision else {
             Issue.record("expected an allowed decision, got \(String(describing: result?.decision))")
             return
@@ -316,9 +327,10 @@ struct FileAuthPipelineCELEngineTests {
         #expect(request?.subject.sessionOwnerIdentity == Self.responsibleIdentity)
     }
 
-    // A rule-decided response is never cached, as with the current engine: the
-    // condition can read the access kind, and ES caches an allow per process and
-    // file, so a cached read allow would skip the rule on a later write.
+    // ES caches the authorized flags of an open, and the allow is sent for
+    // every flag, so the open is cached only when a write would also be
+    // allowed. Here the applies condition is true for a write and the rule
+    // denies, so the read allow is not cached.
     @Test("a false applies condition gives noRuleApplies and an allow that is not cached")
     func falseAppliesConditionGivesUncachedNoRuleApplies() {
         let writeOnly = definition(appliesCondition: "access == WRITE", evaluation: "DENY")
@@ -395,6 +407,92 @@ struct FileAuthPipelineCELEngineTests {
     }
 
     // MARK: Cache gate
+
+    @Test("a stable CEL allow on an open is cached on the slow path")
+    func stableCELAllowIsCachedOnSlowPath() {
+        let untakenAncestorRead = definition(evaluation: "false ? (process.ancestors.exists(a, a.team_id == \"T\") ? ALLOW : DENY) : ALLOW")
+
+        let result = outcome(policy: celPolicy(userCELRules: [untakenAncestorRead])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.allowed == true)
+        #expect(result?.metrics.slowPathProcessedCount == 1)
+        #expect(result?.cache == true)
+    }
+
+    @Test("a CEL allow whose write access denies is not cached")
+    func celAllowWithWriteDenyIsNotCached() {
+        let readOnly = definition(evaluation: "access == WRITE ? DENY : ALLOW")
+
+        let result = outcome(policy: celPolicy(userCELRules: [readOnly])) {
+            event(path: "\(Self.celOnlyPath)/file", accessKind: .read, respond: $0)
+        }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+    }
+
+    @Test("a CEL allow that reads responsible is not cached")
+    func celAllowReadingResponsibleIsNotCached() {
+        let readsResponsible = definition(evaluation: "responsible == null ? ALLOW : ALLOW")
+
+        let result = outcome(policy: celPolicy(userCELRules: [readsResponsible])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+    }
+
+    @Test("a CEL allow on a rename is not cached")
+    func celAllowOnRenameIsNotCached() {
+        let celOnly = definition(evaluation: "ALLOW")
+
+        let result = outcome(policy: celPolicy(userCELRules: [celOnly])) {
+            event(path: "\(Self.celOnlyPath)/file", operation: .rename, respond: $0)
+        }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+    }
+
+    @Test("the current engine never caches a rule allow")
+    func currentEngineNeverCachesRuleAllow() {
+        let rule = FAARule(protectedPathPrefix: Self.celOnlyPath, allowedProcessPaths: ["/usr/bin/test"])
+
+        let result = outcome(policy: .currentEngine([rule])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+    }
+
+    @Test("a CEL allow is not cached while allow decisions are logged")
+    func celAllowIsNotCachedWhileAllowDecisionsAreLogged() {
+        let celOnly = definition(evaluation: "ALLOW")
+        let policy = celPolicy(userCELRules: [celOnly])
+
+        let logged = outcome(policy: policy, auditLogAllowDecisions: .logged) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+        let omitted = outcome(policy: policy, auditLogAllowDecisions: .omitted) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(logged?.allowed == true)
+        #expect(logged?.cache == false)
+        #expect(omitted?.cache == true)
+    }
+
+    @Test("a CEL allow decided before a policy change is not cached")
+    func celAllowDecidedBeforePolicyChangeIsNotCached() {
+        let celOnly = definition(evaluation: "ALLOW")
+        let policy = celPolicy(userCELRules: [celOnly])
+        let policyGeneration = PolicyGeneration()
+
+        let result = outcome(
+            policyProvider: {
+                policyGeneration.advance()
+                return policy
+            },
+            policyGeneration: policyGeneration
+        ) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+    }
 
     @Test("a user CEL rule that reads responsible makes a noRuleApplies allow not cacheable")
     func responsibleReadingRuleMakesNoRuleAppliesUncacheable() {

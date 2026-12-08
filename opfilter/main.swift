@@ -243,6 +243,7 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     shadowEnabled: { policyRepository.celShadowModeEnabled },
     shadowSubmit: { celShadowEvaluator.submit($0) },
     bundleProtectionEvaluator: bundleProtectionEvaluator,
+    auditLogAllowDecisionsProvider: { policyRepository.auditLogAllowDecisionsSetting().effectiveAllowDecisions },
     policyGeneration: policyGeneration
 )
 let faaInteractor = FAAFilterInteractor(
