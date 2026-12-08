@@ -540,6 +540,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             return .serviceNotConfigured
         }
         context.policyRepository.setUserAuditLogAllowDecisions(allowDecisions)
+        context.adapter.clearCache()
         broadcaster.broadcastToAllClients { $0.auditLogAllowDecisionsUpdated(context.policyRepository.encodedAuditLogAllowDecisionsSetting()) }
         return .applied
     }

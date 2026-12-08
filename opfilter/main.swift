@@ -280,7 +280,7 @@ let pathMuteController = PathMuteController(
     scheduleDeferredRefresh: { muteExpansionQueue.asyncAfter(deadline: .now() + deferredMuteExpansionRefreshDelay, execute: $0) },
     currentTime: mach_absolute_time
 )
-let adapter = ESInboundAdapter(interactor: faaInteractor, pathMuteController: pathMuteController, esAdapterQueue: esAdapterQueue)
+let adapter = ESInboundAdapter(interactor: faaInteractor, pathMuteController: pathMuteController, policyGeneration: policyGeneration, esAdapterQueue: esAdapterQueue)
 let activeJailedProcessPushInterval: DispatchTimeInterval = .milliseconds(500)
 let activeJailedProcessChangeNotifier = CoalescingChangeNotifier(
     interval: activeJailedProcessPushInterval,

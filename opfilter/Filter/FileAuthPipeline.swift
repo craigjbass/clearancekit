@@ -366,6 +366,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     // protection.
     private func allowIsCacheable(for event: FileAuthEvent, policy: EnforcedPolicy) -> Bool {
         guard event.allowCacheScope != .notCached else { return false }
+        guard policyGeneration.cacheClearHealth() == .healthy else { return false }
         guard !anyPathIsInBundleScope(of: event) else { return false }
         guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return false }
         return !aCELRuleReadsResponsible(in: policy)
@@ -376,8 +377,10 @@ final class FileAuthPipeline: @unchecked Sendable {
     // cached. The audit setting is read last: a logged allow keeps its audit
     // line on every access.
     private func ruleAllowCacheScope(for event: FileAuthEvent, policy: EnforcedPolicy) -> CELAllowCacheScope {
+        guard case .cel = policy else { return .notCached }
         let requestedScope = event.allowCacheScope
         guard requestedScope != .notCached else { return .notCached }
+        guard policyGeneration.cacheClearHealth() == .healthy else { return .notCached }
         guard !anyPathIsInBundleScope(of: event) else { return .notCached }
         guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return .notCached }
         switch auditLogAllowDecisionsProvider() {

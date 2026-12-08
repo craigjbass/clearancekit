@@ -967,6 +967,47 @@ struct FileAuthPipelineTests {
         #expect(ruleID == bundleRule.id)
     }
 
+    @Test("a slow-path write with an allowed bundle decision and a CEL allow is not cached")
+    func slowPathBundleWriteWithCELAllowIsNotCached() {
+        let bundleRule = CELRuleDefinition(
+            id: UUID(),
+            title: "A CEL rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/Applications/Foo.app",
+            appliesCondition: nil,
+            evaluation: "ALLOW",
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        )
+        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: [],
+            userCELRules: [bundleRule]
+        )))
+        let processTree = FakePipelineProcessTree()
+        processTree.ancestorsByIdentity = [identity(): []]
+
+        let outcome = runPipeline(
+            processTree: processTree,
+            policy: policy,
+            allowlist: [],
+            bundleProtectionEvaluator: makeBundleEvaluator(allowExternalUpdater: true)
+        ) {
+            fileAuthEvent(
+                path: "/Applications/Foo.app/Contents/MacOS/Foo",
+                teamID: "UPDATER_TEAM",
+                signingID: "com.updater.tool",
+                accessKind: .write,
+                respond: $0
+            )
+        }
+
+        #expect(outcome.allowed == true)
+        #expect(outcome.cache == false)
+    }
+
     @Test("rename swap from inside an app bundle onto a protected directory is denied")
     func renameSwapFromBundleOntoProtectedDirectoryIsDenied() {
         let processTree = FakePipelineProcessTree()

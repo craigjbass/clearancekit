@@ -14,15 +14,20 @@ final class ESInboundAdapter {
     private let interactor: FAAFilterInteractor
     private let esAdapterQueue: DispatchQueue
     private let pathMuteController: PathMuteController
+    private let policyGeneration: PolicyGeneration
+    private let cacheClearRetryQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-cache-clear-retry")
     private var client: OpaquePointer?
+    private var cacheClearer: ESCacheClearer?
 
     init(
         interactor: FAAFilterInteractor,
         pathMuteController: PathMuteController,
+        policyGeneration: PolicyGeneration,
         esAdapterQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.es-adapter", qos: .userInteractive, autoreleaseFrequency: .never)
     ) {
         self.interactor = interactor
         self.pathMuteController = pathMuteController
+        self.policyGeneration = policyGeneration
         self.esAdapterQueue = esAdapterQueue
     }
 
@@ -90,6 +95,13 @@ final class ESInboundAdapter {
             logger.fault("Failed to create ES client: \(res.rawValue)")
             exit(EXIT_FAILURE)
         }
+        let fileAccessClient = client!
+        let retryQueue = cacheClearRetryQueue
+        cacheClearer = ESCacheClearer(
+            policyGeneration: policyGeneration,
+            clear: { es_clear_cache(fileAccessClient) },
+            scheduleRetry: { work in retryQueue.asyncAfter(deadline: .now() + ESCacheClearer.retryDelay, execute: work) }
+        )
 
         // Invert target-path muting so only muted targets generate events.
         // The path mute controller then mutes the expanded protected paths of
@@ -113,23 +125,22 @@ final class ESInboundAdapter {
     /// The clear comes last: an event evaluated with the old policy before the
     /// update would otherwise leave its cacheable allow in the cache.
     func updatePolicy(_ policy: EnforcedPolicy) {
-        guard let client else { return }
+        guard client != nil else { return }
         pathMuteController.updatePolicy(patterns: policy.mutePatterns)
         interactor.updatePolicy(policy)
-        checkCacheClear(es_clear_cache(client), client: .fileAccess)
+        cacheClearer?.clear()
     }
 
     /// Temporarily widens monitoring to deliver events for paths with no policy rules.
     /// Pass `["/Users"]` to begin and `[]` to end.
     func setDiscoveryPaths(_ paths: [String]) {
-        guard let client else { return }
+        guard client != nil else { return }
         pathMuteController.setDiscoveryPaths(paths)
-        checkCacheClear(es_clear_cache(client), client: .fileAccess)
+        cacheClearer?.clear()
     }
 
     func clearCache() {
-        guard let client else { return }
-        checkCacheClear(es_clear_cache(client), client: .fileAccess)
+        cacheClearer?.clear()
     }
 
     // A new entry in a wildcard directory is muted here, on the ES thread, before

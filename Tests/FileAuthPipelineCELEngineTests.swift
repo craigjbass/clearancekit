@@ -494,6 +494,60 @@ struct FileAuthPipelineCELEngineTests {
         #expect(result?.cache == false)
     }
 
+    @Test("a stable CEL allow on a readdir is cached")
+    func stableCELAllowOnReaddirIsCached() {
+        let celOnly = definition(evaluation: "ALLOW")
+
+        let result = outcome(policy: celPolicy(userCELRules: [celOnly])) {
+            event(path: "\(Self.celOnlyPath)/directory", operation: .readdir, accessKind: .read, respond: $0)
+        }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == true)
+    }
+
+    @Test("a CEL allow is not cached after a cache clear failed")
+    func celAllowIsNotCachedAfterFailedCacheClear() {
+        let celOnly = definition(evaluation: "ALLOW")
+        let policyGeneration = PolicyGeneration()
+        policyGeneration.finishCacheClear(policyGeneration.beginCacheClear(), outcome: .failed)
+
+        let result = outcome(policyProvider: { celPolicy(userCELRules: [celOnly]) }, policyGeneration: policyGeneration) {
+            event(path: "\(Self.celOnlyPath)/file", respond: $0)
+        }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == false)
+    }
+
+    @Test("a noRuleApplies allow is not cached after a cache clear failed")
+    func noRuleAppliesAllowIsNotCachedAfterFailedCacheClear() {
+        let policyGeneration = PolicyGeneration()
+        policyGeneration.finishCacheClear(policyGeneration.beginCacheClear(), outcome: .failed)
+
+        let result = outcome(policyProvider: { celPolicy() }, policyGeneration: policyGeneration) {
+            event(path: "/elsewhere/file", respond: $0)
+        }
+
+        #expect(isNoRuleApplies(result?.decision))
+        #expect(result?.cache == false)
+    }
+
+    @Test("a CEL allow is cached again after a later cache clear succeeded")
+    func celAllowIsCachedAfterLaterSuccessfulCacheClear() {
+        let celOnly = definition(evaluation: "ALLOW")
+        let policyGeneration = PolicyGeneration()
+        policyGeneration.finishCacheClear(policyGeneration.beginCacheClear(), outcome: .failed)
+        policyGeneration.finishCacheClear(policyGeneration.beginCacheClear(), outcome: .succeeded)
+
+        let result = outcome(policyProvider: { celPolicy(userCELRules: [celOnly]) }, policyGeneration: policyGeneration) {
+            event(path: "\(Self.celOnlyPath)/file", respond: $0)
+        }
+
+        #expect(result?.allowed == true)
+        #expect(result?.cache == true)
+    }
+
     @Test("a user CEL rule that reads responsible makes a noRuleApplies allow not cacheable")
     func responsibleReadingRuleMakesNoRuleAppliesUncacheable() {
         let readsResponsible = definition("/elsewhere", evaluation: Self.readsResponsible)

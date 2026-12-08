@@ -87,4 +87,98 @@ struct PolicyGenerationTests {
 
         #expect(cachedFlags == [true])
     }
+
+    private func cachesAllow(_ generation: PolicyGeneration) -> Bool {
+        var cachedFlags: [Bool] = []
+        generation.respondAllow(cacheable: true, decidedAt: generation.snapshot()) { cacheable in cachedFlags.append(cacheable) }
+        return cachedFlags == [true]
+    }
+
+    @Test("an allow sent while a cache clear is not finished is not cached")
+    func allowDuringUnfinishedClearIsNotCached() {
+        let generation = PolicyGeneration()
+        _ = generation.beginCacheClear()
+
+        #expect(cachesAllow(generation) == false)
+    }
+
+    @Test("an allow after a successful clear is cached")
+    func allowAfterSuccessfulClearIsCached() {
+        let generation = PolicyGeneration()
+        let ticket = generation.beginCacheClear()
+        generation.finishCacheClear(ticket, outcome: .succeeded)
+
+        #expect(cachesAllow(generation) == true)
+    }
+
+    @Test("an allow after a failed clear is not cached")
+    func allowAfterFailedClearIsNotCached() {
+        let generation = PolicyGeneration()
+        let ticket = generation.beginCacheClear()
+        generation.finishCacheClear(ticket, outcome: .failed)
+
+        #expect(cachesAllow(generation) == false)
+    }
+
+    @Test("an older clear that succeeds does not turn caching on while a newer clear is not finished")
+    func olderSuccessDoesNotTurnCachingOnWhileNewerClearIsNotFinished() {
+        let generation = PolicyGeneration()
+        let olderTicket = generation.beginCacheClear()
+        let newerTicket = generation.beginCacheClear()
+
+        generation.finishCacheClear(olderTicket, outcome: .succeeded)
+        #expect(cachesAllow(generation) == false)
+
+        generation.finishCacheClear(newerTicket, outcome: .succeeded)
+        #expect(cachesAllow(generation) == true)
+    }
+
+    @Test("a newer successful clear turns caching on after an older one failed")
+    func newerSuccessTurnsCachingOnAfterOlderFailure() {
+        let generation = PolicyGeneration()
+        let olderTicket = generation.beginCacheClear()
+        let newerTicket = generation.beginCacheClear()
+
+        generation.finishCacheClear(olderTicket, outcome: .failed)
+        generation.finishCacheClear(newerTicket, outcome: .succeeded)
+
+        #expect(cachesAllow(generation) == true)
+    }
+
+    @Test("an older clear that fails after a newer one succeeded keeps caching on")
+    func olderFailureAfterNewerSuccessKeepsCachingOn() {
+        let generation = PolicyGeneration()
+        let olderTicket = generation.beginCacheClear()
+        let newerTicket = generation.beginCacheClear()
+
+        generation.finishCacheClear(newerTicket, outcome: .succeeded)
+        generation.finishCacheClear(olderTicket, outcome: .failed)
+
+        #expect(cachesAllow(generation) == true)
+    }
+
+    @Test("an allow decided before a cache clear started is not cached")
+    func allowDecidedBeforeClearStartedIsNotCached() {
+        let generation = PolicyGeneration()
+        var cachedFlags: [Bool] = []
+        let snapshot = generation.snapshot()
+        let ticket = generation.beginCacheClear()
+        generation.finishCacheClear(ticket, outcome: .succeeded)
+
+        generation.respondAllow(cacheable: true, decidedAt: snapshot) { cacheable in cachedFlags.append(cacheable) }
+
+        #expect(cachedFlags == [false])
+    }
+
+    @Test("the cache clear health shows whether every requested clear succeeded")
+    func cacheClearHealthShowsOutstandingClear() {
+        let generation = PolicyGeneration()
+        #expect(generation.cacheClearHealth() == .healthy)
+
+        let ticket = generation.beginCacheClear()
+        #expect(generation.cacheClearHealth() == .clearNotSucceeded)
+
+        generation.finishCacheClear(ticket, outcome: .succeeded)
+        #expect(generation.cacheClearHealth() == .healthy)
+    }
 }
