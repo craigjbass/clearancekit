@@ -2,7 +2,8 @@
 //  ESResultCheck.swift
 //  opfilter
 //
-//  Logs the result of each ES response and cache clear that fails.
+//  Logs the result of each ES response and cache clear that fails, and each
+//  change of the file-access cache clears between failing and succeeding.
 //
 
 import EndpointSecurity
@@ -27,4 +28,13 @@ func checkResponse(_ result: es_respond_result_t, client: ESClientName) {
 func checkCacheClear(_ result: es_clear_cache_result_t, client: ESClientName) {
     guard result != ES_CLEAR_CACHE_RESULT_SUCCESS else { return }
     logger.fault("ES \(client.rawValue, privacy: .public) client: cache clear failed with result \(result.rawValue, privacy: .public)")
+}
+
+func logCacheClearHealthChange(_ change: CacheClearHealthChange, client: ESClientName) {
+    switch change {
+    case .startedFailing(let result):
+        logger.fault("ES \(client.rawValue, privacy: .public) client: cache clear failed with result \(result.rawValue, privacy: .public); cached allows are off and opfilter retries the clear")
+    case .recovered:
+        logger.notice("ES \(client.rawValue, privacy: .public) client: cache clear succeeded again; cached allows are on")
+    }
 }

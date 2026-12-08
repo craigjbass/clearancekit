@@ -34,12 +34,13 @@ struct ESCacheClearerTests {
 
     private final class FakeRetryScheduler: @unchecked Sendable {
         private let scheduledWork = OSAllocatedUnfairLock(initialState: [@Sendable () -> Void]())
-        private let scheduleCount = OSAllocatedUnfairLock(initialState: 0)
+        private let delays = OSAllocatedUnfairLock(initialState: [DispatchTimeInterval]())
 
-        var scheduledCount: Int { scheduleCount.withLock { $0 } }
+        var scheduledCount: Int { delays.withLock { $0.count } }
+        var scheduledDelays: [DispatchTimeInterval] { delays.withLock { $0 } }
 
-        func schedule(_ work: @escaping @Sendable () -> Void) {
-            scheduleCount.withLock { $0 += 1 }
+        func schedule(after delay: DispatchTimeInterval, _ work: @escaping @Sendable () -> Void) {
+            delays.withLock { $0.append(delay) }
             scheduledWork.withLock { $0.append(work) }
         }
 
@@ -53,15 +54,27 @@ struct ESCacheClearerTests {
         }
     }
 
+    private final class FakeHealthChangeLog: @unchecked Sendable {
+        private let changes = OSAllocatedUnfairLock(initialState: [CacheClearHealthChange]())
+
+        var reportedChanges: [CacheClearHealthChange] { changes.withLock { $0 } }
+
+        func report(_ change: CacheClearHealthChange) {
+            changes.withLock { $0.append(change) }
+        }
+    }
+
     private func makeClearer(
         results: FakeClearResults,
         scheduler: FakeRetryScheduler,
-        policyGeneration: PolicyGeneration
+        policyGeneration: PolicyGeneration,
+        healthChangeLog: FakeHealthChangeLog = FakeHealthChangeLog()
     ) -> ESCacheClearer {
         ESCacheClearer(
             policyGeneration: policyGeneration,
             clear: { results.next() },
-            scheduleRetry: { scheduler.schedule($0) }
+            scheduleRetry: { delay, work in scheduler.schedule(after: delay, work) },
+            reportHealthChange: { healthChangeLog.report($0) }
         )
     }
 
@@ -172,5 +185,60 @@ struct ESCacheClearerTests {
         #expect(results.clearCount == 2)
         #expect(scheduler.scheduledCount == 1)
         #expect(cachesAllow(generation) == true)
+    }
+
+    @Test("the retry delay starts at one second, doubles on each failed retry and stays at sixty seconds")
+    func retryDelayDoublesUpToCap() {
+        let failures = Array(repeating: ES_CLEAR_CACHE_RESULT_ERR_THROTTLE, count: 9)
+        let scheduler = FakeRetryScheduler()
+        let clearer = makeClearer(results: FakeClearResults(failures), scheduler: scheduler, policyGeneration: PolicyGeneration())
+
+        clearer.clear()
+        for _ in 1..<failures.count { scheduler.runScheduledWork() }
+
+        #expect(scheduler.scheduledDelays == [1, 2, 4, 8, 16, 32, 60, 60, 60].map { DispatchTimeInterval.seconds($0) })
+    }
+
+    @Test("a successful clear sets the retry delay back to one second")
+    func successfulClearResetsRetryDelay() {
+        let scheduler = FakeRetryScheduler()
+        let clearer = makeClearer(
+            results: FakeClearResults([
+                ES_CLEAR_CACHE_RESULT_ERR_THROTTLE, ES_CLEAR_CACHE_RESULT_ERR_THROTTLE, ES_CLEAR_CACHE_RESULT_SUCCESS,
+                ES_CLEAR_CACHE_RESULT_ERR_THROTTLE,
+            ]),
+            scheduler: scheduler,
+            policyGeneration: PolicyGeneration()
+        )
+
+        clearer.clear()
+        scheduler.runScheduledWork()
+        scheduler.runScheduledWork()
+        clearer.clear()
+
+        #expect(scheduler.scheduledDelays == [1, 2, 1].map { DispatchTimeInterval.seconds($0) })
+    }
+
+    @Test("clears that keep failing report one change to failing, and a success reports one recovery")
+    func healthChangesAreReportedOncePerTransition() {
+        let scheduler = FakeRetryScheduler()
+        let healthChangeLog = FakeHealthChangeLog()
+        let clearer = makeClearer(
+            results: FakeClearResults([
+                ES_CLEAR_CACHE_RESULT_ERR_THROTTLE, ES_CLEAR_CACHE_RESULT_ERR_INTERNAL, ES_CLEAR_CACHE_RESULT_ERR_THROTTLE,
+                ES_CLEAR_CACHE_RESULT_SUCCESS, ES_CLEAR_CACHE_RESULT_SUCCESS,
+            ]),
+            scheduler: scheduler,
+            policyGeneration: PolicyGeneration(),
+            healthChangeLog: healthChangeLog
+        )
+
+        clearer.clear()
+        scheduler.runScheduledWork()
+        scheduler.runScheduledWork()
+        scheduler.runScheduledWork()
+        clearer.clear()
+
+        #expect(healthChangeLog.reportedChanges == [.startedFailing(ES_CLEAR_CACHE_RESULT_ERR_THROTTLE), .recovered])
     }
 }

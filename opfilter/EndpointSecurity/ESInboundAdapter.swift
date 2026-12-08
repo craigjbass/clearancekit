@@ -101,7 +101,8 @@ final class ESInboundAdapter {
         cacheClearer = ESCacheClearer(
             policyGeneration: policyGeneration,
             clear: { es_clear_cache(fileAccessClient) },
-            scheduleRetry: { work in retryQueue.asyncAfter(deadline: .now() + ESCacheClearer.retryDelay, execute: work) }
+            scheduleRetry: { delay, work in retryQueue.asyncAfter(deadline: .now() + delay, execute: work) },
+            reportHealthChange: { logCacheClearHealthChange($0, client: .fileAccess) }
         )
 
         // Invert target-path muting so only muted targets generate events.
