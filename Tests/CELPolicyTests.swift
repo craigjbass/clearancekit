@@ -466,4 +466,166 @@ struct CELPolicyTests {
 
         #expect(decision.authorizationSessions == [])
     }
+
+    // MARK: - Input volatility
+
+    @Test("a responsible.ancestors.exists read records a volatile input")
+    func responsibleAncestorsExistsRecordsVolatileInput() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "responsible == null ? DENY : (responsible.ancestors.exists(a, a.team_id == \"HOSTTEAM01\") ? ALLOW : DENY)")])
+
+        let evaluation = policy.evaluate(request(path: "/etc/hosts", responsible: Self.host))
+
+        #expect(evaluation.inputVolatility == .readsVolatileInput)
+    }
+
+    @Test("a taken read in the right operand of || records a volatile input")
+    func takenRightOperandOfOrRecordsVolatileInput() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "(false || responsible == null) ? DENY : ALLOW")])
+
+        let evaluation = policy.evaluate(request(path: "/etc/hosts", responsible: Self.host))
+
+        #expect(evaluation.inputVolatility == .readsVolatileInput)
+    }
+
+    @Test("two separate evaluations do not share input volatility")
+    func separateEvaluationsDoNotShareVolatility() throws {
+        let readsResponsible = try rule("/etc", evaluation: Self.readsResponsible)
+        let stable = try rule("/stable", evaluation: "ALLOW")
+        let policy = CELPolicy(rules: [readsResponsible, stable])
+
+        let volatile = policy.evaluate(request(path: "/etc/hosts", responsible: Self.host))
+        let afterVolatile = policy.evaluate(request(path: "/stable/file", responsible: Self.host))
+
+        #expect(volatile.inputVolatility == .readsVolatileInput)
+        #expect(afterVolatile.inputVolatility == .stableOnly)
+    }
+
+    @Test("a volatile read on the secondary path is part of the evaluation")
+    func secondaryPathVolatileReadIsRecorded() throws {
+        let primary = try rule("/primary", evaluation: "ALLOW")
+        let secondary = try rule("/secondary", evaluation: Self.readsResponsible)
+        let policy = CELPolicy(rules: [primary, secondary])
+
+        let evaluation = policy.evaluate(request(path: "/primary/a", secondaryPath: "/secondary/b", responsible: Self.host))
+
+        #expect(evaluation.inputVolatility == .readsVolatileInput)
+    }
+
+    @Test("a volatile read in a rule beneath a subtree path is part of the evaluation")
+    func subtreeVolatileReadIsRecorded() throws {
+        let beneath = try rule("/tree/inner", evaluation: Self.readsResponsible)
+        let policy = CELPolicy(rules: [beneath])
+
+        let evaluation = policy.evaluate(request(path: "/tree", reach: .subtree, responsible: Self.host))
+
+        #expect(evaluation.inputVolatility == .readsVolatileInput)
+    }
+
+    // MARK: - Cacheability
+
+    private func cacheability(
+        of policy: CELPolicy,
+        _ policyRequest: CELPolicyRequest,
+        scope: CELAllowCacheScope = .requestedAndOtherAccess
+    ) -> CELCacheableDecision {
+        policy.decide(policyRequest, cacheScope: scope)
+    }
+
+    @Test("a stable allow on both accesses is cacheable")
+    func stableAllowOnBothAccessesIsCacheable() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "ALLOW")])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts"))
+
+        #expect(decision.cacheability == .cacheable)
+    }
+
+    @Test("a read allow with a write deny is not cacheable")
+    func readAllowWithWriteDenyIsNotCacheable() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "access == WRITE ? DENY : ALLOW")])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts", access: .read))
+
+        #expect(decision.cacheability == .notCacheable)
+        #expect(try verdict(of: decision.decision).decision == .allow)
+    }
+
+    @Test("a write allow with a read deny is not cacheable")
+    func writeAllowWithReadDenyIsNotCacheable() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "access == READ ? DENY : ALLOW")])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts", access: .write))
+
+        #expect(decision.cacheability == .notCacheable)
+        #expect(try verdict(of: decision.decision).decision == .allow)
+    }
+
+    @Test("a readdir needs only its read result")
+    func readdirNeedsOnlyItsReadResult() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "access == WRITE ? DENY : ALLOW")])
+
+        let decision = cacheability(of: policy, request(path: "/etc", access: .read), scope: .requestedAccess)
+
+        #expect(decision.cacheability == .cacheable)
+    }
+
+    @Test("noRuleApplies from a stable false applies condition on both accesses is cacheable")
+    func stableFalseAppliesConditionIsCacheable() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", appliesCondition: "operation == \"readdir\"", evaluation: "DENY")])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts"))
+
+        #expect(decision.decision == .noRuleApplies)
+        #expect(decision.cacheability == .cacheable)
+    }
+
+    @Test("a consulted rule whose applies condition read responsible makes the decision not cacheable")
+    func consultedAppliesConditionReadingResponsibleIsNotCacheable() throws {
+        let readsResponsible = try rule("/etc", appliesCondition: "responsible == null ? false : responsible.team_id == \"X\"", evaluation: "DENY")
+        let fallback = try rule("/etc", evaluation: "ALLOW")
+        let policy = CELPolicy(rules: [readsResponsible, fallback])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts", responsible: nil))
+
+        #expect(try verdict(of: decision.decision).decision == .allow)
+        #expect(decision.cacheability == .notCacheable)
+    }
+
+    @Test("deny and REQUIRE_AUTHORIZATION are never cacheable", arguments: ["DENY", "REQUIRE_AUTHORIZATION"])
+    func denyAndAuthorizationAreNeverCacheable(evaluation: String) throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: evaluation)])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts", responsible: Self.host))
+
+        #expect(decision.cacheability == .notCacheable)
+    }
+
+    @Test("a failed evaluation is never cacheable")
+    func failedEvaluationIsNeverCacheable() throws {
+        let policy = CELPolicy(rules: [try failingRule("/etc")])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts"))
+
+        #expect(decision.cacheability == .notCacheable)
+    }
+
+    @Test("notCached scope is never cacheable")
+    func notCachedScopeIsNeverCacheable() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "ALLOW")])
+
+        let decision = cacheability(of: policy, request(path: "/etc/hosts"), scope: .notCached)
+
+        #expect(decision.cacheability == .notCacheable)
+    }
+
+    @Test("a secondary path or subtree request is never cacheable")
+    func secondaryPathOrSubtreeIsNeverCacheable() throws {
+        let policy = CELPolicy(rules: [try rule("/etc", evaluation: "ALLOW")])
+
+        let secondary = cacheability(of: policy, request(path: "/etc/hosts", secondaryPath: "/etc/other"))
+        let subtree = cacheability(of: policy, request(path: "/etc", reach: .subtree))
+
+        #expect(secondary.cacheability == .notCacheable)
+        #expect(subtree.cacheability == .notCacheable)
+    }
 }

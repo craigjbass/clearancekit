@@ -69,13 +69,15 @@ extension FileAuthEvent {
         }
     }
 
-    // Defence in depth: ESMessage.h says AUTH_RENAME, AUTH_CLONE and AUTH_COPYFILE
-    // are not cached today. A subtree allow depends on the path names, so it is
-    // never marked cacheable in case ES changes or a new subtree operation is added.
-    var cachesAllowResponse: Bool {
-        switch reach {
-        case .singlePath: return true
-        case .subtree: return false
+    // ESMessage.h: of the AUTH events opfilter subscribes to, only AUTH_OPEN
+    // and AUTH_READDIR support caching. ESClient.h, es_respond_flags_result:
+    // ES caches the authorized flags and denies a later cache hit with other
+    // flags, so an open allow must hold for the other access kind too.
+    var allowCacheScope: CELAllowCacheScope {
+        switch operation {
+        case .open: return .requestedAndOtherAccess
+        case .readdir: return .requestedAccess
+        case .rename, .unlink, .link, .create, .truncate, .copyfile, .exchangedata, .clone: return .notCached
         }
     }
 

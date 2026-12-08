@@ -16,11 +16,50 @@ struct CELPolicy: Sendable {
     let rules: [CELRule]
 
     func decide(_ request: CELPolicyRequest) -> CELPolicyDecision {
+        evaluate(request).decision
+    }
+
+    // ES caches an open allow for every access flag (es_respond_flags_result
+    // denies a later hit with other flags), so an open is cacheable only when
+    // the other access kind gives a cache candidate too. The second evaluation
+    // runs only when the first one is a candidate.
+    func decide(_ request: CELPolicyRequest, cacheScope: CELAllowCacheScope) -> CELCacheableDecision {
+        guard request.secondaryPath == nil, case .singlePath = request.reach else {
+            return notCacheable(evaluate(request))
+        }
+        switch cacheScope {
+        case .notCached:
+            return notCacheable(evaluate(request))
+        case .requestedAccess:
+            let requested = evaluate(request)
+            return requested.isCacheCandidate ? cacheable(requested) : notCacheable(requested)
+        case .requestedAndOtherAccess:
+            let requested = evaluate(request)
+            guard requested.isCacheCandidate else { return notCacheable(requested) }
+            let other = evaluate(request.with(access: request.access.other))
+            return other.isCacheCandidate ? cacheable(requested) : notCacheable(requested)
+        }
+    }
+
+    func evaluate(_ request: CELPolicyRequest) -> CELPolicyEvaluation {
         let contexts = CELPolicyContexts(request)
+        let decision = decision(of: request, contexts: contexts)
+        return CELPolicyEvaluation(decision: decision, inputVolatility: contexts.inputVolatility)
+    }
+
+    private func decision(of request: CELPolicyRequest, contexts: CELPolicyContexts) -> CELPolicyDecision {
         let primaryDecision = decide(path: request.path, reach: request.reach, contexts: contexts)
         guard let secondaryPath = request.secondaryPath else { return primaryDecision }
         let secondaryDecision = decide(path: secondaryPath, reach: request.reach, contexts: contexts)
         return primaryDecision.moreRestrictive(than: secondaryDecision)
+    }
+
+    private func cacheable(_ evaluation: CELPolicyEvaluation) -> CELCacheableDecision {
+        CELCacheableDecision(decision: evaluation.decision, cacheability: .cacheable)
+    }
+
+    private func notCacheable(_ evaluation: CELPolicyEvaluation) -> CELCacheableDecision {
+        CELCacheableDecision(decision: evaluation.decision, cacheability: .notCacheable)
     }
 
     private func decide(path: String, reach: OperationReach, contexts: CELPolicyContexts) -> CELPolicyDecision {
@@ -160,13 +199,45 @@ private final class CELMemoizedAncestry {
     }
 }
 
-// One decide call builds a context for each path and access kind. All of them
+private extension CELAccessKind {
+    var other: CELAccessKind {
+        switch self {
+        case .read: return .write
+        case .write: return .read
+        }
+    }
+}
+
+private extension CELPolicyRequest {
+    func with(access: CELAccessKind) -> CELPolicyRequest {
+        CELPolicyRequest(
+            path: path,
+            secondaryPath: secondaryPath,
+            reach: reach,
+            access: access,
+            operation: operation,
+            process: process,
+            responsible: responsible,
+            processAncestors: processAncestors,
+            responsibleAncestors: responsibleAncestors
+        )
+    }
+}
+
+// One evaluation builds a context for each path and access kind. All of them
 // share one ancestry cache, so each ancestry closure runs at most one time.
-private struct CELPolicyContexts {
+// The evaluation reads input volatility from every context it built, so a
+// volatile read in any consulted rule on any path marks the whole evaluation.
+private final class CELPolicyContexts {
     let requestedAccess: CELAccessKind
     private let request: CELPolicyRequest
     private let processAncestry: CELMemoizedAncestry
     private let responsibleAncestry: CELMemoizedAncestry
+    private var builtContexts: [CELEvaluationContext] = []
+
+    var inputVolatility: CELInputVolatility {
+        builtContexts.reduce(CELInputVolatility.stableOnly) { $0.combined(with: $1.inputVolatility) }
+    }
 
     init(_ request: CELPolicyRequest) {
         self.request = request
@@ -176,7 +247,7 @@ private struct CELPolicyContexts {
     }
 
     func context(path: String, access: CELAccessKind) -> CELEvaluationContext {
-        CELEvaluationContext(
+        let context = CELEvaluationContext(
             path: path,
             access: access,
             operation: request.operation,
@@ -185,5 +256,7 @@ private struct CELPolicyContexts {
             responsible: request.responsible,
             responsibleAncestors: responsibleAncestry.ancestry
         )
+        builtContexts.append(context)
+        return context
     }
 }

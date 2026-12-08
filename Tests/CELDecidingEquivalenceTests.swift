@@ -75,4 +75,26 @@ struct CELDecidingEquivalenceTests {
         #expect(mismatches.isEmpty, "\(mismatches.count) mismatches, first: \(mismatches.prefix(Self.maximumReportedMismatches).joined(separator: "\n"))")
         #expect(observedKinds == ["allowed", "denied", "requiresAuthorization", "noRuleApplies"])
     }
+
+    @Test("the decision with a cache scope equals the decision without one for every scenario")
+    func decisionWithCacheScopeEqualsDecisionWithout() {
+        let deciding = CELDecidingPolicy(CELPolicySources(
+            builtinRules: faaPolicy,
+            managedRules: [],
+            managedCELRules: [],
+            userRules: FAARuleTranslationEquivalenceTests.handBuiltRules,
+            userCELRules: []
+        ))
+        var mismatches: [String] = []
+
+        for scenario in FAARuleTranslationEquivalenceTests.scenarios {
+            let request = FAARuleTranslationEquivalenceTests.request(for: scenario)
+            let withoutScope = deciding.policy.decide(request)
+            let withScope = deciding.policy.decide(request, cacheScope: .requestedAndOtherAccess).decision
+            guard withScope != withoutScope else { continue }
+            mismatches.append("\(scenario): expected \(withoutScope), got \(withScope)")
+        }
+
+        #expect(mismatches.isEmpty, "\(mismatches.count) mismatches, first: \(mismatches.prefix(Self.maximumReportedMismatches).joined(separator: "\n"))")
+    }
 }

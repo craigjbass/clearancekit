@@ -245,7 +245,7 @@ final class FileAuthPipeline: @unchecked Sendable {
                 policy: policy,
                 allowlist: allowlist,
                 ancestorAllowlist: []
-            )
+            ).decision
             let hotAncestors = processTree.ancestors(of: event.processIdentity)
             if handleDecisionWithAuthorization(decision, event: event, ancestors: hotAncestors, dwellNanoseconds: 0) {
                 metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
@@ -320,7 +320,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             policy: workItem.policy,
             allowlist: workItem.allowlist,
             ancestorAllowlist: workItem.ancestorAllowlist
-        )
+        ).decision
         let decision = combinedDecision(
             bundleDecision: bundleProtectionDecision(for: event, ancestors: ancestors),
             ruleDecision: ruleDecision
@@ -354,7 +354,7 @@ final class FileAuthPipeline: @unchecked Sendable {
     // whose responsible process can be a different app. A CEL rule can read
     // responsible for any process, so one such rule makes no allow cacheable.
     private func allowIsCacheable(for event: FileAuthEvent, policy: EnforcedPolicy) -> Bool {
-        guard event.cachesAllowResponse else { return false }
+        guard event.allowCacheScope != .notCached else { return false }
         guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return false }
         return !aCELRuleReadsResponsible(in: policy)
     }

@@ -52,6 +52,7 @@ struct PolicyDeciderTests {
             reach: scenario.reach,
             accessKind: scenario.accessKind,
             operation: Self.operation,
+            allowCacheScope: .requestedAndOtherAccess,
             subject: scenario.subject
         )
     }
@@ -63,6 +64,7 @@ struct PolicyDeciderTests {
             reach: .singlePath,
             accessKind: .write,
             operation: Self.operation,
+            allowCacheScope: .requestedAndOtherAccess,
             subject: PolicySubject(process: Self.stranger, ancestors: [Self.launcher], responsibleProcess: .unknown, responsibleAncestors: [])
         )
     }
@@ -101,8 +103,8 @@ struct PolicyDeciderTests {
 
         for scenario in FAARuleTranslationEquivalenceTests.scenarios {
             let scenarioQuery = query(for: scenario)
-            let expected = ComparedDecision(PolicyDecider.decide(scenarioQuery, policy: currentEngine, allowlist: [], ancestorAllowlist: []))
-            let actual = ComparedDecision(PolicyDecider.decide(scenarioQuery, policy: celEngine, allowlist: [], ancestorAllowlist: []))
+            let expected = ComparedDecision(PolicyDecider.decide(scenarioQuery, policy: currentEngine, allowlist: [], ancestorAllowlist: []).decision)
+            let actual = ComparedDecision(PolicyDecider.decide(scenarioQuery, policy: celEngine, allowlist: [], ancestorAllowlist: []).decision)
             observedKinds.insert(expected.kind)
             guard actual != expected else { continue }
             mismatches.append("\(scenario): expected \(expected), got \(actual)")
@@ -117,7 +119,7 @@ struct PolicyDeciderTests {
         let allowlist = [AllowlistEntry(processPath: Self.stranger.processPath)]
 
         for policy in denyingPolicies() {
-            let decision = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: policy, allowlist: allowlist, ancestorAllowlist: [])
+            let decision = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: policy, allowlist: allowlist, ancestorAllowlist: []).decision
             #expect(isGloballyAllowedDecision(decision), "\(policy)")
         }
     }
@@ -127,7 +129,7 @@ struct PolicyDeciderTests {
         let ancestorAllowlist = [AncestorAllowlistEntry(processPath: Self.launcher.path)]
 
         for policy in denyingPolicies() {
-            let decision = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: policy, allowlist: [], ancestorAllowlist: ancestorAllowlist)
+            let decision = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: policy, allowlist: [], ancestorAllowlist: ancestorAllowlist).decision
             #expect(isGloballyAllowedDecision(decision), "\(policy)")
         }
     }
@@ -135,8 +137,46 @@ struct PolicyDeciderTests {
     @Test("without an allowlist entry, both engines deny the stranger")
     func bothEnginesDenyWithoutAllowlist() {
         for policy in denyingPolicies() {
-            let decision = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: policy, allowlist: [], ancestorAllowlist: [])
+            let decision = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: policy, allowlist: [], ancestorAllowlist: []).decision
             #expect(decision.isAllowed == false, "\(policy)")
         }
+    }
+
+    private func allowingPolicies() -> (currentEngine: EnforcedPolicy, cel: EnforcedPolicy) {
+        let rule = FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: [Self.stranger.processPath])
+        let decidingPolicy = CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: [rule],
+            userCELRules: []
+        ))
+        return (.currentEngine([rule]), .cel(decidingPolicy))
+    }
+
+    @Test("the current engine is never cacheable")
+    func currentEngineIsNeverCacheable() {
+        let outcome = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: allowingPolicies().currentEngine, allowlist: [], ancestorAllowlist: [])
+
+        #expect(outcome.decision.isAllowed)
+        #expect(outcome.ruleAllowCacheability == .notCacheable)
+    }
+
+    @Test("a global allowlist allow from the decider is not cacheable")
+    func globalAllowlistAllowIsNotCacheable() {
+        let allowlist = [AllowlistEntry(processPath: Self.stranger.processPath)]
+
+        let outcome = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: allowingPolicies().cel, allowlist: allowlist, ancestorAllowlist: [])
+
+        #expect(isGloballyAllowedDecision(outcome.decision))
+        #expect(outcome.ruleAllowCacheability == .notCacheable)
+    }
+
+    @Test("a stable CEL allow on an open is cacheable")
+    func stableCELAllowOnOpenIsCacheable() {
+        let outcome = PolicyDecider.decide(strangerQuery(path: "/protected/file"), policy: allowingPolicies().cel, allowlist: [], ancestorAllowlist: [])
+
+        #expect(outcome.decision.isAllowed)
+        #expect(outcome.ruleAllowCacheability == .cacheable)
     }
 }

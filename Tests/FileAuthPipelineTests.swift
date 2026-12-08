@@ -1349,8 +1349,8 @@ struct FileAuthPipelineTests {
         #expect(result.withLock { $0.cache } == false)
     }
 
-    @Test("allow for a regular file move that no rule covers is cached")
-    func uncoveredRegularFileMoveIsCached() {
+    @Test("allow for a regular file move that no rule covers is not cached (ES does not cache rename)")
+    func uncoveredRegularFileMoveIsNotCached() {
         let responded = DispatchSemaphore(value: 0)
         let postRespondCalled = DispatchSemaphore(value: 0)
         let result = OSAllocatedUnfairLock(initialState: (allowed: false, cache: false))
@@ -1378,7 +1378,7 @@ struct FileAuthPipelineTests {
         postRespondCalled.wait()
 
         #expect(result.withLock { $0.allowed } == true)
-        #expect(result.withLock { $0.cache } == true)
+        #expect(result.withLock { $0.cache } == false)
     }
 
     // MARK: - CEL shadow submission
