@@ -95,7 +95,8 @@ final class ESInboundAdapter {
             logger.fault("Failed to create ES client: \(res.rawValue)")
             exit(EXIT_FAILURE)
         }
-        let fileAccessClient = client!
+        // ESClient.h: cache operations are safe to call concurrently from any thread on the same es_client_t.
+        nonisolated(unsafe) let fileAccessClient = client!
         let retryQueue = cacheClearRetryQueue
         cacheClearer = ESCacheClearer(
             policyGeneration: policyGeneration,
