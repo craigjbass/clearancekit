@@ -11,6 +11,8 @@ struct PipelineMetrics: Sendable {
     var slowQueueEnqueueCount: UInt64 = 0
     var slowQueueDropCount: UInt64 = 0
     var slowPathProcessedCount: UInt64 = 0
+    var ruleAllowsCached: UInt64 = 0
+    var ruleAllowsUncached: UInt64 = 0
 }
 
 struct JailMetrics: Sendable {

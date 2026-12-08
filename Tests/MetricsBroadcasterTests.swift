@@ -171,6 +171,8 @@ struct MetricsBroadcasterTests {
             shadowEvaluationNanoseconds: 0,
             currentEngineEvaluationNanoseconds: 0,
             activeRuleCount: 0,
+            ruleAllowsCached: 0,
+            ruleAllowsUncached: 0,
             timestamp: Date()
         )
     }

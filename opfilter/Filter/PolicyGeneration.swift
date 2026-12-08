@@ -75,14 +75,18 @@ final class PolicyGeneration: @unchecked Sendable {
     // (GHSA-rcr3-g82g-pj64). A cache clear that has not succeeded can leave
     // allows from an older policy in the cache, so no allow is cached until a
     // later clear succeeds.
-    func respondAllow(to event: FileAuthEvent, cacheable: Bool, decidedAt snapshot: PolicySnapshot) {
+    @discardableResult
+    func respondAllow(to event: FileAuthEvent, cacheable: Bool, decidedAt snapshot: PolicySnapshot) -> Bool {
         respondAllow(cacheable: cacheable, decidedAt: snapshot) { event.respond(true, $0) }
     }
 
-    /// Calls `respond` with the cache flag to send, while the lock is held.
-    func respondAllow(cacheable: Bool, decidedAt snapshot: PolicySnapshot, respond: (_ cacheable: Bool) -> Void) {
+    /// Calls `respond` with the cache flag to send, while the lock is held, and returns that flag.
+    @discardableResult
+    func respondAllow(cacheable: Bool, decidedAt snapshot: PolicySnapshot, respond: (_ cacheable: Bool) -> Void) -> Bool {
         state.withLock { current in
-            respond(cacheable && current.generation == snapshot.generation && current.cacheClearHealth == .healthy)
+            let sentCacheable = cacheable && current.generation == snapshot.generation && current.cacheClearHealth == .healthy
+            respond(sentCacheable)
+            return sentCacheable
         }
     }
 }

@@ -66,6 +66,19 @@ struct PolicyGenerationTests {
         #expect(cached.withLock { $0 } == false)
     }
 
+    @Test("respondAllow returns the cache flag that it sent")
+    func respondAllowReturnsSentFlag() {
+        let generation = PolicyGeneration()
+        let snapshot = generation.snapshot()
+
+        let sentBefore = generation.respondAllow(cacheable: true, decidedAt: snapshot) { _ in }
+        generation.advance()
+        let sentAfter = generation.respondAllow(cacheable: true, decidedAt: snapshot) { _ in }
+
+        #expect(sentBefore == true)
+        #expect(sentAfter == false)
+    }
+
     @Test("an allow sent through a respond closure and decided before a policy change is not cached")
     func closureAllowDecidedBeforeChangeIsNotCached() {
         let generation = PolicyGeneration()

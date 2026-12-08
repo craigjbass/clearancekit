@@ -31,6 +31,8 @@ struct PipelineMetricsSnapshotCodingTests {
             shadowEvaluationNanoseconds: 15,
             currentEngineEvaluationNanoseconds: 16,
             activeRuleCount: 17,
+            ruleAllowsCached: 21,
+            ruleAllowsUncached: 22,
             timestamp: Date(timeIntervalSince1970: 1_700_000_000)
         )
 
@@ -50,6 +52,25 @@ struct PipelineMetricsSnapshotCodingTests {
         #expect(decoded?.shadowCELOnlyCount == 18)
     }
 
+    @Test("rule allow cache counters survive a secure-coding round trip")
+    func ruleAllowCountersRoundTrip() throws {
+        let snapshot = PipelineMetricsSnapshot(
+            eventBufferEnqueueCount: 0, eventBufferDropCount: 0, hotPathProcessedCount: 0, hotPathRespondedCount: 0,
+            slowQueueEnqueueCount: 0, slowQueueDropCount: 0, slowPathProcessedCount: 0, jailEvaluatedCount: 0,
+            jailDenyCount: 0, shadowEvaluatedCount: 0, shadowMismatchCount: 0, shadowErrorCount: 0, shadowDropCount: 0,
+            shadowCompileFailureCount: 0, shadowCELOnlyCount: 0, shadowEvaluationNanoseconds: 0,
+            currentEngineEvaluationNanoseconds: 0, activeRuleCount: 0,
+            ruleAllowsCached: 21, ruleAllowsUncached: 22,
+            timestamp: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+
+        let archive = try NSKeyedArchiver.archivedData(withRootObject: snapshot, requiringSecureCoding: true)
+        let decoded = try NSKeyedUnarchiver.unarchivedObject(ofClasses: snapshotClasses, from: archive) as? PipelineMetricsSnapshot
+
+        #expect(decoded?.ruleAllowsCached == 21)
+        #expect(decoded?.ruleAllowsUncached == 22)
+    }
+
     @Test("a payload without shadow counters decodes with zero shadow counters")
     func payloadWithoutShadowCountersDecodesWithZero() {
         let archiver = NSKeyedArchiver(requiringSecureCoding: true)
@@ -65,6 +86,8 @@ struct PipelineMetricsSnapshotCodingTests {
         #expect(decoded?.currentEngineEvaluationNanoseconds == 0)
         #expect(decoded?.activeRuleCount == 0)
         #expect(decoded?.shadowCELOnlyCount == 0)
+        #expect(decoded?.ruleAllowsCached == 0)
+        #expect(decoded?.ruleAllowsUncached == 0)
     }
 
     @Test("a payload without a timestamp does not decode")

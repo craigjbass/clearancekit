@@ -59,6 +59,8 @@ struct CELShadowView: View {
             counter("On CEL-only paths", snapshot.map { "\($0.shadowCELOnlyCount)" })
             counter("CEL mean", snapshot.map(celMeanText))
             counter("Current engine mean", snapshot.map(currentEngineMeanText))
+            counter("Rule allows cached", snapshot.map { "\($0.ruleAllowsCached)" })
+            counter("Rule allows not cached", snapshot.map { "\($0.ruleAllowsUncached)" })
             counter("Rules", snapshot.map { "\($0.activeRuleCount)" })
         }
         .padding(.vertical, 8)

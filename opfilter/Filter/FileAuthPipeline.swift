@@ -405,7 +405,14 @@ final class FileAuthPipeline: @unchecked Sendable {
             event.respond(false, false)
             return
         }
-        policyGeneration.respondAllow(to: event, cacheable: cacheable, decidedAt: snapshot)
+        let sentCacheable = policyGeneration.respondAllow(to: event, cacheable: cacheable, decidedAt: snapshot)
+        metricsStorage.withLock {
+            if sentCacheable {
+                $0.ruleAllowsCached += 1
+            } else {
+                $0.ruleAllowsUncached += 1
+            }
+        }
     }
 
     private func aCELRuleReadsResponsible(in policy: EnforcedPolicy) -> Bool {

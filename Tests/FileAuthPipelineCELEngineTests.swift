@@ -476,6 +476,61 @@ struct FileAuthPipelineCELEngineTests {
         #expect(omitted?.cache == true)
     }
 
+    @Test("a cached and an uncached CEL allow each add one to their counter")
+    func cachedAndUncachedCELAllowsAreCounted() {
+        let celOnly = definition(evaluation: "ALLOW")
+        let policy = celPolicy(userCELRules: [celOnly])
+
+        let cached = outcome(policy: policy) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+        let uncached = outcome(policy: policy, auditLogAllowDecisions: .logged) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(cached?.metrics.ruleAllowsCached == 1)
+        #expect(cached?.metrics.ruleAllowsUncached == 0)
+        #expect(uncached?.metrics.ruleAllowsCached == 0)
+        #expect(uncached?.metrics.ruleAllowsUncached == 1)
+    }
+
+    @Test("a rule allow that the policy generation downgrades counts as uncached")
+    func downgradedRuleAllowCountsAsUncached() {
+        let celOnly = definition(evaluation: "ALLOW")
+        let policy = celPolicy(userCELRules: [celOnly])
+        let policyGeneration = PolicyGeneration()
+
+        let result = outcome(
+            policyProvider: {
+                policyGeneration.advance()
+                return policy
+            },
+            policyGeneration: policyGeneration
+        ) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.metrics.ruleAllowsCached == 0)
+        #expect(result?.metrics.ruleAllowsUncached == 1)
+    }
+
+    @Test("a deny and a noRuleApplies allow do not count as rule allows")
+    func deniesAndNoRuleAppliesAreNotCounted() {
+        let denying = definition(evaluation: "DENY")
+
+        let denied = outcome(policy: celPolicy(userCELRules: [denying])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+        let unmatched = outcome(policy: celPolicy(userCELRules: [denying])) { event(path: "/elsewhere/file", respond: $0) }
+
+        #expect(denied?.metrics.ruleAllowsCached == 0)
+        #expect(denied?.metrics.ruleAllowsUncached == 0)
+        #expect(unmatched?.metrics.ruleAllowsCached == 0)
+        #expect(unmatched?.metrics.ruleAllowsUncached == 0)
+    }
+
+    @Test("a CEL allow on the slow path is counted")
+    func slowPathCELAllowIsCounted() {
+        let untakenAncestorRead = definition(evaluation: "false ? (process.ancestors.exists(a, a.team_id == \"T\") ? ALLOW : DENY) : ALLOW")
+
+        let result = outcome(policy: celPolicy(userCELRules: [untakenAncestorRead])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+
+        #expect(result?.metrics.slowPathProcessedCount == 1)
+        #expect(result?.metrics.ruleAllowsCached == 1)
+    }
+
     @Test("a CEL allow decided before a policy change is not cached")
     func celAllowDecidedBeforePolicyChangeIsNotCached() {
         let celOnly = definition(evaluation: "ALLOW")
