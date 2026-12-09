@@ -120,32 +120,12 @@ enum CELRuleJSONErrorText {
 
     private static func celMessage(field: String, _ error: CELError) -> String {
         let reason = CELErrorText.reason(for: error)
-        guard let location = CELErrorText.location(of: error) else { return "\(field): \(reason)." }
+        guard let location = error.sourceLocation else { return "\(field): \(reason)." }
         return "\(field), line \(location.line), column \(location.column): \(reason)."
     }
 }
 
 private enum CELErrorText {
-    static func location(of error: CELError) -> CELSourceLocation? {
-        switch error {
-        case .unexpectedCharacter(_, let location),
-             .unterminatedString(let location),
-             .invalidEscape(let location),
-             .integerOverflow(let location),
-             .unexpectedToken(_, let location),
-             .nestingTooDeep(_, let location),
-             .expressionTooTall(_, let location),
-             .unknownIdentifier(_, let location),
-             .unknownField(_, let location),
-             .unknownFunction(_, let location),
-             .typeMismatch(_, _, let location),
-             .unsupportedFeature(_, let location):
-            return location
-        case .sourceTooLong, .evaluationFailed, .costLimitExceeded, .internalInvariant, .wrongResultType:
-            return nil
-        }
-    }
-
     static func reason(for error: CELError) -> String {
         switch error {
         case .sourceTooLong(let limit): return "the expression is longer than \(limit) characters"
