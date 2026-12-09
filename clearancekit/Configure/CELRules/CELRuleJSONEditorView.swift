@@ -20,7 +20,7 @@ struct CELRuleJSONEditorView: View {
         self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
-        self._editorState = State(initialValue: CELRuleJSONEditorState(text: session.initialText, target: session.target))
+        self._editorState = State(initialValue: CELRuleJSONEditorState(document: session.document, target: session.target))
     }
 
     private var title: String {
@@ -30,11 +30,14 @@ struct CELRuleJSONEditorView: View {
         }
     }
 
-    private var textBinding: Binding<String> {
-        Binding(
-            get: { editorState.text },
-            set: { editorState.replaceText($0) }
-        )
+    private var passedCheck: CELRuleEditorCheck? {
+        guard case .passed(let check) = editorState.checkState else { return nil }
+        return check
+    }
+
+    private var failedCheck: CELRuleEditorCheckFailure? {
+        guard case .failed(let failure) = editorState.checkState else { return nil }
+        return failure
     }
 
     var body: some View {
@@ -43,35 +46,129 @@ struct CELRuleJSONEditorView: View {
                 .font(.headline)
                 .padding()
             Divider()
-            PlainTextEditor(text: textBinding)
-                .padding(8)
-            Divider()
-            checkStatus
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-            Divider()
-            HStack {
-                Button("Cancel", action: onCancel)
-                Spacer()
-                Button("Check") { editorState.check() }
-                Button("Save") {
-                    guard let definition = editorState.definitionToSave else { return }
-                    riskGate.submit(RiskReviewItem.items(for: [definition])) {
-                        onSave(definition)
-                    }
-                }
-                .disabled(editorState.definitionToSave == nil || isSaving)
-                .buttonStyle(.borderedProminent)
+            VStack(alignment: .leading, spacing: 12) {
+                metadataSection
+                    .layoutPriority(1)
+                appliesWhenSection
+                evaluateSection
+                    .layoutPriority(1)
+                cacheabilityNote
             }
             .padding()
-            .allowRiskConfirmation(riskGate)
+            Divider()
+            buttonRow
+                .padding()
+                .allowRiskConfirmation(riskGate)
         }
-        .frame(width: 640, height: 560)
+        .frame(minWidth: 900, maxWidth: .infinity, minHeight: 760, maxHeight: .infinity)
+        .task(id: editorState.document) {
+            // Cancellation is the designed outcome: a newer change restarts this task, and the newer task runs the check.
+            try? await Task.sleep(for: CELRuleJSONEditorState.liveCheckDelay)
+            guard !Task.isCancelled else { return }
+            editorState.check()
+        }
+    }
+
+    // MARK: - Areas
+
+    private var metadataSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            areaTitle("Rule JSON")
+            codeEditor(for: .metadata, highlighting: .none)
+                .frame(minHeight: 180)
+            mitreLines
+            failureMessage(for: .metadata)
+        }
+    }
+
+    private var appliesWhenSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            areaTitle("Applies when (CEL, optional)")
+            codeEditor(for: .appliesWhen, highlighting: .cel)
+                .frame(minHeight: 80)
+            if let cost = passedCheck?.appliesWhenCost {
+                costLine(cost)
+            }
+            failureMessage(for: .appliesWhen)
+        }
+    }
+
+    private var evaluateSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            areaTitle("Evaluate (CEL)")
+            codeEditor(for: .evaluate, highlighting: .cel)
+                .frame(minHeight: 160)
+            if let cost = passedCheck?.evaluateCost {
+                costLine(cost)
+            }
+            failureMessage(for: .evaluate)
+        }
+    }
+
+    private func areaTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .fontWeight(.semibold)
+    }
+
+    private func codeEditor(for area: CELRuleEditorArea, highlighting: CELCodeEditorHighlighting) -> some View {
+        CELCodeEditor(text: textBinding(for: area), highlighting: highlighting, errorMark: errorMark(for: area))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(NSColor.separatorColor)))
+    }
+
+    private func textBinding(for area: CELRuleEditorArea) -> Binding<String> {
+        Binding(
+            get: { editorState.document.text(of: area) },
+            set: { editorState.replace(area, with: $0) }
+        )
+    }
+
+    private func errorMark(for area: CELRuleEditorArea) -> CELCodeEditorErrorMark? {
+        guard let failure = failedCheck, failure.location.area == area else { return nil }
+        return CELCodeEditorErrorMark.of(failure.location, in: editorState.document)
+    }
+
+    private func costLine(_ cost: CELCost) -> some View {
+        Text(CELCostText.line(for: cost, locale: .autoupdatingCurrent))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    // MARK: - Check results
+
+    @ViewBuilder
+    private var mitreLines: some View {
+        if let check = passedCheck {
+            ForEach(Array(MITRETechniqueLine.lines(for: check.definition.mitreTechniqueIDs).enumerated()), id: \.offset) { _, line in
+                MITRETechniqueLineView(line: line)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func failureMessage(for area: CELRuleEditorArea) -> some View {
+        if let failure = failedCheck, failure.location.area == area {
+            HStack(alignment: .firstTextBaseline) {
+                Label {
+                    Text(failure.message)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "xmark.octagon.fill")
+                }
+                .foregroundStyle(.red)
+                if failure.canMoveCELFields {
+                    Spacer()
+                    Button("Move to CEL editors") { editorState.moveCELFieldsOutOfMetadata() }
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var cacheabilityNote: some View {
-        switch editorState.cacheabilityHint {
+        switch passedCheck?.cacheabilityHint {
         case .notCacheableForSomeProcesses:
             Label(
                 "This rule checks the responsible process or process ancestors. For processes that reach those checks, ClearanceKit checks every file access instead of letting macOS remember the answer.",
@@ -84,76 +181,74 @@ struct CELRuleJSONEditorView: View {
         }
     }
 
+    // MARK: - Buttons
+
+    private var buttonRow: some View {
+        HStack {
+            Button("Cancel", action: onCancel)
+            Spacer()
+            checkStatus
+            Button("Copy JSON") { copyJSON() }
+                .disabled(editorState.copyableJSON == nil)
+            Button("Save") {
+                guard let definition = editorState.checkForSave() else { return }
+                riskGate.submit(RiskReviewItem.items(for: [definition])) {
+                    onSave(definition)
+                }
+            }
+            .disabled(editorState.definitionToSave == nil || isSaving)
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
     @ViewBuilder
     private var checkStatus: some View {
         switch editorState.checkState {
         case .notChecked:
-            Label("Check the rule before you save it.", systemImage: "info.circle")
+            Label("Checking the rule…", systemImage: "clock")
                 .foregroundStyle(.secondary)
         case .passed:
-            VStack(alignment: .leading, spacing: 4) {
-                Label("The rule is valid.", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                cacheabilityNote
-            }
-        case .failed(let message):
-            Label {
-                Text(message)
-                    .font(.system(.callout, design: .monospaced))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "xmark.octagon.fill")
-            }
-            .foregroundStyle(.red)
+            Label("The rule is valid.", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .failed:
+            Label("Fix the error to save the rule.", systemImage: "xmark.octagon.fill")
+                .foregroundStyle(.red)
         }
+    }
+
+    private func copyJSON() {
+        guard let json = editorState.copyableJSON else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(json, forType: .string)
     }
 }
 
-// SwiftUI's TextEditor applies the system smart quote setting, which turns the
-// single quotes of CEL strings into curly quotes. NSTextView lets the editor
-// turn every text substitution off.
-private struct PlainTextEditor: NSViewRepresentable {
-    @Binding var text: String
+private struct MITRETechniqueLineView: View {
+    let line: MITRETechniqueLine
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(text: $text)
+    private var text: String {
+        guard let name = line.name else { return line.identifier }
+        return "\(line.identifier) \(name)"
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
-        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
-        textView.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-        textView.isRichText = false
-        textView.allowsUndo = true
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.isAutomaticTextReplacementEnabled = false
-        textView.isAutomaticSpellingCorrectionEnabled = false
-        textView.isAutomaticLinkDetectionEnabled = false
-        textView.smartInsertDeleteEnabled = false
-        textView.isContinuousSpellCheckingEnabled = false
-        textView.string = text
-        textView.delegate = context.coordinator
-        return scrollView
-    }
-
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        context.coordinator.text = $text
-        guard let textView = scrollView.documentView as? NSTextView, textView.string != text else { return }
-        textView.string = text
-    }
-
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        var text: Binding<String>
-
-        init(text: Binding<String>) {
-            self.text = text
+    private var warningText: String? {
+        switch line.warning {
+        case .unknown: return "Not an ATT&CK Enterprise technique ID"
+        case .deprecated: return "Deprecated in ATT&CK"
+        case .revoked: return "Revoked in ATT&CK"
+        case nil: return nil
         }
+    }
 
-        func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
-            text.wrappedValue = textView.string
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .font(.caption)
+            if let warningText {
+                Label(warningText, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
         }
     }
 }

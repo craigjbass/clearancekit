@@ -134,18 +134,17 @@ struct CELRulesView: View {
     }
 
     private func beginNewRule() {
-        switch CELRuleJSONCodec.encode(CELRuleTemplate.newRuleDefinition(id: UUID())) {
-        case .success(let text):
-            editorSession = CELRuleEditorSession(target: .newRule, initialText: text)
-        case .failure(let error):
-            encodeFailureMessage = CELRuleJSONErrorText.encodeFailureMessage(for: error)
-        }
+        openEditor(for: CELRuleTemplate.newRuleDefinition(id: UUID()), target: .newRule)
     }
 
     private func beginEditing(_ definition: CELRuleDefinition) {
-        switch CELRuleJSONCodec.encode(definition) {
-        case .success(let text):
-            editorSession = CELRuleEditorSession(target: .existingRule(definition.id), initialText: text)
+        openEditor(for: definition, target: .existingRule(definition.id))
+    }
+
+    private func openEditor(for definition: CELRuleDefinition, target: CELRuleEditTarget) {
+        switch CELRuleEditorDocument.split(definition) {
+        case .success(let document):
+            editorSession = CELRuleEditorSession(target: target, document: document)
         case .failure(let error):
             encodeFailureMessage = CELRuleJSONErrorText.encodeFailureMessage(for: error)
         }
@@ -218,7 +217,7 @@ private struct CELRuleRow: View {
             Text(entry.definition.appliesPath)
                 .font(.system(.callout, design: .monospaced))
             if !entry.definition.mitreTechniqueIDs.isEmpty {
-                Text(entry.definition.mitreTechniqueIDs.map(\.identifier).joined(separator: ", "))
+                Text(entry.definition.mitreTechniqueIDs.map { MITRETechniqueLine.label(for: $0) }.joined(separator: ", "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

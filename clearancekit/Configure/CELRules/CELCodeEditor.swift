@@ -11,11 +11,6 @@ enum CELCodeEditorHighlighting: Equatable {
     case none
 }
 
-struct CELCodeEditorErrorMark: Equatable {
-    let range: NSRange
-    let line: Int
-}
-
 // SwiftUI's TextEditor applies the system smart quote setting, which turns the
 // single quotes of CEL strings into curly quotes. NSTextView lets the editor
 // turn every text substitution off.
