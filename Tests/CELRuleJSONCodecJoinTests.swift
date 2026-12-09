@@ -153,6 +153,23 @@ struct CELRuleJSONCodecJoinTests {
         #expect(Outcome(joined) == Outcome(CELRuleJSONCodec.decodeCompiled(document)))
     }
 
+    @Test("a test case input gives the same outcome through the join as through the full document", arguments: CELRuleJSONCodecTests.testCaseInputs)
+    func testCaseParityWithFullDocument(document: String) throws {
+        let parts = try Self.splitDocument(document)
+        let joined = CELRuleJSONCodec.decodeCompiled(metadata: parts.metadata, appliesWhen: parts.appliesWhen, evaluate: parts.evaluate)
+        #expect(Outcome(joined) == Outcome(CELRuleJSONCodec.decodeCompiled(document)))
+    }
+
+    @Test("a duplicate key in a test case gives the same outcome as the full document")
+    func testCaseDuplicateKeyParityWithFullDocument() {
+        let tests = "\"tests\": [{\"event\": {\"path\": \"/etc/a\", \"path\": \"/etc/b\", \"access\": \"READ\", \"operation\": \"open\"}, \"process\": {\"path\": \"\", \"teamID\": \"\", \"signingID\": \"\"}, \"expect\": \"ALLOW\"}]"
+        let metadata = "{\"id\": \"B0267342-C6B1-4348-8412-C188DF765752\", \"title\": \"T\", \"applies\": {\"path\": \"/etc\"}, \(tests)}"
+        let full = "{\"id\": \"B0267342-C6B1-4348-8412-C188DF765752\", \"title\": \"T\", \"applies\": {\"path\": \"/etc\"}, \"evaluate\": \"ALLOW\", \(tests)}"
+        let joined = CELRuleJSONCodec.decodeCompiled(metadata: metadata, appliesWhen: "", evaluate: "ALLOW")
+        #expect(Outcome(joined) == .error(.duplicateKey(path: "tests[0].event.path")))
+        #expect(Outcome(joined) == Outcome(CELRuleJSONCodec.decodeCompiled(full)))
+    }
+
     @Test("a duplicate key gives the same outcome as the full document")
     func duplicateKeyParityWithFullDocument() {
         let duplicateTitle = "\"title\": \"T\", \"title\": \"U\""

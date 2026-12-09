@@ -16,18 +16,35 @@ enum CELRuleJSONCodec {
         static let appliesWhen = "applies.when"
         static let evaluate = "evaluate"
         static let authorizationSessionSeconds = "authorizationSessionSeconds"
+        static let tests = "tests"
         static let document = "$"
     }
 
     private enum Key {
         static let path = "path"
         static let when = "when"
+        static let name = "name"
+        static let event = "event"
+        static let process = "process"
+        static let responsible = "responsible"
+        static let expect = "expect"
+        static let access = "access"
+        static let operation = "operation"
+        static let teamID = "teamID"
+        static let signingID = "signingID"
+        static let ancestors = "ancestors"
     }
 
     private static let topLevelKeys: Set<String> = [
-        Field.id, Field.title, Field.description, Field.mitre, Field.applies, Field.evaluate, Field.authorizationSessionSeconds
+        Field.id, Field.title, Field.description, Field.mitre, Field.applies, Field.evaluate, Field.authorizationSessionSeconds, Field.tests
     ]
     private static let appliesKeys: Set<String> = [Key.path, Key.when]
+    private static let testCaseKeys: Set<String> = [Key.name, Key.event, Key.process, Key.responsible, Key.expect]
+    private static let testEventKeys: Set<String> = [Key.path, Key.access, Key.operation]
+    private static let testProcessKeys: Set<String> = [Key.path, Key.teamID, Key.signingID, Key.ancestors]
+    private static let testAncestorKeys: Set<String> = [Key.path, Key.teamID, Key.signingID]
+    private static let testOperations = FileOperation.allCases.filter { $0.pathCount == .onePath }
+    private static let absolutePathPrefix = "/"
     private static let maximumDocumentBytes = 65_536
     private static let maximumNestingDepth = 32
     private static let defaultDescription = ""
@@ -86,6 +103,10 @@ enum CELRuleJSONCodec {
             let when: String?
         }
 
+        private enum CodingKeys: String, CodingKey {
+            case id, title, description, mitre, applies, evaluate, authorizationSessionSeconds, tests
+        }
+
         let id: String
         let title: String
         let description: String
@@ -93,6 +114,7 @@ enum CELRuleJSONCodec {
         let applies: Applies
         let evaluate: String
         let authorizationSessionSeconds: Double
+        let tests: [UserTestCase]
 
         init(_ definition: CELRuleDefinition) {
             id = definition.id.uuidString
@@ -102,6 +124,19 @@ enum CELRuleJSONCodec {
             applies = Applies(path: definition.appliesPath, when: definition.appliesCondition)
             evaluate = definition.evaluation
             authorizationSessionSeconds = definition.authorizationSessionDuration
+            tests = definition.tests.map(UserTestCase.init)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(title, forKey: .title)
+            try container.encode(description, forKey: .description)
+            try container.encode(mitre, forKey: .mitre)
+            try container.encode(applies, forKey: .applies)
+            try container.encode(evaluate, forKey: .evaluate)
+            try container.encode(authorizationSessionSeconds, forKey: .authorizationSessionSeconds)
+            try encodeUnlessEmpty(tests, forKey: .tests, in: &container)
         }
     }
 
@@ -110,12 +145,17 @@ enum CELRuleJSONCodec {
             let path: String
         }
 
+        private enum CodingKeys: String, CodingKey {
+            case id, title, description, mitre, applies, authorizationSessionSeconds, tests
+        }
+
         let id: String
         let title: String
         let description: String
         let mitre: [String]
         let applies: Applies
         let authorizationSessionSeconds: Double
+        let tests: [UserTestCase]
 
         init(_ definition: CELRuleDefinition) {
             id = definition.id.uuidString
@@ -124,6 +164,133 @@ enum CELRuleJSONCodec {
             mitre = definition.mitreTechniqueIDs.map(\.identifier)
             applies = Applies(path: definition.appliesPath)
             authorizationSessionSeconds = definition.authorizationSessionDuration
+            tests = definition.tests.map(UserTestCase.init)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(id, forKey: .id)
+            try container.encode(title, forKey: .title)
+            try container.encode(description, forKey: .description)
+            try container.encode(mitre, forKey: .mitre)
+            try container.encode(applies, forKey: .applies)
+            try container.encode(authorizationSessionSeconds, forKey: .authorizationSessionSeconds)
+            try encodeUnlessEmpty(tests, forKey: .tests, in: &container)
+        }
+    }
+
+    // A rule with no test cases writes the same JSON as before test cases existed,
+    // and a short test case stays short, so an empty array writes no key.
+    private static func encodeUnlessEmpty<Element: Encodable, Keys: CodingKey>(
+        _ elements: [Element],
+        forKey key: Keys,
+        in container: inout KeyedEncodingContainer<Keys>
+    ) throws {
+        guard !elements.isEmpty else { return }
+        try container.encode(elements, forKey: key)
+    }
+
+    // The user JSON names access and expected results with the CEL constant names,
+    // so these names differ from the stored Codable form of the Shared types.
+    private enum UserTestAccess: String, CaseIterable {
+        case read = "READ"
+        case write = "WRITE"
+
+        init(_ access: CELRuleTestAccess) {
+            switch access {
+            case .read: self = .read
+            case .write: self = .write
+            }
+        }
+
+        var access: CELRuleTestAccess {
+            switch self {
+            case .read: return .read
+            case .write: return .write
+            }
+        }
+    }
+
+    private enum UserTestOutcome: String, CaseIterable {
+        case allow = "ALLOW"
+        case deny = "DENY"
+        case requireAuthorization = "REQUIRE_AUTHORIZATION"
+        case notApplicable = "NOT_APPLICABLE"
+
+        init(_ outcome: CELRuleTestOutcome) {
+            switch outcome {
+            case .allow: self = .allow
+            case .deny: self = .deny
+            case .requireAuthorization: self = .requireAuthorization
+            case .notApplicable: self = .notApplicable
+            }
+        }
+
+        var outcome: CELRuleTestOutcome {
+            switch self {
+            case .allow: return .allow
+            case .deny: return .deny
+            case .requireAuthorization: return .requireAuthorization
+            case .notApplicable: return .notApplicable
+            }
+        }
+    }
+
+    private struct UserTestCase: Encodable {
+        struct Event: Encodable {
+            let path: String
+            let access: String
+            let operation: String
+        }
+
+        struct Ancestor: Encodable {
+            let path: String
+            let teamID: String
+            let signingID: String
+        }
+
+        struct Process: Encodable {
+            private enum CodingKeys: String, CodingKey {
+                case path, teamID, signingID, ancestors
+            }
+
+            let path: String
+            let teamID: String
+            let signingID: String
+            let ancestors: [Ancestor]
+
+            init(_ process: CELRuleTestProcess) {
+                path = process.path
+                teamID = process.teamID
+                signingID = process.signingID
+                ancestors = process.ancestors.map { Ancestor(path: $0.path, teamID: $0.teamID, signingID: $0.signingID) }
+            }
+
+            func encode(to encoder: Encoder) throws {
+                var container = encoder.container(keyedBy: CodingKeys.self)
+                try container.encode(path, forKey: .path)
+                try container.encode(teamID, forKey: .teamID)
+                try container.encode(signingID, forKey: .signingID)
+                try encodeUnlessEmpty(ancestors, forKey: .ancestors, in: &container)
+            }
+        }
+
+        let name: String?
+        let event: Event
+        let process: Process
+        let responsible: Process?
+        let expect: String
+
+        init(_ testCase: CELRuleTestCase) {
+            name = testCase.name
+            event = Event(
+                path: testCase.event.path,
+                access: UserTestAccess(testCase.event.access).rawValue,
+                operation: testCase.event.operation.rawValue
+            )
+            process = Process(testCase.process)
+            responsible = testCase.responsible.map(Process.init)
+            expect = UserTestOutcome(testCase.expected).rawValue
         }
     }
 
@@ -241,6 +408,7 @@ enum CELRuleJSONCodec {
             let appliesWhen = try optionalString(applies[Key.when], at: Field.appliesWhen)
             let evaluate = try requiredString(object[Field.evaluate], at: Field.evaluate)
             let seconds = try sessionSeconds(object[Field.authorizationSessionSeconds])
+            let tests = try testCases(object[Field.tests])
             return .success(CELRuleDefinition(
                 id: id,
                 title: title,
@@ -250,7 +418,7 @@ enum CELRuleJSONCodec {
                 appliesCondition: appliesWhen,
                 evaluation: evaluate,
                 authorizationSessionDuration: seconds,
-                tests: []
+                tests: tests
             ))
         } catch {
             return .failure(error)
@@ -272,6 +440,100 @@ enum CELRuleJSONCodec {
     private static func optionalString(_ value: Any?, at path: String) throws(CELRuleJSONError) -> String? {
         guard value != nil else { return nil }
         return try requiredString(value, at: path)
+    }
+
+    private static func object(_ value: Any?, at path: String, keys: Set<String>) throws(CELRuleJSONError) -> [String: Any] {
+        let object = try requireObject(at: path)(try required(value, at: path)).get()
+        if let unknown = object.keys.sorted().first(where: { !keys.contains($0) }) {
+            throw .unknownKey(path: "\(path).\(unknown)")
+        }
+        return object
+    }
+
+    private static func optionalObject(_ value: Any?, at path: String, keys: Set<String>) throws(CELRuleJSONError) -> [String: Any]? {
+        guard value != nil else { return nil }
+        return try object(value, at: path, keys: keys)
+    }
+
+    // An absent array means no entries: the tests key and the ancestors key are optional in the user JSON.
+    private static func optionalArray(_ value: Any?, at path: String) throws(CELRuleJSONError) -> [(path: String, element: Any)] {
+        guard let value else { return [] }
+        guard let entries = value as? [Any] else { throw .wrongType(path: path, expected: .array) }
+        return entries.enumerated().map { index, entry in ("\(path)[\(index)]", entry) }
+    }
+
+    private static func enumeratedString<Accepted>(
+        _ value: Any?,
+        at path: String,
+        accepted: [Accepted],
+        name: (Accepted) -> String
+    ) throws(CELRuleJSONError) -> Accepted {
+        let string = try requiredString(value, at: path)
+        guard let match = accepted.first(where: { name($0) == string }) else {
+            let names = accepted.map(name).joined(separator: ", ")
+            throw .invalidValue(path: path, reason: "\"\(string)\" is not one of \(names)")
+        }
+        return match
+    }
+
+    private static func testCases(_ value: Any?) throws(CELRuleJSONError) -> [CELRuleTestCase] {
+        var testCases: [CELRuleTestCase] = []
+        for (path, entry) in try optionalArray(value, at: Field.tests) {
+            testCases.append(try testCase(entry, at: path))
+        }
+        return testCases
+    }
+
+    private static func testCase(_ value: Any, at path: String) throws(CELRuleJSONError) -> CELRuleTestCase {
+        let testCase = try object(value, at: path, keys: testCaseKeys)
+        let name = try optionalString(testCase[Key.name], at: "\(path).\(Key.name)")
+        let event = try testEvent(testCase[Key.event], at: "\(path).\(Key.event)")
+        let process = try testProcess(testCase[Key.process], at: "\(path).\(Key.process)")
+        let responsiblePath = "\(path).\(Key.responsible)"
+        let responsible = try optionalObject(testCase[Key.responsible], at: responsiblePath, keys: testProcessKeys)
+            .map { object throws(CELRuleJSONError) in try testProcessFields(object, at: responsiblePath) }
+        let expected = try enumeratedString(testCase[Key.expect], at: "\(path).\(Key.expect)", accepted: UserTestOutcome.allCases, name: \.rawValue)
+        return CELRuleTestCase(name: name, event: event, process: process, responsible: responsible, expected: expected.outcome)
+    }
+
+    private static func testEvent(_ value: Any?, at path: String) throws(CELRuleJSONError) -> CELRuleTestEvent {
+        let event = try object(value, at: path, keys: testEventKeys)
+        let eventPath = try absolutePath(event[Key.path], at: "\(path).\(Key.path)")
+        let access = try enumeratedString(event[Key.access], at: "\(path).\(Key.access)", accepted: UserTestAccess.allCases, name: \.rawValue)
+        let operation = try enumeratedString(event[Key.operation], at: "\(path).\(Key.operation)", accepted: testOperations, name: \.rawValue)
+        return CELRuleTestEvent(path: eventPath, access: access.access, operation: operation)
+    }
+
+    private static func absolutePath(_ value: Any?, at path: String) throws(CELRuleJSONError) -> String {
+        let string = try requiredString(value, at: path)
+        guard string.hasPrefix(absolutePathPrefix) else {
+            throw .invalidValue(path: path, reason: "\"\(string)\" is not an absolute path")
+        }
+        return string
+    }
+
+    private static func testProcess(_ value: Any?, at path: String) throws(CELRuleJSONError) -> CELRuleTestProcess {
+        try testProcessFields(try object(value, at: path, keys: testProcessKeys), at: path)
+    }
+
+    private static func testProcessFields(_ process: [String: Any], at path: String) throws(CELRuleJSONError) -> CELRuleTestProcess {
+        let processPath = try requiredString(process[Key.path], at: "\(path).\(Key.path)")
+        let teamID = try requiredString(process[Key.teamID], at: "\(path).\(Key.teamID)")
+        let signingID = try requiredString(process[Key.signingID], at: "\(path).\(Key.signingID)")
+        var ancestors: [CELRuleTestAncestor] = []
+        for (ancestorPath, entry) in try optionalArray(process[Key.ancestors], at: "\(path).\(Key.ancestors)") {
+            ancestors.append(try testAncestor(entry, at: ancestorPath))
+        }
+        return CELRuleTestProcess(path: processPath, teamID: teamID, signingID: signingID, ancestors: ancestors)
+    }
+
+    private static func testAncestor(_ value: Any, at path: String) throws(CELRuleJSONError) -> CELRuleTestAncestor {
+        let ancestor = try object(value, at: path, keys: testAncestorKeys)
+        return CELRuleTestAncestor(
+            path: try requiredString(ancestor[Key.path], at: "\(path).\(Key.path)"),
+            teamID: try requiredString(ancestor[Key.teamID], at: "\(path).\(Key.teamID)"),
+            signingID: try requiredString(ancestor[Key.signingID], at: "\(path).\(Key.signingID)")
+        )
     }
 
     private static func techniqueIDs(_ value: Any?) throws(CELRuleJSONError) -> [MITRETechniqueID] {

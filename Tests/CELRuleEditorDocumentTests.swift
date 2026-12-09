@@ -10,7 +10,20 @@ import Foundation
 struct CELRuleEditorDocumentTests {
     private static let ruleID = UUID(uuidString: "B0267342-C6B1-4348-8412-C188DF765752")!
 
-    private static func definition(appliesCondition: String?, evaluation: String = "DENY") -> CELRuleDefinition {
+    private static let testCase = CELRuleTestCase(
+        name: "Finder may write",
+        event: CELRuleTestEvent(path: "/tmp/a.txt", access: .write, operation: .open),
+        process: CELRuleTestProcess(
+            path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+            teamID: "apple",
+            signingID: "com.apple.finder",
+            ancestors: [CELRuleTestAncestor(path: "/sbin/launchd", teamID: "apple", signingID: "com.apple.xpc.launchd")]
+        ),
+        responsible: nil,
+        expected: .deny
+    )
+
+    private static func definition(appliesCondition: String?, evaluation: String = "DENY", tests: [CELRuleTestCase] = []) -> CELRuleDefinition {
         CELRuleDefinition(
             id: ruleID,
             title: "Rule",
@@ -20,7 +33,7 @@ struct CELRuleEditorDocumentTests {
             appliesCondition: appliesCondition,
             evaluation: evaluation,
             authorizationSessionDuration: 300,
-            tests: []
+            tests: tests
         )
     }
 
@@ -32,7 +45,8 @@ struct CELRuleEditorDocumentTests {
     func splitThenJoinGivesSameDefinition() throws {
         let definitions = [
             CELRuleTemplate.newRuleDefinition(id: Self.ruleID),
-            Self.definition(appliesCondition: nil)
+            Self.definition(appliesCondition: nil),
+            Self.definition(appliesCondition: "access == WRITE", tests: [Self.testCase])
         ]
 
         for original in definitions {
@@ -64,6 +78,18 @@ struct CELRuleEditorDocumentTests {
         #expect(moved.evaluateText == "DENY")
         #expect(moved.appliesWhenText == "true")
         #expect(moved.metadataText == (try Self.metadataText(Self.definition(appliesCondition: "true"))))
+    }
+
+    @Test("moving keeps a pasted tests key in the metadata")
+    func moveKeepsPastedTests() throws {
+        let withTests = Self.definition(appliesCondition: "true", tests: [Self.testCase])
+        let full = try CELRuleJSONCodec.encode(withTests).get()
+        let document = CELRuleEditorDocument(metadataText: full, appliesWhenText: "", evaluateText: "")
+
+        let moved = try #require(document.movingCELFieldsOutOfMetadata())
+
+        #expect(moved.metadataText == (try Self.metadataText(withTests)))
+        #expect(moved.metadataText.contains("\"tests\""))
     }
 
     @Test("moving with only evaluate empties applies when")

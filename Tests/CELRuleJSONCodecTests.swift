@@ -234,4 +234,218 @@ struct CELRuleJSONCodecTests {
         #expect(whenField == "applies.when")
         #expect(Self.failure(Self.document(evaluate: "\"true\"")) == .celError(field: "evaluate", .wrongResultType(expected: .decision, found: .bool)))
     }
+
+    // MARK: Test cases
+
+    static func event(path: String? = "\"/etc/pam.d/sudo\"", access: String? = "\"WRITE\"", operation: String? = "\"open\"", extra: String = "") -> String {
+        object([("path", path), ("access", access), ("operation", operation)], extra: extra)
+    }
+
+    static func process(
+        path: String? = "\"/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder\"",
+        teamID: String? = "\"apple\"",
+        signingID: String? = "\"com.apple.finder\"",
+        ancestors: String? = nil,
+        extra: String = ""
+    ) -> String {
+        object([("path", path), ("teamID", teamID), ("signingID", signingID), ("ancestors", ancestors)], extra: extra)
+    }
+
+    static func testCase(
+        name: String? = "\"Finder may write\"",
+        event: String? = Self.event(),
+        process: String? = Self.process(),
+        responsible: String? = nil,
+        expect: String? = "\"ALLOW\"",
+        extra: String = ""
+    ) -> String {
+        object([("name", name), ("event", event), ("process", process), ("responsible", responsible), ("expect", expect)], extra: extra)
+    }
+
+    static func withTests(_ tests: String) -> String {
+        document(extraTopLevel: ", \"tests\": \(tests)")
+    }
+
+    private static func object(_ members: [(key: String, value: String?)], extra: String) -> String {
+        let written = members.compactMap { member in member.value.map { "\"\(member.key)\": \($0)" } }
+        return "{\(written.joined(separator: ", "))\(extra)}"
+    }
+
+    static let fullTestCase = testCase(
+        process: process(ancestors: "[{\"path\": \"/sbin/launchd\", \"teamID\": \"apple\", \"signingID\": \"com.apple.xpc.launchd\"}]"),
+        responsible: process(path: "\"/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\"", signingID: "\"com.apple.Terminal\""),
+        expect: "\"REQUIRE_AUTHORIZATION\""
+    )
+
+    static let expectedFullTestCase = CELRuleTestCase(
+        name: "Finder may write",
+        event: CELRuleTestEvent(path: "/etc/pam.d/sudo", access: .write, operation: .open),
+        process: CELRuleTestProcess(
+            path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+            teamID: "apple",
+            signingID: "com.apple.finder",
+            ancestors: [CELRuleTestAncestor(path: "/sbin/launchd", teamID: "apple", signingID: "com.apple.xpc.launchd")]
+        ),
+        responsible: CELRuleTestProcess(
+            path: "/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
+            teamID: "apple",
+            signingID: "com.apple.Terminal",
+            ancestors: []
+        ),
+        expected: .requireAuthorization
+    )
+
+    static let missingFieldInputs: [(text: String, path: String)] = [
+        (withTests("[\(testCase(event: nil))]"), "tests[0].event"),
+        (withTests("[\(testCase(event: event(path: nil)))]"), "tests[0].event.path"),
+        (withTests("[\(testCase(event: event(access: nil)))]"), "tests[0].event.access"),
+        (withTests("[\(testCase(event: event(operation: nil)))]"), "tests[0].event.operation"),
+        (withTests("[\(testCase(process: nil))]"), "tests[0].process"),
+        (withTests("[\(testCase(process: process(path: nil)))]"), "tests[0].process.path"),
+        (withTests("[\(testCase(process: process(teamID: nil)))]"), "tests[0].process.teamID"),
+        (withTests("[\(testCase(process: process(signingID: nil)))]"), "tests[0].process.signingID"),
+        (withTests("[\(testCase(expect: nil))]"), "tests[0].expect")
+    ]
+
+    static let unknownKeyInputs: [(text: String, path: String)] = [
+        (withTests("[\(testCase(extra: ", \"nme\": \"x\""))]"), "tests[0].nme"),
+        (withTests("[\(testCase(event: event(extra: ", \"acess\": \"READ\"")))]"), "tests[0].event.acess"),
+        (withTests("[\(testCase(process: process(extra: ", \"team\": \"apple\"")))]"), "tests[0].process.team"),
+        (withTests("[\(testCase(process: process(ancestors: "[{\"path\": \"/sbin/launchd\", \"teamID\": \"\", \"signingID\": \"\", \"pid\": 1}]")))]"), "tests[0].process.ancestors[0].pid")
+    ]
+
+    static let invalidValueInputs: [(text: String, path: String, reason: String)] = [
+        (withTests("[\(testCase(event: event(access: "\"write\"")))]"), "tests[0].event.access", "\"write\" is not one of READ, WRITE"),
+        (withTests("[\(testCase(event: event(operation: "\"rename\"")))]"), "tests[0].event.operation", "\"rename\" is not one of open, unlink, create, truncate, readdir"),
+        (withTests("[\(testCase(expect: "\"allow\""))]"), "tests[0].expect", "\"allow\" is not one of ALLOW, DENY, REQUIRE_AUTHORIZATION, NOT_APPLICABLE"),
+        (withTests("[\(testCase(event: event(path: "\"Documents/a.txt\"")))]"), "tests[0].event.path", "\"Documents/a.txt\" is not an absolute path"),
+        (withTests("[\(testCase(event: event(path: "\"~/a.txt\"")))]"), "tests[0].event.path", "\"~/a.txt\" is not an absolute path")
+    ]
+
+    static let wrongTypeInputs: [(text: String, path: String, expected: CELRuleJSONType)] = [
+        (withTests("{}"), "tests", .array),
+        (withTests("[1]"), "tests[0]", .object),
+        (withTests("[\(testCase(name: "3"))]"), "tests[0].name", .string),
+        (withTests("[\(testCase(event: "[]"))]"), "tests[0].event", .object),
+        (withTests("[\(testCase(process: process(ancestors: "{}")))]"), "tests[0].process.ancestors", .array),
+        (withTests("[\(testCase(responsible: "\"apple\""))]"), "tests[0].responsible", .object)
+    ]
+
+    static var testCaseInputs: [String] {
+        [withTests("[\(fullTestCase)]"), withTests("[]"), withTests("[\(testCase(name: nil))]")]
+            + missingFieldInputs.map(\.text)
+            + unknownKeyInputs.map(\.text)
+            + invalidValueInputs.map(\.text)
+            + wrongTypeInputs.map(\.text)
+    }
+
+    @Test("a full test case decodes to the exact test case")
+    func fullTestCaseDecodes() throws {
+        let definition = try CELRuleJSONCodec.decode(Self.withTests("[\(Self.fullTestCase)]")).get()
+        #expect(definition.tests == [Self.expectedFullTestCase])
+    }
+
+    @Test("a test case with no name, no ancestors and no responsible process decodes")
+    func shortTestCaseDecodes() throws {
+        let definition = try CELRuleJSONCodec.decode(Self.withTests("[\(Self.testCase(name: nil))]")).get()
+        let expected = CELRuleTestCase(
+            name: nil,
+            event: CELRuleTestEvent(path: "/etc/pam.d/sudo", access: .write, operation: .open),
+            process: CELRuleTestProcess(path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder", teamID: "apple", signingID: "com.apple.finder", ancestors: []),
+            responsible: nil,
+            expected: .allow
+        )
+        #expect(definition.tests == [expected])
+    }
+
+    @Test("an absent tests key and an empty tests array both give no test cases")
+    func absentAndEmptyTestsGiveNoTestCases() throws {
+        #expect(try CELRuleJSONCodec.decode(Self.document()).get().tests == [])
+        #expect(try CELRuleJSONCodec.decode(Self.withTests("[]")).get().tests == [])
+    }
+
+    @Test("each missing required test case field is reported with its path")
+    func missingTestCaseFields() {
+        for (text, path) in Self.missingFieldInputs {
+            #expect(Self.failure(text) == .missingField(path: path))
+        }
+    }
+
+    @Test("an unknown key in each test case object is reported with its path")
+    func unknownTestCaseKeys() {
+        for (text, path) in Self.unknownKeyInputs {
+            #expect(Self.failure(text) == .unknownKey(path: path))
+        }
+    }
+
+    @Test("an unknown access, operation, expected result or a relative event path is an invalid value")
+    func invalidTestCaseValues() {
+        for (text, path, reason) in Self.invalidValueInputs {
+            #expect(Self.failure(text) == .invalidValue(path: path, reason: reason))
+        }
+    }
+
+    @Test("a wrong JSON type in a test case is reported with its path")
+    func wrongTestCaseTypes() {
+        for (text, path, expected) in Self.wrongTypeInputs {
+            #expect(Self.failure(text) == .wrongType(path: path, expected: expected))
+        }
+    }
+
+    @Test("a duplicate key in a test case event is reported with its path")
+    func duplicateTestCaseKey() {
+        let text = Self.withTests("[\(Self.testCase(event: Self.event(extra: ", \"path\": \"/etc/hosts\"")))]")
+        #expect(Self.failure(text) == .duplicateKey(path: "tests[0].event.path"))
+    }
+
+    @Test("encode then decode keeps the test cases")
+    func testCasesRoundTrip() throws {
+        let definition = try CELRuleJSONCodec.decode(Self.withTests("[\(Self.fullTestCase), \(Self.testCase(name: nil))]")).get()
+        #expect(definition.tests.count == 2)
+        #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(definition).get()).get() == definition)
+    }
+
+    @Test("encode writes test cases in the user form and leaves out empty ancestors and an absent name")
+    func encodeTestCaseUserForm() throws {
+        let text = Self.document(extraTopLevel: ", \"tests\": [\(Self.testCase(name: nil))]", mitre: "[\"T1556.003\"]")
+        let definition = try CELRuleJSONCodec.decode(text).get()
+        let expected = """
+        {
+          "applies" : {
+            "path" : "/etc"
+          },
+          "authorizationSessionSeconds" : 300,
+          "description" : "",
+          "evaluate" : "ALLOW",
+          "id" : "B0267342-C6B1-4348-8412-C188DF765752",
+          "mitre" : [
+            "T1556.003"
+          ],
+          "tests" : [
+            {
+              "event" : {
+                "access" : "WRITE",
+                "operation" : "open",
+                "path" : "/etc/pam.d/sudo"
+              },
+              "expect" : "ALLOW",
+              "process" : {
+                "path" : "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+                "signingID" : "com.apple.finder",
+                "teamID" : "apple"
+              }
+            }
+          ],
+          "title" : "T"
+        }
+        """
+        #expect(try CELRuleJSONCodec.encode(definition).get() == expected)
+    }
+
+    @Test("encode leaves out the tests key when there are no test cases")
+    func encodeOmitsEmptyTests() throws {
+        let definition = try CELRuleJSONCodec.decode(Self.document()).get()
+        #expect(try !CELRuleJSONCodec.encode(definition).get().contains("\"tests\""))
+        #expect(try !CELRuleJSONCodec.encodeMetadata(definition).get().contains("\"tests\""))
+    }
 }
