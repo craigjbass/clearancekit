@@ -67,9 +67,7 @@ struct CELCodeEditor: NSViewRepresentable {
         context.coordinator.language = language
         context.coordinator.errorMark = errorMark
         guard let textView = scrollView.documentView as? NSTextView else { return }
-        if textView.string != text {
-            textView.string = text
-        }
+        context.coordinator.replaceText(of: textView, with: text)
         context.coordinator.applyAttributesIfNeeded(to: textView)
         (scrollView.verticalRulerView as? LineNumberRulerView)?.errorLine = errorMark?.line
     }
@@ -82,6 +80,12 @@ struct CELCodeEditor: NSViewRepresentable {
         var errorMark: CELCodeEditorErrorMark?
         private var appliedState: AppliedState?
         private var highlighter: CELCodeEditorHighlighter?
+        private var textChangeSource: TextChangeSource = .user
+
+        private enum TextChangeSource {
+            case user
+            case binding
+        }
 
         private struct AppliedState: Equatable {
             let text: String
@@ -95,8 +99,31 @@ struct CELCodeEditor: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
-            text.wrappedValue = textView.string
+            writeUserChange(of: textView)
             applyAttributesIfNeeded(to: textView)
+        }
+
+        private func writeUserChange(of textView: NSTextView) {
+            switch textChangeSource {
+            case .user: text.wrappedValue = textView.string
+            case .binding: return
+            }
+        }
+
+        // A plain `textView.string = replacement` registers no undo action and
+        // leaves the earlier undo actions, whose ranges point into the old
+        // text, on the window undo manager; undo then raises NSRangeException.
+        // This replacement registers its own undo action, so undo after
+        // "Move to CEL editors" gives the text before the move back.
+        func replaceText(of textView: NSTextView, with replacement: String) {
+            guard textView.string != replacement else { return }
+            let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
+            textChangeSource = .binding
+            defer { textChangeSource = .user }
+            let accepted = textView.shouldChangeText(in: fullRange, replacementString: replacement)
+            precondition(accepted, "the code editor text view is always editable")
+            textView.replaceCharacters(in: fullRange, with: replacement)
+            textView.didChangeText()
         }
 
         func attachHighlighter(to textView: NSTextView, in scrollView: NSScrollView) {
