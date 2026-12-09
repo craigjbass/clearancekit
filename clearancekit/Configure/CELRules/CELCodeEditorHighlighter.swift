@@ -98,7 +98,7 @@ final class CELCodeEditorHighlighter {
         case .field: return .systemBlue
         case .function: return .systemIndigo
         case .keyword: return .systemPurple
-        case .string: return .systemRed
+        case .string: return .systemGreen
         case .number: return .systemOrange
         case .operatorSymbol: return .secondaryLabelColor
         case .identifier: return .labelColor
