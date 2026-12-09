@@ -1,6 +1,6 @@
 # CEL Rule Test Cases — Design
 
-**Status:** Draft
+**Status:** Built
 **Date:** 2026-12-09
 **Issue:** #211 (depends on #203 and #206; tracking: #208)
 
@@ -151,3 +151,13 @@ Unknown keys at any level of a test case give the existing `unknownKey` error wi
 - Product copy for the test result lines.
 - How `CELRuleJSONKeyScanner` finds the offset of `tests[n]`, or whether the line under the area is the only mark.
 - Confirm the ancestor order from the opfilter code and state it in the format table of the doc.
+
+## As built
+
+- A rule cannot read a field of `responsible` without a null check. The type checker rejects it (`Tests/CELConformanceTests.swift:134`). The run failure in the Testing section cannot occur with a compiled rule. The runner test for `.runFailed` uses a fake expression.
+- Unknown keys inside a test case are reported after the top-level value errors. The full-document entry and the join entry give the same order.
+- Only the app codec builds test cases. The stored form accepts any `FileOperation`. The codec rejects two-path operations on decode.
+- A passed test case has the report location `.field(path: "tests[n]")`. The editor does not show it.
+- Editor copy: a failed test case shows `<name or tests[n]>: expected DENY, got ALLOW.` in red under the Rule JSON area. When all test cases pass, one grey line shows `<n> test cases passed.` The status line beside Save shows `Fix the failed test cases to save the rule.` when the compile passed and a test case fails.
+- Manual check, by an off-screen render of the real view in an `NSHostingView`, with three test cases (two failed) and with two passed test cases. Result: the failed run shows both lines, the red line number 12 and a red mark at the `{` of `tests[0]`, a disabled Save and an enabled Copy JSON. The passed run shows the count line and an enabled Save. The render does not show the second failed test case mark (only the first failed report is marked).
+- Not checked: typing in the running app to change the expectation and enable Save. The state tests cover that change; the render covers each end state. No screen capture of the running app.

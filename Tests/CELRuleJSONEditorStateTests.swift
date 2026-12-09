@@ -500,4 +500,28 @@ struct CELRuleJSONErrorTextTests {
 
         #expect(text == "ClearanceKit cannot show this rule as JSON. authorizationSessionSeconds: the session length must be a finite number greater than zero.")
     }
+
+    @Test("a failed test case line names the case, the expected result and the actual result")
+    func failedTestCaseLine() {
+        let report = CELRuleEditorTestReport(index: 0, label: "blocks ssh", expected: .deny, result: .failed(actual: .requireAuthorization), location: .field(path: "tests[0]"))
+
+        #expect(CELRuleJSONErrorText.testReportLine(for: report) == "blocks ssh: expected DENY, got REQUIRE_AUTHORIZATION.")
+    }
+
+    @Test("a test case that could not run shows the engine error")
+    func runFailedTestCaseLine() {
+        let report = CELRuleEditorTestReport(index: 1, label: "tests[1]", expected: .allow, result: .runFailed(.evaluationFailed("boom")), location: .field(path: "tests[1]"))
+        let line = CELRuleJSONErrorText.testReportLine(for: report)
+
+        #expect(line?.hasPrefix("tests[1]: the rule failed to run: ") == true)
+    }
+
+    @Test("a passed test case has no line")
+    func passedTestCaseHasNoLine() {
+        let report = CELRuleEditorTestReport(index: 0, label: "tests[0]", expected: .notApplicable, result: .passed, location: .field(path: "tests[0]"))
+
+        #expect(CELRuleJSONErrorText.testReportLine(for: report) == nil)
+        #expect(CELRuleJSONErrorText.passedTestsLine(count: 1) == "1 test case passed.")
+        #expect(CELRuleJSONErrorText.passedTestsLine(count: 3) == "3 test cases passed.")
+    }
 }

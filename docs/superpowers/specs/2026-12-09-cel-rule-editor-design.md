@@ -25,7 +25,7 @@ This work replaces that screen with the full rule editor:
 
 ## Non-goals
 
-- Tests of a rule against events. #211 adds test cases inside the rule JSON. This work does not change opfilter, `FolderOpenEvent` or any XPC type.
+- Tests of a rule against events. #211 adds test cases inside the rule JSON (see `2026-12-09-cel-rule-tests-design.md`). This work does not change opfilter, `FolderOpenEvent` or any XPC type.
 - A measured timing figure. The #204 design ruled it out: no measurement of the user's own rule exists.
 - YAML input.
 - Editing of MDM rules or translated `FAARule`s. They stay read only.

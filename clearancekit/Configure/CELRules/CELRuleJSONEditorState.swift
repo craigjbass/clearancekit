@@ -214,6 +214,30 @@ enum CELRuleJSONErrorText {
         return celDetail(celError)
     }
 
+    static func testReportLine(for report: CELRuleEditorTestReport) -> String? {
+        switch report.result {
+        case .passed:
+            return nil
+        case .failed(let actual):
+            return "\(report.label): expected \(outcomeName(report.expected)), got \(outcomeName(actual))."
+        case .runFailed(let celError):
+            return "\(report.label): the rule failed to run: \(celDetail(celError))"
+        }
+    }
+
+    static func passedTestsLine(count: Int) -> String {
+        count == 1 ? "1 test case passed." : "\(count) test cases passed."
+    }
+
+    private static func outcomeName(_ outcome: CELRuleTestOutcome) -> String {
+        switch outcome {
+        case .allow: return "ALLOW"
+        case .deny: return "DENY"
+        case .requireAuthorization: return "REQUIRE_AUTHORIZATION"
+        case .notApplicable: return "NOT_APPLICABLE"
+        }
+    }
+
     static func changedIDMessage(originalID: UUID) -> String {
         "id: this rule's ID is \(originalID.uuidString) and cannot change. To add a rule with a new ID, use New Rule."
     }

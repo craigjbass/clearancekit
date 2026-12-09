@@ -86,6 +86,7 @@ struct CELRuleJSONEditorView: View {
                 .frame(minHeight: 180)
             mitreLines
             failureMessage(for: .metadata)
+            testReportLines
         }
     }
 
@@ -132,8 +133,13 @@ struct CELRuleJSONEditorView: View {
     }
 
     private func errorMark(for area: CELRuleEditorArea) -> CELCodeEditorErrorMark? {
-        guard let failure = failedCheck, failure.location.area == area else { return nil }
-        return CELCodeEditorErrorMark.of(failure.location, in: editorState.document)
+        guard let location = errorLocation, location.area == area else { return nil }
+        return CELCodeEditorErrorMark.of(location, in: editorState.document)
+    }
+
+    private var errorLocation: CELRuleEditorErrorLocation? {
+        if let failure = failedCheck { return failure.location }
+        return displayedCheck?.failedTestReports.first?.location
     }
 
     private func costLine(_ cost: CELCost) -> some View {
@@ -152,6 +158,47 @@ struct CELRuleJSONEditorView: View {
                 MITRETechniqueLineView(line: line)
                     .opacity(checkResultOpacity)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var testReportLines: some View {
+        if let check = displayedCheck {
+            testReportContent(check)
+                .opacity(checkResultOpacity)
+        }
+    }
+
+    private func testReportContent(_ check: CELRuleEditorCheck) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            passedTestsSummary(check)
+            ForEach(check.failedTestReports, id: \.index) { report in
+                failedTestLine(report)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func passedTestsSummary(_ check: CELRuleEditorCheck) -> some View {
+        if check.failedTestReports.isEmpty, !check.testReports.isEmpty {
+            Label(CELRuleJSONErrorText.passedTestsLine(count: check.testReports.count), systemImage: "checkmark.circle")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func failedTestLine(_ report: CELRuleEditorTestReport) -> some View {
+        if let line = CELRuleJSONErrorText.testReportLine(for: report) {
+            Label {
+                Text(line)
+                    .font(.system(.callout, design: .monospaced))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "xmark.octagon.fill")
+            }
+            .foregroundStyle(.red)
         }
     }
 
@@ -218,6 +265,9 @@ struct CELRuleJSONEditorView: View {
         case .notChecked:
             Label("Checking the rule…", systemImage: "clock")
                 .foregroundStyle(.secondary)
+        case .passed where editorState.definitionToSave == nil:
+            Label("Fix the failed test cases to save the rule.", systemImage: "xmark.octagon.fill")
+                .foregroundStyle(.red)
         case .passed:
             Label("The rule is valid.", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
