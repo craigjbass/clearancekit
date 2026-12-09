@@ -74,11 +74,13 @@ struct CELRuleEditorDocument: Hashable {
     }
 
     private func parsedMetadataObject() -> [String: Any]? {
+        // nil is the designed outcome: metadata text that is not JSON offers no move to the CEL editors.
         guard let parsed = try? JSONSerialization.jsonObject(with: Data(metadataText.utf8)) else { return nil }
         return parsed as? [String: Any]
     }
 
     private func writtenMetadata(_ metadata: [String: Any]) -> String? {
+        // nil is the designed outcome: metadata that cannot serialise gives no move to the CEL editors.
         guard let data = try? JSONSerialization.data(
             withJSONObject: metadata,
             options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
