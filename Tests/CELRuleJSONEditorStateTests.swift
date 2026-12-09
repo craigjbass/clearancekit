@@ -263,6 +263,25 @@ struct CELRuleJSONEditorStateTests {
         ))
     }
 
+    @Test("a pasted full rule offers the move when the three texts together are over the size limit")
+    func pastedFullRuleOffersMoveOverJoinedLimit() {
+        var document = Self.templateDocument()
+        let largeDescription = String(repeating: "d", count: 40_000)
+        document.replace(.metadata, with: """
+            {"id": "\(Self.ruleID.uuidString)", "title": "New rule", "description": "\(largeDescription)", "applies": {"path": "/Users/*/Documents/Protected"}, "evaluate": "ALLOW"}
+            """)
+        document.replace(.evaluate, with: "ALLOW" + String(repeating: " ", count: 40_000))
+        var state = CELRuleJSONEditorState(document: document, target: .newRule)
+
+        state.check()
+
+        #expect(Self.failure(of: state) == CELRuleEditorCheckFailure(
+            location: .field(path: "evaluate"),
+            message: "evaluate: write this in the CEL editor, not in the JSON.",
+            canMoveCELFields: true
+        ))
+    }
+
     @Test("the copyable JSON decodes to the checked definition")
     func copyableJSONRoundTrips() throws {
         var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)

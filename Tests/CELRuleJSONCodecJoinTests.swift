@@ -97,6 +97,34 @@ struct CELRuleJSONCodecJoinTests {
         #expect(Outcome(result) == .error(.invalidValue(path: "$", reason: "the document is larger than 65536 bytes")))
     }
 
+    private static func evaluateText(givingJoinedByteCount byteCount: Int) throws -> String {
+        let shortest = "ALLOW"
+        let definition = try CELRuleJSONCodec.decodeCompiled(metadata: minimalMetadata, appliesWhen: "", evaluate: shortest).get().definition
+        let joinedJSON = try CELRuleJSONCodec.encode(definition).get()
+        return shortest + String(repeating: " ", count: byteCount - joinedJSON.utf8.count)
+    }
+
+    @Test("a joined document one byte over the limit fails, although the three texts fit in the limit")
+    func joinedDocumentOverLimitFails() throws {
+        let evaluate = try Self.evaluateText(givingJoinedByteCount: 65_537)
+        #expect(Self.minimalMetadata.utf8.count + evaluate.utf8.count == 65_417)
+
+        let result = CELRuleJSONCodec.decodeCompiled(metadata: Self.minimalMetadata, appliesWhen: "", evaluate: evaluate)
+
+        #expect(Outcome(result) == .error(.invalidValue(path: "$", reason: "the document is larger than 65536 bytes")))
+    }
+
+    @Test("the JSON text of a join at the size limit decodes to the same definition")
+    func joinedDocumentAtLimitDecodes() throws {
+        let evaluate = try Self.evaluateText(givingJoinedByteCount: 65_536)
+        let joined = try CELRuleJSONCodec.decodeCompiled(metadata: Self.minimalMetadata, appliesWhen: "", evaluate: evaluate).get().definition
+
+        let joinedJSON = try CELRuleJSONCodec.encode(joined).get()
+
+        #expect(joinedJSON.utf8.count == 65_536)
+        #expect(Outcome(CELRuleJSONCodec.decodeCompiled(joinedJSON)) == .definition(joined))
+    }
+
     @Test("a CEL error keeps the location the CEL compiler reports")
     func celErrorKeepsCELLocation() throws {
         let source = "ALLOW &&\n"

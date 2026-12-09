@@ -48,7 +48,7 @@ enum CELRuleJSONCodec {
     }
 
     static func decodeCompiled(metadata: String, appliesWhen: String, evaluate: String) -> Result<CompiledCELRuleDocument, CELRuleJSONError> {
-        checkSize(metadata.utf8.count + appliesWhen.utf8.count + evaluate.utf8.count)
+        checkSize(metadata.utf8.count)
             .flatMap { parse(metadata) }
             .flatMap(checkDuplicates(in: metadata))
             .flatMap(requireObject(at: Field.document))
@@ -56,6 +56,7 @@ enum CELRuleJSONCodec {
             .flatMap(checkUnknownKeys)
             .map { insertCEL(into: $0, appliesWhen: appliesWhen, evaluate: evaluate) }
             .flatMap(buildDefinition)
+            .flatMap(checkJoinedSize)
             .flatMap(compileChecked)
     }
 
@@ -133,6 +134,12 @@ enum CELRuleJSONCodec {
             return .failure(.invalidValue(path: Field.document, reason: "the document is larger than \(maximumDocumentBytes) bytes"))
         }
         return .success(())
+    }
+
+    private static func checkJoinedSize(_ definition: CELRuleDefinition) -> Result<CELRuleDefinition, CELRuleJSONError> {
+        encode(definition)
+            .flatMap { checkSize($0.utf8.count) }
+            .map { definition }
     }
 
     private static func parse(_ text: String) -> Result<Any, CELRuleJSONError> {
