@@ -87,7 +87,8 @@ struct CELRuleJSONEditorStateTests {
             definition: Self.templateDefinition(evaluation: Self.responsibleReading),
             cacheabilityHint: .notCacheableForSomeProcesses,
             appliesWhenCost: CELCost(fixed: 3, perAncestor: 0),
-            evaluateCost: CELCost(fixed: 4, perAncestor: 0)
+            evaluateCost: CELCost(fixed: 4, perAncestor: 0),
+            testReports: []
         ))
         #expect(state.checkState == .notChecked)
         #expect(state.definitionToSave == nil)
@@ -326,6 +327,125 @@ struct CELRuleJSONEditorStateTests {
     @Test("the live check delay is 300 milliseconds")
     func liveCheckDelay() {
         #expect(CELRuleJSONEditorState.liveCheckDelay == .milliseconds(300))
+    }
+
+    private static let finderProcess = CELRuleTestProcess(
+        path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+        teamID: "apple",
+        signingID: "com.apple.finder",
+        ancestors: []
+    )
+
+    private static func testCase(name: String?, expected: CELRuleTestOutcome) -> CELRuleTestCase {
+        CELRuleTestCase(
+            name: name,
+            event: CELRuleTestEvent(path: "/Users/alice/Documents/Protected/file.txt", access: .write, operation: .open),
+            process: finderProcess,
+            responsible: nil,
+            expected: expected
+        )
+    }
+
+    private static func documentWithTests(_ tests: [CELRuleTestCase]) -> CELRuleEditorDocument {
+        let template = CELRuleTemplate.newRuleDefinition(id: ruleID)
+        let definition = CELRuleDefinition(
+            id: template.id,
+            title: template.title,
+            ruleDescription: template.ruleDescription,
+            mitreTechniqueIDs: template.mitreTechniqueIDs,
+            appliesPath: template.appliesPath,
+            appliesCondition: template.appliesCondition,
+            evaluation: template.evaluation,
+            authorizationSessionDuration: template.authorizationSessionDuration,
+            tests: tests
+        )
+        return try! CELRuleEditorDocument.split(definition).get()
+    }
+
+    private static func checkedState(of tests: [CELRuleTestCase]) -> CELRuleJSONEditorState {
+        var state = CELRuleJSONEditorState(document: documentWithTests(tests), target: .newRule)
+        state.check()
+        return state
+    }
+
+    @Test("a failing test case blocks save but keeps the JSON copyable")
+    func failingTestCaseBlocksSave() {
+        let state = Self.checkedState(of: [Self.testCase(name: "Finder is denied", expected: .deny)])
+
+        #expect(state.definitionToSave == nil)
+        #expect(state.copyableJSON != nil)
+        let reports = Self.passedCheck(of: state)?.testReports
+        #expect(reports?.count == 1)
+        #expect(reports?.first?.expected == .deny)
+        #expect(reports?.first?.result == .failed(actual: .allow))
+        #expect(state.failedTestReports.count == 1)
+    }
+
+    @Test("test cases that all pass leave the rule ready to save with its test cases")
+    func passingTestCasesLeaveRuleReady() {
+        let tests = [Self.testCase(name: "Finder is allowed", expected: .allow)]
+        let state = Self.checkedState(of: tests)
+
+        #expect(state.definitionToSave?.tests == tests)
+        #expect(state.failedTestReports.isEmpty)
+        #expect(Self.passedCheck(of: state)?.testReports.map(\.result) == [.passed])
+    }
+
+    @Test("a rule with no test cases has no reports")
+    func noTestCasesNoReports() {
+        let state = Self.checkedState(of: [])
+
+        #expect(Self.passedCheck(of: state)?.testReports == [])
+    }
+
+    @Test("checking for save after a text change that fails a test case returns nil")
+    func checkForSaveReturnsNilWhenTestCaseFails() {
+        var state = CELRuleJSONEditorState(
+            document: Self.documentWithTests([Self.testCase(name: "Finder is allowed", expected: .allow)]),
+            target: .newRule
+        )
+        #expect(state.checkForSave() != nil)
+
+        state.replace(.evaluate, with: "DENY")
+
+        #expect(state.checkForSave() == nil)
+        #expect(state.failedTestReports.count == 1)
+    }
+
+    @Test("the report label is the name, or tests[index] when the name is absent or empty")
+    func reportLabels() {
+        let state = Self.checkedState(of: [
+            Self.testCase(name: "Named", expected: .deny),
+            Self.testCase(name: "", expected: .deny),
+            Self.testCase(name: nil, expected: .deny)
+        ])
+
+        #expect(state.failedTestReports.map(\.label) == ["Named", "tests[1]", "tests[2]"])
+        #expect(state.failedTestReports.map(\.index) == [0, 1, 2])
+    }
+
+    @Test("the report location is the line and column of the test case in the JSON")
+    func reportLocation() {
+        let state = Self.checkedState(of: [
+            Self.testCase(name: "First", expected: .allow),
+            Self.testCase(name: "Second", expected: .deny)
+        ])
+
+        let metadata = state.document.metadataText
+        let offset = CELRuleJSONKeyScanner.offsetOfElement(1, inTopLevelArray: "tests", in: metadata)
+        let position = CELRuleJSONCodec.lineAndColumn(ofUTF8Offset: offset!, in: metadata)
+        #expect(state.failedTestReports.map(\.location) == [.metadata(line: position.line, column: position.column)])
+        #expect(state.failedTestReports.first?.location == .metadata(line: 26, column: 5))
+    }
+
+    @Test("a failed test case leaves the cost lines and cacheability hint as they are without tests")
+    func failedTestCaseKeepsCostLines() {
+        let withFailure = Self.passedCheck(of: Self.checkedState(of: [Self.testCase(name: "x", expected: .deny)]))
+        let withoutTests = Self.passedCheck(of: Self.checkedState(of: []))
+
+        #expect(withFailure?.cacheabilityHint == withoutTests?.cacheabilityHint)
+        #expect(withFailure?.appliesWhenCost == withoutTests?.appliesWhenCost)
+        #expect(withFailure?.evaluateCost == withoutTests?.evaluateCost)
     }
 }
 

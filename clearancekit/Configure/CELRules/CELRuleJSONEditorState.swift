@@ -5,11 +5,24 @@
 
 import Foundation
 
+struct CELRuleEditorTestReport: Equatable {
+    let index: Int
+    let label: String
+    let expected: CELRuleTestOutcome
+    let result: CELRuleTestResult
+    let location: CELRuleEditorErrorLocation
+}
+
 struct CELRuleEditorCheck: Equatable {
     let definition: CELRuleDefinition
     let cacheabilityHint: CELCacheabilityHint
     let appliesWhenCost: CELCost?
     let evaluateCost: CELCost
+    let testReports: [CELRuleEditorTestReport]
+
+    var failedTestReports: [CELRuleEditorTestReport] {
+        testReports.filter { $0.result != .passed }
+    }
 }
 
 struct CELRuleEditorCheckFailure: Equatable {
@@ -59,11 +72,16 @@ struct CELRuleJSONEditorState {
     }
 
     var definitionToSave: CELRuleDefinition? {
-        Self.passedCheck(in: checkState)?.definition
+        guard let check = Self.passedCheck(in: checkState), check.failedTestReports.isEmpty else { return nil }
+        return check.definition
+    }
+
+    var failedTestReports: [CELRuleEditorTestReport] {
+        Self.passedCheck(in: checkState)?.failedTestReports ?? []
     }
 
     var copyableJSON: String? {
-        guard let definition = definitionToSave else { return nil }
+        guard let definition = Self.passedCheck(in: checkState)?.definition else { return nil }
         guard case .success(let json) = CELRuleJSONCodec.encode(definition) else { return nil }
         return json
     }
@@ -117,8 +135,37 @@ struct CELRuleJSONEditorState {
             definition: compiled.definition,
             cacheabilityHint: CELCacheabilityHint(for: compiled.rule),
             appliesWhenCost: compiled.rule.appliesCondition?.cost,
-            evaluateCost: compiled.rule.evaluation.cost
+            evaluateCost: compiled.rule.evaluation.cost,
+            testReports: testReports(of: compiled)
         ))
+    }
+
+    private func testReports(of compiled: CompiledCELRuleDocument) -> [CELRuleEditorTestReport] {
+        let tests = compiled.definition.tests
+        let results = CELRuleTestRunner.run(tests, against: compiled.rule)
+        return zip(tests, results).enumerated().map { index, pair in
+            CELRuleEditorTestReport(
+                index: index,
+                label: Self.label(of: pair.0, at: index),
+                expected: pair.0.expected,
+                result: pair.1,
+                location: testCaseLocation(at: index)
+            )
+        }
+    }
+
+    private static func label(of testCase: CELRuleTestCase, at index: Int) -> String {
+        guard let name = testCase.name, !name.isEmpty else { return "tests[\(index)]" }
+        return name
+    }
+
+    private func testCaseLocation(at index: Int) -> CELRuleEditorErrorLocation {
+        let metadata = document.metadataText
+        guard let offset = CELRuleJSONKeyScanner.offsetOfElement(index, inTopLevelArray: "tests", in: metadata) else {
+            return .field(path: "tests[\(index)]")
+        }
+        let position = CELRuleJSONCodec.lineAndColumn(ofUTF8Offset: offset, in: metadata)
+        return .metadata(line: position.line, column: position.column)
     }
 
     private func failure(for error: CELRuleJSONError) -> CELRuleEditorCheckFailure {
