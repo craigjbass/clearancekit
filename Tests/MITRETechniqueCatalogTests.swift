@@ -41,9 +41,10 @@ struct MITRETechniqueCatalogTests {
 
     @Test("lines warn about a deprecated technique")
     func linesWarnAboutDeprecatedTechnique() {
-        let deprecatedIdentifier = MITRETechniqueCatalogData.techniques.first { $0.status == .deprecated }!.identifier
-        let lines = MITRETechniqueLine.lines(for: [identifier(deprecatedIdentifier)])
-        #expect(lines.first?.warning == .deprecated)
+        let lines = MITRETechniqueLine.lines(for: [identifier("T1026")])
+        #expect(lines == [
+            MITRETechniqueLine(identifier: "T1026", name: "Multiband Communication", warning: .deprecated),
+        ])
     }
 
     @Test("label joins identifier and name")

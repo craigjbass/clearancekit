@@ -21,6 +21,20 @@ struct CELRuleJSONEditorStateTests {
     }
 
     private static let responsibleReading = "responsible == null ? DENY : ALLOW"
+
+    private static func templateDefinition(evaluation: String) -> CELRuleDefinition {
+        let template = CELRuleTemplate.newRuleDefinition(id: ruleID)
+        return CELRuleDefinition(
+            id: template.id,
+            title: template.title,
+            ruleDescription: template.ruleDescription,
+            mitreTechniqueIDs: template.mitreTechniqueIDs,
+            appliesPath: template.appliesPath,
+            appliesCondition: template.appliesCondition,
+            evaluation: evaluation,
+            authorizationSessionDuration: template.authorizationSessionDuration
+        )
+    }
     private static let ancestorLoop = "process.ancestors.exists(a, a.team_id == 'X') ? ALLOW : DENY"
 
     private static func failure(of state: CELRuleJSONEditorState) -> CELRuleEditorCheckFailure? {
@@ -69,7 +83,7 @@ struct CELRuleJSONEditorStateTests {
 
         state.replace(.evaluate, with: document.evaluateText)
 
-        #expect(state.definitionToSave != nil)
+        #expect(state.definitionToSave == CELRuleTemplate.newRuleDefinition(id: Self.ruleID))
     }
 
     @Test("an edit keeps the ID of the rule that was opened")
@@ -99,13 +113,14 @@ struct CELRuleJSONEditorStateTests {
         #expect(Self.passedCheck(of: state)?.cacheabilityHint == .alwaysCacheable)
     }
 
-    @Test("a failed check has no hint")
-    func failedCheckHasNoCheck() {
+    @Test("a failed check of a rule that reads the responsible process has no passed check and so no hint")
+    func failedCheckOfResponsibleReadingHasNoPassedCheck() {
         var state = CELRuleJSONEditorState(document: Self.document(evaluate: Self.responsibleReading), target: .existingRule(UUID()))
 
         state.check()
 
         #expect(Self.passedCheck(of: state) == nil)
+        #expect(Self.failure(of: state)?.location == .field(path: "id"))
     }
 
     @Test("the cacheability hint does not block save")
@@ -114,7 +129,7 @@ struct CELRuleJSONEditorStateTests {
 
         state.check()
 
-        #expect(state.definitionToSave != nil)
+        #expect(state.definitionToSave == Self.templateDefinition(evaluation: Self.responsibleReading))
     }
 
     @Test("a passed check has the costs of the expressions")
@@ -170,14 +185,11 @@ struct CELRuleJSONEditorStateTests {
 
         state.check()
 
-        let failure = Self.failure(of: state)
-        guard case .metadata(let line, _)? = failure?.location else {
-            Issue.record("expected a metadata failure, got \(String(describing: failure))")
-            return
-        }
-        #expect(line == 1)
-        #expect(failure?.message.hasPrefix("Line 1, column ") == true)
-        #expect(failure?.canMoveCELFields == false)
+        #expect(Self.failure(of: state) == CELRuleEditorCheckFailure(
+            location: .metadata(line: 1, column: 1),
+            message: "Line 1, column 1: The data couldn\u{2019}t be read because it isn\u{2019}t in the correct format.",
+            canMoveCELFields: false
+        ))
         #expect(state.definitionToSave == nil)
     }
 
