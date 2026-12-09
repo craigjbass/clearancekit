@@ -149,7 +149,7 @@ struct CELRuleJSONEditorState {
                 label: Self.label(of: pair.0, at: index),
                 expected: pair.0.expected,
                 result: pair.1,
-                location: testCaseLocation(at: index)
+                location: location(of: pair.1, at: index)
             )
         }
     }
@@ -159,7 +159,12 @@ struct CELRuleJSONEditorState {
         return name
     }
 
-    private func testCaseLocation(at index: Int) -> CELRuleEditorErrorLocation {
+    private func location(of result: CELRuleTestResult, at index: Int) -> CELRuleEditorErrorLocation {
+        guard result != .passed else { return .field(path: "tests[\(index)]") }
+        return locationInMetadata(ofTestCaseAt: index)
+    }
+
+    private func locationInMetadata(ofTestCaseAt index: Int) -> CELRuleEditorErrorLocation {
         let metadata = document.metadataText
         guard let offset = CELRuleJSONKeyScanner.offsetOfElement(index, inTopLevelArray: "tests", in: metadata) else {
             return .field(path: "tests[\(index)]")

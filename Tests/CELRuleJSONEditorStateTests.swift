@@ -431,11 +431,7 @@ struct CELRuleJSONEditorStateTests {
             Self.testCase(name: "Second", expected: .deny)
         ])
 
-        let metadata = state.document.metadataText
-        let offset = CELRuleJSONKeyScanner.offsetOfElement(1, inTopLevelArray: "tests", in: metadata)
-        let position = CELRuleJSONCodec.lineAndColumn(ofUTF8Offset: offset!, in: metadata)
-        #expect(state.failedTestReports.map(\.location) == [.metadata(line: position.line, column: position.column)])
-        #expect(state.failedTestReports.first?.location == .metadata(line: 26, column: 5))
+        #expect(state.failedTestReports.map(\.location) == [.metadata(line: 26, column: 5)])
     }
 
     @Test("a failed test case leaves the cost lines and cacheability hint as they are without tests")
