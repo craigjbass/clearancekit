@@ -44,12 +44,13 @@ struct CELRuleEditorSession: Identifiable {
 
 /// The three texts of the rule editor and the result of the last check. Any
 /// change to a text clears the check, so a passed check always belongs to the
-/// current texts.
+/// current texts. The last passed check stays for display until a check fails.
 struct CELRuleJSONEditorState {
     static let liveCheckDelay: Duration = .milliseconds(300)
 
     private(set) var document: CELRuleEditorDocument
     private(set) var checkState: CELRuleJSONCheckState = .notChecked
+    private(set) var lastPassedCheck: CELRuleEditorCheck?
     private let target: CELRuleEditTarget
 
     init(document: CELRuleEditorDocument, target: CELRuleEditTarget) {
@@ -58,8 +59,7 @@ struct CELRuleJSONEditorState {
     }
 
     var definitionToSave: CELRuleDefinition? {
-        guard case .passed(let check) = checkState else { return nil }
-        return check.definition
+        Self.passedCheck(in: checkState)?.definition
     }
 
     var copyableJSON: String? {
@@ -86,6 +86,7 @@ struct CELRuleJSONEditorState {
         case .failure(let error):
             checkState = .failed(failure(for: error))
         }
+        lastPassedCheck = Self.passedCheck(in: checkState)
     }
 
     mutating func checkForSave() -> CELRuleDefinition? {
@@ -97,6 +98,11 @@ struct CELRuleJSONEditorState {
         guard let moved = document.movingCELFieldsOutOfMetadata() else { return }
         document = moved
         checkState = .notChecked
+    }
+
+    private static func passedCheck(in checkState: CELRuleJSONCheckState) -> CELRuleEditorCheck? {
+        guard case .passed(let check) = checkState else { return nil }
+        return check
     }
 
     private func checkedState(of compiled: CompiledCELRuleDocument) -> CELRuleJSONCheckState {

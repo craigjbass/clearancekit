@@ -75,6 +75,35 @@ struct CELRuleJSONEditorStateTests {
         #expect(state.definitionToSave == nil)
     }
 
+    @Test("an edit after a passed check keeps that check for display but not for save")
+    func editKeepsLastPassedCheckForDisplay() {
+        var state = CELRuleJSONEditorState(document: Self.document(evaluate: Self.responsibleReading), target: .newRule)
+        state.check()
+
+        state.replace(.evaluate, with: "DENY")
+
+        #expect(state.lastPassedCheck == CELRuleEditorCheck(
+            definition: Self.templateDefinition(evaluation: Self.responsibleReading),
+            cacheabilityHint: .notCacheableForSomeProcesses,
+            appliesWhenCost: CELCost(fixed: 3, perAncestor: 0),
+            evaluateCost: CELCost(fixed: 4, perAncestor: 0)
+        ))
+        #expect(state.checkState == .notChecked)
+        #expect(state.definitionToSave == nil)
+        #expect(state.copyableJSON == nil)
+    }
+
+    @Test("a failed check removes the last passed check")
+    func failedCheckRemovesLastPassedCheck() {
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
+        state.check()
+        state.replace(.evaluate, with: "DENY &&")
+
+        state.check()
+
+        #expect(state.lastPassedCheck == nil)
+    }
+
     @Test("setting the same text keeps the check")
     func sameTextKeepsCheck() {
         let document = Self.templateDocument()

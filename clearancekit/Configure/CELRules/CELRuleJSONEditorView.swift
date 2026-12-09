@@ -30,9 +30,17 @@ struct CELRuleJSONEditorView: View {
         }
     }
 
-    private var passedCheck: CELRuleEditorCheck? {
-        guard case .passed(let check) = editorState.checkState else { return nil }
-        return check
+    private enum CheckResultStyle {
+        static let pendingOpacity = 0.5
+        static let currentOpacity = 1.0
+    }
+
+    private var displayedCheck: CELRuleEditorCheck? {
+        editorState.lastPassedCheck
+    }
+
+    private var checkResultOpacity: Double {
+        editorState.checkState == .notChecked ? CheckResultStyle.pendingOpacity : CheckResultStyle.currentOpacity
     }
 
     private var failedCheck: CELRuleEditorCheckFailure? {
@@ -86,7 +94,7 @@ struct CELRuleJSONEditorView: View {
             areaTitle("Applies when (CEL, optional)")
             codeEditor(for: .appliesWhen, highlighting: .cel)
                 .frame(minHeight: 80)
-            if let cost = passedCheck?.appliesWhenCost {
+            if let cost = displayedCheck?.appliesWhenCost {
                 costLine(cost)
             }
             failureMessage(for: .appliesWhen)
@@ -98,7 +106,7 @@ struct CELRuleJSONEditorView: View {
             areaTitle("Evaluate (CEL)")
             codeEditor(for: .evaluate, highlighting: .cel)
                 .frame(minHeight: 160)
-            if let cost = passedCheck?.evaluateCost {
+            if let cost = displayedCheck?.evaluateCost {
                 costLine(cost)
             }
             failureMessage(for: .evaluate)
@@ -132,15 +140,17 @@ struct CELRuleJSONEditorView: View {
         Text(CELCostText.line(for: cost, locale: .autoupdatingCurrent))
             .font(.caption)
             .foregroundStyle(.secondary)
+            .opacity(checkResultOpacity)
     }
 
     // MARK: - Check results
 
     @ViewBuilder
     private var mitreLines: some View {
-        if let check = passedCheck {
+        if let check = displayedCheck {
             ForEach(Array(MITRETechniqueLine.lines(for: check.definition.mitreTechniqueIDs).enumerated()), id: \.offset) { _, line in
                 MITRETechniqueLineView(line: line)
+                    .opacity(checkResultOpacity)
             }
         }
     }
@@ -168,13 +178,14 @@ struct CELRuleJSONEditorView: View {
 
     @ViewBuilder
     private var cacheabilityNote: some View {
-        switch passedCheck?.cacheabilityHint {
+        switch displayedCheck?.cacheabilityHint {
         case .notCacheableForSomeProcesses:
             Label(
                 "This rule checks the responsible process or process ancestors. For processes that reach those checks, ClearanceKit checks every file access instead of letting macOS remember the answer.",
                 systemImage: "info.circle"
             )
             .foregroundStyle(.secondary)
+            .opacity(checkResultOpacity)
             .fixedSize(horizontal: false, vertical: true)
         case .alwaysCacheable, nil:
             EmptyView()
