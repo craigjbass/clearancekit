@@ -42,7 +42,8 @@ struct AllowRiskGateTests {
             appliesPath: "/Users/*/Safe",
             appliesCondition: nil,
             evaluation: "process.signature in ['TEAMID1234:com.example.app'] ? ALLOW : DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
         let indexerDefinition = CELRuleDefinition(
             id: UUID(),
@@ -52,7 +53,8 @@ struct AllowRiskGateTests {
             appliesPath: "/Users/*/Secrets",
             appliesCondition: nil,
             evaluation: "process.signature in ['apple:com.apple.mds'] ? ALLOW : DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
 
         let items = RiskReviewItem.items(for: [safeDefinition, indexerDefinition])

@@ -47,7 +47,8 @@ func parseManagedCELRule(_ dict: [String: Any]) -> CELRuleDefinition? {
         appliesPath: appliesPath,
         appliesCondition: appliesWhenValue as? String,
         evaluation: evaluation,
-        authorizationSessionDuration: parseSessionDuration(dict[ManagedCELRuleKey.authorizationSessionSeconds], title: title)
+        authorizationSessionDuration: parseSessionDuration(dict[ManagedCELRuleKey.authorizationSessionSeconds], title: title),
+        tests: []
     )
     guard appliesWhenValue == nil || appliesWhenValue is String else {
         logger.error("ManagedCELRuleLoader: AppliesWhen for rule \(title, privacy: .public) is not a string — the rule denies all access to its AppliesPath")

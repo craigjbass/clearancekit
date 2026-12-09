@@ -97,7 +97,8 @@ private func makeCELRule(title: String) -> CELRuleDefinition {
         appliesPath: "/Users/test/protected",
         appliesCondition: nil,
         evaluation: "true",
-        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+        tests: []
     )
 }
 

@@ -32,7 +32,8 @@ struct CELRuleJSONEditorStateTests {
             appliesPath: template.appliesPath,
             appliesCondition: template.appliesCondition,
             evaluation: evaluation,
-            authorizationSessionDuration: template.authorizationSessionDuration
+            authorizationSessionDuration: template.authorizationSessionDuration,
+            tests: []
         )
     }
     private static let ancestorLoop = "process.ancestors.exists(a, a.team_id == 'X') ? ALLOW : DENY"

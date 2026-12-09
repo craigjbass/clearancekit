@@ -36,7 +36,8 @@ extension CELRuleDefinition {
             appliesPath: appliesPath,
             appliesCondition: nil,
             evaluation: Self.denyEveryAccess,
-            authorizationSessionDuration: authorizationSessionDuration
+            authorizationSessionDuration: authorizationSessionDuration,
+            tests: tests
         )
     }
 }

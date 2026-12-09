@@ -15,7 +15,8 @@ enum CELRuleTemplate {
             appliesPath: "/Users/*/Documents/Protected",
             appliesCondition: "access == WRITE",
             evaluation: "process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY",
-            authorizationSessionDuration: 300
+            authorizationSessionDuration: 300,
+            tests: []
         )
     }
 }

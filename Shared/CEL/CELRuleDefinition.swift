@@ -63,6 +63,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
     let evaluation: String
     let authorizationSessionDuration: TimeInterval
     let appliesConditionIssue: CELAppliesConditionIssue?
+    let tests: [CELRuleTestCase]
 
     private enum CodingKeys: String, CodingKey {
         case id
@@ -74,6 +75,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         case evaluation
         case authorizationSessionDuration
         case appliesConditionIssue
+        case tests
     }
 
     init(
@@ -84,7 +86,8 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         appliesPath: String,
         appliesCondition: String?,
         evaluation: String,
-        authorizationSessionDuration: TimeInterval
+        authorizationSessionDuration: TimeInterval,
+        tests: [CELRuleTestCase]
     ) {
         self.id = id
         self.title = title
@@ -95,6 +98,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         self.evaluation = evaluation
         self.authorizationSessionDuration = authorizationSessionDuration
         self.appliesConditionIssue = nil
+        self.tests = tests
     }
 
     private init(_ definition: CELRuleDefinition, appliesConditionIssue: CELAppliesConditionIssue) {
@@ -107,6 +111,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         self.evaluation = definition.evaluation
         self.authorizationSessionDuration = definition.authorizationSessionDuration
         self.appliesConditionIssue = appliesConditionIssue
+        self.tests = definition.tests
     }
 
     func withAppliesConditionIssue(_ issue: CELAppliesConditionIssue) -> CELRuleDefinition {
@@ -124,6 +129,8 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         evaluation = try container.decode(String.self, forKey: .evaluation)
         authorizationSessionDuration = try container.decode(TimeInterval.self, forKey: .authorizationSessionDuration)
         appliesConditionIssue = try container.decodeIfPresent(CELAppliesConditionIssue.self, forKey: .appliesConditionIssue)
+        // AR-16: an older app or opfilter, and a row stored before this field, send no tests key.
+        tests = try container.decodeIfPresent([CELRuleTestCase].self, forKey: .tests) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -137,5 +144,8 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         try container.encode(evaluation, forKey: .evaluation)
         try container.encode(authorizationSessionDuration, forKey: .authorizationSessionDuration)
         try container.encodeIfPresent(appliesConditionIssue, forKey: .appliesConditionIssue)
+        if !tests.isEmpty {
+            try container.encode(tests, forKey: .tests)
+        }
     }
 }

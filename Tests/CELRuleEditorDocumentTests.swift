@@ -19,7 +19,8 @@ struct CELRuleEditorDocumentTests {
             appliesPath: "/tmp/*",
             appliesCondition: appliesCondition,
             evaluation: evaluation,
-            authorizationSessionDuration: 300
+            authorizationSessionDuration: 300,
+            tests: []
         )
     }
 

@@ -22,7 +22,8 @@ struct CELRuleDefinitionCompilerTests {
             appliesPath: appliesPath,
             appliesCondition: appliesCondition,
             evaluation: evaluation,
-            authorizationSessionDuration: Self.sessionDuration
+            authorizationSessionDuration: Self.sessionDuration,
+            tests: []
         )
     }
 

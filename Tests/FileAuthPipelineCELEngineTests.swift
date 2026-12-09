@@ -94,7 +94,8 @@ struct FileAuthPipelineCELEngineTests {
             appliesPath: appliesPath,
             appliesCondition: appliesCondition,
             evaluation: evaluation,
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
     }
 

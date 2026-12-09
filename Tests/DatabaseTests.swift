@@ -101,7 +101,11 @@ private func makeRule(prefix: String = "/Users/test/protected") -> FAARule {
     )
 }
 
-private func makeCELRule(title: String = "Protect test folder", evaluation: String = "true") -> CELRuleDefinition {
+private func makeCELRule(
+    title: String = "Protect test folder",
+    evaluation: String = "true",
+    tests: [CELRuleTestCase] = []
+) -> CELRuleDefinition {
     CELRuleDefinition(
         id: UUID(),
         title: title,
@@ -110,7 +114,8 @@ private func makeCELRule(title: String = "Protect test folder", evaluation: Stri
         appliesPath: "/Users/test/protected",
         appliesCondition: nil,
         evaluation: evaluation,
-        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+        tests: tests
     )
 }
 
@@ -480,6 +485,33 @@ struct DatabaseTests {
         #expect(loadedRows(result) == rules)
     }
 
+    @Test("a CEL rule with test cases saves and loads with a valid signature")
+    func celRuleWithTestCasesRoundTripsWithValidSignature() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let testCase = CELRuleTestCase(
+            name: "denied writer",
+            event: CELRuleTestEvent(path: "/Users/test/protected/file", access: .write, operation: .create),
+            process: CELRuleTestProcess(
+                path: "/usr/bin/touch",
+                teamID: "",
+                signingID: "com.apple.touch",
+                ancestors: [CELRuleTestAncestor(path: "/bin/zsh", teamID: "", signingID: "com.apple.zsh")]
+            ),
+            responsible: nil,
+            expected: .deny
+        )
+        let rules = [makeCELRule(evaluation: "DENY", tests: [testCase])]
+
+        database.saveUserCELRules(rules)
+        let reopened = fixture.openDatabase()
+
+        let result = reopened.loadUserCELRulesResult()
+        #expect(isOK(result))
+        #expect(loadedRows(result) == rules)
+    }
+
     @Test("a changed CEL rule row fails signature verification")
     func changedCELRuleRowFailsVerification() {
         let fixture = DatabaseFixture()
@@ -495,7 +527,8 @@ struct DatabaseTests {
             appliesPath: rule.appliesPath,
             appliesCondition: rule.appliesCondition,
             evaluation: "true",
-            authorizationSessionDuration: rule.authorizationSessionDuration
+            authorizationSessionDuration: rule.authorizationSessionDuration,
+            tests: []
         )
 
         database.execute("UPDATE user_cel_rules SET definition = ?", bindings: [.text(storedDefinitionJSON(changed))])

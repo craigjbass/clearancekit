@@ -7,7 +7,32 @@ struct CELRuleDefinitionTests {
     private static let sessionDuration: TimeInterval = 120
     private static let definitionJSONWithoutTests = #"{"appliesCondition":"access == WRITE","appliesPath":"\/etc\/pam.d","authorizationSessionDuration":120,"evaluation":"process.signature in ['apple:com.apple.installer'] ? ALLOW : DENY","id":"0B7D2C55-4F0E-4B8A-9F43-7E0C3C9F61A2","mitreTechniqueIDs":["T1556.003"],"ruleDescription":"Only installers write PAM files.","title":"Protect PAM configuration"}"#
 
-    private func definition() throws -> CELRuleDefinition {
+    private static let installerWritesPAM = CELRuleTestCase(
+        name: "installer writes PAM",
+        event: CELRuleTestEvent(path: "/etc/pam.d/sudo", access: .write, operation: .open),
+        process: CELRuleTestProcess(
+            path: "/usr/sbin/installer",
+            teamID: "",
+            signingID: "com.apple.installer",
+            ancestors: [CELRuleTestAncestor(path: "/sbin/launchd", teamID: "", signingID: "com.apple.xpc.launchd")]
+        ),
+        responsible: CELRuleTestProcess(
+            path: "/Applications/Installer.app/Contents/MacOS/Installer",
+            teamID: "",
+            signingID: "com.apple.Installer",
+            ancestors: []
+        ),
+        expected: .requireAuthorization
+    )
+    private static let definitionJSONWithTests = #"{"appliesCondition":"access == WRITE","appliesPath":"\/etc\/pam.d","authorizationSessionDuration":120,"evaluation":"process.signature in ['apple:com.apple.installer'] ? ALLOW : DENY","id":"0B7D2C55-4F0E-4B8A-9F43-7E0C3C9F61A2","mitreTechniqueIDs":["T1556.003"],"ruleDescription":"Only installers write PAM files.","tests":[{"event":{"access":"write","operation":"open","path":"\/etc\/pam.d\/sudo"},"expected":"requireAuthorization","name":"installer writes PAM","process":{"ancestors":[{"path":"\/sbin\/launchd","signingID":"com.apple.xpc.launchd","teamID":""}],"path":"\/usr\/sbin\/installer","signingID":"com.apple.installer","teamID":""},"responsible":{"ancestors":[],"path":"\/Applications\/Installer.app\/Contents\/MacOS\/Installer","signingID":"com.apple.Installer","teamID":""}}],"title":"Protect PAM configuration"}"#
+
+    private func sortedKeysJSON(_ definition: CELRuleDefinition) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return String(decoding: try encoder.encode(definition), as: UTF8.self)
+    }
+
+    private func definition(tests: [CELRuleTestCase] = []) throws -> CELRuleDefinition {
         CELRuleDefinition(
             id: Self.ruleID,
             title: "Protect PAM configuration",
@@ -16,7 +41,8 @@ struct CELRuleDefinitionTests {
             appliesPath: "/etc/pam.d",
             appliesCondition: "access == WRITE",
             evaluation: "process.signature in ['apple:com.apple.installer'] ? ALLOW : DENY",
-            authorizationSessionDuration: Self.sessionDuration
+            authorizationSessionDuration: Self.sessionDuration,
+            tests: tests
         )
     }
 
@@ -32,7 +58,7 @@ struct CELRuleDefinitionTests {
 
     @Test("internal Codable round trip keeps every field")
     func codableRoundTripKeepsEveryField() throws {
-        let original = try definition()
+        let original = try definition(tests: [Self.installerWritesPAM])
 
         let encoded = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(CELRuleDefinition.self, from: encoded)
@@ -54,12 +80,39 @@ struct CELRuleDefinitionTests {
 
     @Test("a definition with no test cases encodes the same JSON as before the tests field")
     func definitionWithoutTestCasesEncodesPinnedJSON() throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-
-        let json = String(decoding: try encoder.encode(try definition()), as: UTF8.self)
+        let json = try sortedKeysJSON(try definition())
 
         #expect(json == Self.definitionJSONWithoutTests)
+    }
+
+    @Test("a definition with test cases encodes the pinned keys and values")
+    func definitionWithTestCasesEncodesPinnedJSON() throws {
+        let json = try sortedKeysJSON(try definition(tests: [Self.installerWritesPAM]))
+
+        #expect(json == Self.definitionJSONWithTests)
+    }
+
+    @Test("a stored definition without a tests key decodes with no test cases")
+    func storedDefinitionWithoutTestsKeyDecodesWithNoTestCases() throws {
+        let decoded = try JSONDecoder().decode(CELRuleDefinition.self, from: Data(Self.definitionJSONWithoutTests.utf8))
+
+        #expect(decoded.tests == [])
+    }
+
+    @Test("a test process without an ancestors key decodes with no ancestors")
+    func testProcessWithoutAncestorsKeyDecodesWithNoAncestors() throws {
+        let stored = Data(#"{"path":"\/usr\/sbin\/installer","signingID":"com.apple.installer","teamID":""}"#.utf8)
+
+        let decoded = try JSONDecoder().decode(CELRuleTestProcess.self, from: stored)
+
+        #expect(decoded.ancestors == [])
+    }
+
+    @Test("an empty tests array is not encoded")
+    func emptyTestsArrayIsNotEncoded() throws {
+        let json = try sortedKeysJSON(try definition())
+
+        #expect(!json.contains("\"tests\""))
     }
 
     @Test("decoding an invalid MITRE ID throws")

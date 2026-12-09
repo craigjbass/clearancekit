@@ -80,7 +80,8 @@ struct XPCClientCELRuleGateTests {
             appliesPath: "/tmp/**",
             appliesCondition: nil,
             evaluation: "DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
     }
 }

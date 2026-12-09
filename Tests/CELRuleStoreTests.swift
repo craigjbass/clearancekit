@@ -54,7 +54,8 @@ struct CELRuleStoreTests {
             appliesPath: "/etc/pam.d",
             appliesCondition: nil,
             evaluation: "DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
     }
 

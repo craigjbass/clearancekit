@@ -25,7 +25,8 @@ struct CELAllowRiskTests {
             appliesPath: Self.protectedPath,
             appliesCondition: appliesCondition,
             evaluation: evaluation,
-            authorizationSessionDuration: Self.sessionDuration
+            authorizationSessionDuration: Self.sessionDuration,
+            tests: []
         )
     }
 
@@ -121,7 +122,8 @@ struct CELAllowRiskTests {
             appliesPath: "/Users/*/Library/**/Key?.db",
             appliesCondition: "path == '/Users/probe/Library/probe/Keyp.db'",
             evaluation: "process.signature in ['apple:com.apple.mds'] ? ALLOW : DENY",
-            authorizationSessionDuration: Self.sessionDuration
+            authorizationSessionDuration: Self.sessionDuration,
+            tests: []
         )
 
         #expect(allowRisk(for: rule) == .spotlightIndexer)

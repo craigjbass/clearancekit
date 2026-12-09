@@ -17,7 +17,8 @@ struct CELRuleListContentTests {
             appliesPath: path,
             appliesCondition: nil,
             evaluation: "DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
     }
 

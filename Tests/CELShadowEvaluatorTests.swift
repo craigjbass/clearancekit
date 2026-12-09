@@ -481,7 +481,8 @@ struct CELShadowEvaluatorTests {
             appliesPath: "/cel-only",
             appliesCondition: nil,
             evaluation: "DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
         let deciding = CELDecidingPolicy(CELPolicySources(
             builtinRules: [],

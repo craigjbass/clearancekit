@@ -30,7 +30,8 @@ private let pamCELRule = CELRuleDefinition(
     appliesPath: "/etc/pam.d",
     appliesCondition: nil,
     evaluation: "DENY",
-    authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+    authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+    tests: []
 )
 
 @Suite("SignatureIssueNotification secure coding")

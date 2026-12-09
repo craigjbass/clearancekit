@@ -1603,7 +1603,8 @@ private func makeCELRule(
         appliesPath: appliesPath,
         appliesCondition: appliesCondition,
         evaluation: evaluation,
-        authorizationSessionDuration: authorizationSessionDuration
+        authorizationSessionDuration: authorizationSessionDuration,
+        tests: []
     )
 }
 

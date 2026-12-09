@@ -946,7 +946,8 @@ struct FileAuthPipelineTests {
             appliesPath: "/Applications/Example.app",
             appliesCondition: nil,
             evaluation: "ALLOW",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
         let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
             builtinRules: [],
@@ -977,7 +978,8 @@ struct FileAuthPipelineTests {
             appliesPath: "/Applications/Foo.app",
             appliesCondition: nil,
             evaluation: "ALLOW",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
         let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
             builtinRules: [],

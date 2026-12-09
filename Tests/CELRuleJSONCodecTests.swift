@@ -97,7 +97,8 @@ struct CELRuleJSONCodecTests {
             appliesPath: valid.appliesPath,
             appliesCondition: valid.appliesCondition,
             evaluation: valid.evaluation,
-            authorizationSessionDuration: seconds
+            authorizationSessionDuration: seconds,
+            tests: []
         )
         guard case .failure(.invalidValue(let path, _)) = CELRuleJSONCodec.encode(definition) else {
             Issue.record("expected invalid value")

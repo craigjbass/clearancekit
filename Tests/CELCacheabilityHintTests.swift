@@ -19,7 +19,8 @@ struct CELCacheabilityHintTests {
             appliesPath: Self.protectedPath,
             appliesCondition: appliesCondition,
             evaluation: evaluation,
-            authorizationSessionDuration: Self.sessionDuration
+            authorizationSessionDuration: Self.sessionDuration,
+            tests: []
         )
     }
 

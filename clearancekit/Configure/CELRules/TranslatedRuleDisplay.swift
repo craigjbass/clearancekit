@@ -21,7 +21,8 @@ enum TranslatedRuleDisplay {
             appliesPath: rule.protectedPathPrefix,
             appliesCondition: translation.appliesCondition,
             evaluation: translation.evaluation,
-            authorizationSessionDuration: rule.authorizationSessionDuration
+            authorizationSessionDuration: rule.authorizationSessionDuration,
+            tests: []
         )
     }
 

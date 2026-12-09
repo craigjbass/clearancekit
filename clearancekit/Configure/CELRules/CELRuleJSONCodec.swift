@@ -249,7 +249,8 @@ enum CELRuleJSONCodec {
                 appliesPath: appliesPath,
                 appliesCondition: appliesWhen,
                 evaluation: evaluate,
-                authorizationSessionDuration: seconds
+                authorizationSessionDuration: seconds,
+                tests: []
             ))
         } catch {
             return .failure(error)

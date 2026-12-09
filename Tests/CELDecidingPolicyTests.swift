@@ -27,7 +27,8 @@ struct CELDecidingPolicyTests {
             appliesPath: appliesPath,
             appliesCondition: appliesCondition,
             evaluation: evaluation,
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
     }
 
@@ -125,7 +126,8 @@ struct CELDecidingPolicyTests {
             appliesPath: "/second",
             appliesCondition: nil,
             evaluation: "DENY",
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
 
         let deciding = CELDecidingPolicy(sources(managedCELRules: [first, second]))

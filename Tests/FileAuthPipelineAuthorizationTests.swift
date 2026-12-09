@@ -206,7 +206,8 @@ struct FileAuthPipelineAuthorizationTests {
             appliesPath: "/Secrets",
             appliesCondition: nil,
             evaluation: "REQUIRE_AUTHORIZATION",
-            authorizationSessionDuration: 300
+            authorizationSessionDuration: 300,
+            tests: []
         )
         let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
             builtinRules: [],

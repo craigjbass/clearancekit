@@ -211,7 +211,8 @@ struct PathMuteControllerTests {
             appliesPath: appliesPath,
             appliesCondition: nil,
             evaluation: evaluation,
-            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
         )
     }
 

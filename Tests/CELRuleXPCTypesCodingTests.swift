@@ -111,7 +111,8 @@ struct CELRuleXPCTypesCodingTests {
             appliesPath: "/tmp/**",
             appliesCondition: nil,
             evaluation: "DENY",
-            authorizationSessionDuration: authorizationSessionDuration
+            authorizationSessionDuration: authorizationSessionDuration,
+            tests: []
         )
     }
 
