@@ -9,36 +9,53 @@ import Foundation
 @Suite("CEL rule JSON editor state")
 struct CELRuleJSONEditorStateTests {
     private static let ruleID = UUID()
-    private static var validText: String { Self.templateText(id: ruleID) }
 
-    private static func templateText(id: UUID) -> String {
-        try! CELRuleJSONCodec.encode(CELRuleTemplate.newRuleDefinition(id: id)).get()
+    private static func templateDocument(id: UUID = ruleID) -> CELRuleEditorDocument {
+        try! CELRuleEditorDocument.split(CELRuleTemplate.newRuleDefinition(id: id)).get()
+    }
+
+    private static func document(evaluate: String) -> CELRuleEditorDocument {
+        var document = templateDocument()
+        document.replace(.evaluate, with: evaluate)
+        return document
+    }
+
+    private static let responsibleReading = "responsible == null ? DENY : ALLOW"
+    private static let ancestorLoop = "process.ancestors.exists(a, a.team_id == 'X') ? ALLOW : DENY"
+
+    private static func failure(of state: CELRuleJSONEditorState) -> CELRuleEditorCheckFailure? {
+        guard case .failed(let failure) = state.checkState else { return nil }
+        return failure
+    }
+
+    private static func passedCheck(of state: CELRuleJSONEditorState) -> CELRuleEditorCheck? {
+        guard case .passed(let check) = state.checkState else { return nil }
+        return check
     }
 
     @Test("a rule is not ready to save before a check")
     func notReadyBeforeCheck() {
-        let state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
+        let state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
 
         #expect(state.checkState == .notChecked)
         #expect(state.definitionToSave == nil)
     }
 
     @Test("a clean check makes the checked rule ready to save")
-    func cleanCheckMakesRuleReady() throws {
-        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
+    func cleanCheckMakesRuleReady() {
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
 
         state.check()
 
-        let expected = try CELRuleJSONCodec.decode(Self.validText).get()
-        #expect(state.definitionToSave == expected)
+        #expect(state.definitionToSave == CELRuleTemplate.newRuleDefinition(id: Self.ruleID))
     }
 
     @Test("an edit after a clean check needs a new check")
-    func editAfterCheckNeedsNewCheck() {
-        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
+    func editClearsCheck() {
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
         state.check()
 
-        state.replaceText(Self.validText + " ")
+        state.replace(.evaluate, with: "DENY")
 
         #expect(state.checkState == .notChecked)
         #expect(state.definitionToSave == nil)
@@ -46,86 +63,85 @@ struct CELRuleJSONEditorStateTests {
 
     @Test("setting the same text keeps the check")
     func sameTextKeepsCheck() {
-        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
+        let document = Self.templateDocument()
+        var state = CELRuleJSONEditorState(document: document, target: .newRule)
         state.check()
 
-        state.replaceText(Self.validText)
+        state.replace(.evaluate, with: document.evaluateText)
 
         #expect(state.definitionToSave != nil)
     }
 
     @Test("an edit keeps the ID of the rule that was opened")
     func editKeepsOriginalID() {
-        var state = CELRuleJSONEditorState(text: Self.validText, target: .existingRule(Self.ruleID))
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .existingRule(Self.ruleID))
 
         state.check()
 
         #expect(state.definitionToSave?.id == Self.ruleID)
     }
 
-    private static var responsibleReadingText: String {
-        validText.replacingOccurrences(
-            of: "\"evaluate\" : \"process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY\"",
-            with: "\"evaluate\" : \"responsible == null ? DENY : ALLOW\""
-        )
-    }
-
-    @Test("a clean check sets the cacheability hint")
+    @Test("a clean check of a rule that reads the responsible process sets the hint")
     func cleanCheckSetsCacheabilityHint() {
-        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .newRule)
-        #expect(state.cacheabilityHint == nil)
+        var state = CELRuleJSONEditorState(document: Self.document(evaluate: Self.responsibleReading), target: .newRule)
 
         state.check()
 
-        #expect(state.cacheabilityHint == .notCacheableForSomeProcesses)
+        #expect(Self.passedCheck(of: state)?.cacheabilityHint == .notCacheableForSomeProcesses)
     }
 
     @Test("a clean check of a process-only rule sets an always cacheable hint")
     func cleanCheckOfProcessOnlyRuleSetsAlwaysCacheable() {
-        var state = CELRuleJSONEditorState(text: Self.validText, target: .newRule)
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
 
         state.check()
 
-        #expect(state.cacheabilityHint == .alwaysCacheable)
+        #expect(Self.passedCheck(of: state)?.cacheabilityHint == .alwaysCacheable)
     }
 
-    @Test("an edit after a clean check clears the cacheability hint")
-    func editAfterCleanCheckClearsCacheabilityHint() {
-        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .newRule)
-        state.check()
-
-        state.replaceText(Self.responsibleReadingText + " ")
-
-        #expect(state.cacheabilityHint == nil)
-    }
-
-    @Test("a failed check clears the cacheability hint")
-    func failedCheckClearsCacheabilityHint() {
-        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .existingRule(UUID()))
+    @Test("a failed check has no hint")
+    func failedCheckHasNoCheck() {
+        var state = CELRuleJSONEditorState(document: Self.document(evaluate: Self.responsibleReading), target: .existingRule(UUID()))
 
         state.check()
 
-        #expect(state.cacheabilityHint == nil)
+        #expect(Self.passedCheck(of: state) == nil)
     }
 
     @Test("the cacheability hint does not block save")
     func cacheabilityHintDoesNotBlockSave() {
-        var state = CELRuleJSONEditorState(text: Self.responsibleReadingText, target: .newRule)
+        var state = CELRuleJSONEditorState(document: Self.document(evaluate: Self.responsibleReading), target: .newRule)
 
         state.check()
 
-        #expect(state.cacheabilityHint == .notCacheableForSomeProcesses)
         #expect(state.definitionToSave != nil)
     }
 
+    @Test("a passed check has the costs of the expressions")
+    func passedCheckHasCosts() {
+        var withoutCondition = Self.document(evaluate: "ALLOW")
+        withoutCondition.replace(.appliesWhen, with: "")
+        var simple = CELRuleJSONEditorState(document: withoutCondition, target: .newRule)
+        simple.check()
+        var looping = CELRuleJSONEditorState(document: Self.document(evaluate: Self.ancestorLoop), target: .newRule)
+        looping.check()
+
+        #expect(Self.passedCheck(of: simple)?.evaluateCost == CELCost(fixed: 1, perAncestor: 0))
+        #expect(Self.passedCheck(of: simple)?.appliesWhenCost == nil)
+        #expect(Self.passedCheck(of: looping)?.evaluateCost == CELCost(fixed: 5, perAncestor: 4))
+    }
+
     @Test("an edit that changes the ID fails the check")
-    func editThatChangesIDFailsCheck() {
-        let otherID = UUID()
-        var state = CELRuleJSONEditorState(text: Self.templateText(id: otherID), target: .existingRule(Self.ruleID))
+    func changedIDFails() {
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(id: UUID()), target: .existingRule(Self.ruleID))
 
         state.check()
 
-        #expect(state.checkState == .failed("id: this rule's ID is \(Self.ruleID.uuidString) and cannot change. To add a rule with a new ID, use New Rule."))
+        #expect(Self.failure(of: state) == CELRuleEditorCheckFailure(
+            location: .field(path: "id"),
+            message: "id: this rule's ID is \(Self.ruleID.uuidString) and cannot change. To add a rule with a new ID, use New Rule.",
+            canMoveCELFields: false
+        ))
         #expect(state.definitionToSave == nil)
     }
 
@@ -135,18 +151,92 @@ struct CELRuleJSONEditorStateTests {
         #expect(CELRuleEditTarget.existingRule(Self.ruleID).saveMode == .update)
     }
 
-    @Test("a failed check shows the error and is not ready to save")
+    @Test("a metadata syntax error fails the check at its line and column")
     func failedCheckShowsError() {
-        var state = CELRuleJSONEditorState(text: "{", target: .newRule)
+        var document = Self.templateDocument()
+        document.replace(.metadata, with: "{")
+        var state = CELRuleJSONEditorState(document: document, target: .newRule)
 
         state.check()
 
-        guard case .failed(let message) = state.checkState else {
-            Issue.record("expected a failed check, got \(state.checkState)")
+        let failure = Self.failure(of: state)
+        guard case .metadata(let line, _)? = failure?.location else {
+            Issue.record("expected a metadata failure, got \(String(describing: failure))")
             return
         }
-        #expect(message.hasPrefix("Line 1, column "))
+        #expect(line == 1)
+        #expect(failure?.message.hasPrefix("Line 1, column ") == true)
+        #expect(failure?.canMoveCELFields == false)
         #expect(state.definitionToSave == nil)
+    }
+
+    @Test("an evaluate error fails the check in the evaluate area without the field name")
+    func evaluateErrorFailsInEvaluateArea() {
+        var state = CELRuleJSONEditorState(document: Self.document(evaluate: "proces.signing_id == 'x' ? ALLOW : DENY"), target: .newRule)
+
+        state.check()
+
+        let failure = Self.failure(of: state)
+        #expect(failure?.location.area == .evaluate)
+        #expect(failure?.message == "line 1, column 1: unknown name \u{201C}proces\u{201D}.")
+    }
+
+    @Test("a check for save uses the current texts")
+    func checkForSaveUsesCurrentTexts() {
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
+        state.check()
+        state.replace(.evaluate, with: "DENY &&")
+
+        let definition = state.checkForSave()
+
+        #expect(definition == nil)
+        guard case .evaluate? = Self.failure(of: state)?.location else {
+            Issue.record("expected an evaluate failure, got \(state.checkState)")
+            return
+        }
+    }
+
+    @Test("a check for save works without a live check")
+    func checkForSaveWithoutLiveCheck() {
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
+
+        let definition = state.checkForSave()
+
+        #expect(definition == CELRuleTemplate.newRuleDefinition(id: Self.ruleID))
+        #expect(state.definitionToSave == definition)
+    }
+
+    @Test("a CEL field in the metadata offers a move, and the move gives a new unchecked document")
+    func celFieldInMetadataOffersMove() {
+        var document = Self.templateDocument()
+        let moved = document
+        document.replace(.metadata, with: document.metadataText.replacingOccurrences(of: "{", with: "{\"evaluate\": \"\(moved.evaluateText)\",", range: document.metadataText.range(of: "{")))
+        var state = CELRuleJSONEditorState(document: document, target: .newRule)
+
+        state.check()
+
+        #expect(Self.failure(of: state)?.canMoveCELFields == true)
+        let expectedDocument = document.movingCELFieldsOutOfMetadata()
+        state.moveCELFieldsOutOfMetadata()
+        #expect(state.checkState == .notChecked)
+        #expect(state.document == expectedDocument)
+        #expect(state.document != document)
+    }
+
+    @Test("the copyable JSON decodes to the checked definition")
+    func copyableJSONRoundTrips() throws {
+        var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
+        #expect(state.copyableJSON == nil)
+
+        state.check()
+
+        let json = try #require(state.copyableJSON)
+        #expect(try CELRuleJSONCodec.decode(json).get() == state.definitionToSave)
+    }
+
+    @Test("the live check delay is 300 milliseconds")
+    func liveCheckDelay() {
+        #expect(CELRuleJSONEditorState.liveCheckDelay == .milliseconds(300))
     }
 }
 
@@ -176,6 +266,20 @@ struct CELRuleJSONErrorTextTests {
         let text = CELRuleJSONErrorText.message(for: .celError(field: "evaluate", .unknownIdentifier("proces", location)))
 
         #expect(text == "evaluate, line 1, column 9: unknown name \u{201C}proces\u{201D}.")
+    }
+
+    @Test("an area message drops the field name from a CEL error")
+    func areaMessageDropsFieldName() {
+        let located = CELRuleJSONErrorText.areaMessage(for: .celError(field: "evaluate", .unknownIdentifier("proces", CELSourceLocation(offset: 8, line: 1, column: 9))))
+        let unlocated = CELRuleJSONErrorText.areaMessage(for: .celError(field: "evaluate", .wrongResultType(expected: .decision, found: .bool)))
+
+        #expect(located == "line 1, column 9: unknown name \u{201C}proces\u{201D}.")
+        #expect(unlocated == "the expression gives \(CELType.bool), but this field needs \(CELType.decision).")
+    }
+
+    @Test("an area message keeps the text of other errors")
+    func areaMessageKeepsOtherText() {
+        #expect(CELRuleJSONErrorText.areaMessage(for: .missingField(path: "evaluate")) == "evaluate: this field is required.")
     }
 
     @Test("a CEL error with no location shows the field")

@@ -5,10 +5,23 @@
 
 import Foundation
 
+struct CELRuleEditorCheck: Equatable {
+    let definition: CELRuleDefinition
+    let cacheabilityHint: CELCacheabilityHint
+    let appliesWhenCost: CELCost?
+    let evaluateCost: CELCost
+}
+
+struct CELRuleEditorCheckFailure: Equatable {
+    let location: CELRuleEditorErrorLocation
+    let message: String
+    let canMoveCELFields: Bool
+}
+
 enum CELRuleJSONCheckState: Equatable {
     case notChecked
-    case passed(CELRuleDefinition)
-    case failed(String)
+    case passed(CELRuleEditorCheck)
+    case failed(CELRuleEditorCheckFailure)
 }
 
 enum CELRuleEditTarget: Equatable {
@@ -26,56 +39,93 @@ enum CELRuleEditTarget: Equatable {
 struct CELRuleEditorSession: Identifiable {
     let id = UUID()
     let target: CELRuleEditTarget
-    let initialText: String
+    let document: CELRuleEditorDocument
 }
 
-/// The text of the JSON rule screen and the result of its last check. Any
-/// change to the text clears the check, so a passed check always belongs to
-/// the current text.
+/// The three texts of the rule editor and the result of the last check. Any
+/// change to a text clears the check, so a passed check always belongs to the
+/// current texts.
 struct CELRuleJSONEditorState {
-    private(set) var text: String
+    static let liveCheckDelay: Duration = .milliseconds(300)
+
+    private(set) var document: CELRuleEditorDocument
     private(set) var checkState: CELRuleJSONCheckState = .notChecked
-    private(set) var cacheabilityHint: CELCacheabilityHint?
     private let target: CELRuleEditTarget
 
-    init(text: String, target: CELRuleEditTarget) {
-        self.text = text
+    init(document: CELRuleEditorDocument, target: CELRuleEditTarget) {
+        self.document = document
         self.target = target
     }
 
     var definitionToSave: CELRuleDefinition? {
-        guard case .passed(let definition) = checkState else { return nil }
-        return definition
+        guard case .passed(let check) = checkState else { return nil }
+        return check.definition
     }
 
-    mutating func replaceText(_ newText: String) {
-        guard newText != text else { return }
-        text = newText
+    var copyableJSON: String? {
+        guard let definition = definitionToSave else { return nil }
+        guard case .success(let json) = CELRuleJSONCodec.encode(definition) else { return nil }
+        return json
+    }
+
+    mutating func replace(_ area: CELRuleEditorArea, with text: String) {
+        guard text != document.text(of: area) else { return }
+        document.replace(area, with: text)
         checkState = .notChecked
-        cacheabilityHint = nil
     }
 
     mutating func check() {
-        switch CELRuleJSONCodec.decodeCompiled(text) {
-        case .success(let document):
-            checkState = checkedID(of: document.definition)
-            cacheabilityHint = hintForPassedCheck(of: document.rule)
+        let decoded = CELRuleJSONCodec.decodeCompiled(
+            metadata: document.metadataText,
+            appliesWhen: document.appliesWhenText,
+            evaluate: document.evaluateText
+        )
+        switch decoded {
+        case .success(let compiled):
+            checkState = checkedState(of: compiled)
         case .failure(let error):
-            checkState = .failed(CELRuleJSONErrorText.message(for: error))
-            cacheabilityHint = nil
+            checkState = .failed(failure(for: error))
         }
     }
 
-    private func hintForPassedCheck(of rule: CELRule) -> CELCacheabilityHint? {
-        guard case .passed = checkState else { return nil }
-        return CELCacheabilityHint(for: rule)
+    mutating func checkForSave() -> CELRuleDefinition? {
+        check()
+        return definitionToSave
     }
 
-    private func checkedID(of definition: CELRuleDefinition) -> CELRuleJSONCheckState {
-        guard case .existingRule(let originalID) = target, definition.id != originalID else {
-            return .passed(definition)
+    mutating func moveCELFieldsOutOfMetadata() {
+        guard let moved = document.movingCELFieldsOutOfMetadata() else { return }
+        document = moved
+        checkState = .notChecked
+    }
+
+    private func checkedState(of compiled: CompiledCELRuleDocument) -> CELRuleJSONCheckState {
+        if case .existingRule(let originalID) = target, compiled.definition.id != originalID {
+            return .failed(CELRuleEditorCheckFailure(
+                location: .field(path: "id"),
+                message: CELRuleJSONErrorText.changedIDMessage(originalID: originalID),
+                canMoveCELFields: false
+            ))
         }
-        return .failed(CELRuleJSONErrorText.changedIDMessage(originalID: originalID))
+        return .passed(CELRuleEditorCheck(
+            definition: compiled.definition,
+            cacheabilityHint: CELCacheabilityHint(for: compiled.rule),
+            appliesWhenCost: compiled.rule.appliesCondition?.cost,
+            evaluateCost: compiled.rule.evaluation.cost
+        ))
+    }
+
+    private func failure(for error: CELRuleJSONError) -> CELRuleEditorCheckFailure {
+        CELRuleEditorCheckFailure(
+            location: CELRuleEditorErrorLocation.of(error),
+            message: CELRuleJSONErrorText.areaMessage(for: error),
+            canMoveCELFields: offersMove(for: error)
+        )
+    }
+
+    private func offersMove(for error: CELRuleJSONError) -> Bool {
+        guard case .celFieldInMetadata = error else { return false }
+        return document.movingCELFieldsOutOfMetadata() != nil
     }
 }
 
@@ -101,6 +151,11 @@ enum CELRuleJSONErrorText {
         }
     }
 
+    static func areaMessage(for error: CELRuleJSONError) -> String {
+        guard case .celError(_, let celError) = error else { return message(for: error) }
+        return celDetail(celError)
+    }
+
     static func changedIDMessage(originalID: UUID) -> String {
         "id: this rule's ID is \(originalID.uuidString) and cannot change. To add a rule with a new ID, use New Rule."
     }
@@ -119,9 +174,15 @@ enum CELRuleJSONErrorText {
     }
 
     private static func celMessage(field: String, _ error: CELError) -> String {
+        let detail = celDetail(error)
+        guard error.sourceLocation != nil else { return "\(field): \(detail)" }
+        return "\(field), \(detail)"
+    }
+
+    private static func celDetail(_ error: CELError) -> String {
         let reason = CELErrorText.reason(for: error)
-        guard let location = error.sourceLocation else { return "\(field): \(reason)." }
-        return "\(field), line \(location.line), column \(location.column): \(reason)."
+        guard let location = error.sourceLocation else { return "\(reason)." }
+        return "line \(location.line), column \(location.column): \(reason)."
     }
 }
 
