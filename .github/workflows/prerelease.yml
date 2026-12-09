@@ -39,7 +39,12 @@ jobs:
             | sort -n \
             | tail -1 \
             || true)
-          NEXT_MINOR=$(( ${LAST_MINOR:-0} + 1 ))
+          # The first release of a MARKETING_VERSION is patch 0 (v5.1.0); each later release adds 1.
+          if [ -z "$LAST_MINOR" ]; then
+            NEXT_MINOR=0
+          else
+            NEXT_MINOR=$(( LAST_MINOR + 1 ))
+          fi
           echo "name=v${MARKETING_VERSION}.${NEXT_MINOR}-beta-${SHORT_HASH}" >> "$GITHUB_OUTPUT"
 
       - name: Test

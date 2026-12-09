@@ -14,7 +14,12 @@ NEXT_INCREMENT=$(git tag --list "v${MARKETING_VERSION}.*" \
     | tail -1 \
     || true)
 
-NEXT_INCREMENT=$(( ${NEXT_INCREMENT:-0} + 1 ))
+# The first release of a MARKETING_VERSION is patch 0 (v5.1.0); each later release adds 1.
+if [ -z "$NEXT_INCREMENT" ]; then
+    NEXT_INCREMENT=0
+else
+    NEXT_INCREMENT=$(( NEXT_INCREMENT + 1 ))
+fi
 
 TAG="v${MARKETING_VERSION}.${NEXT_INCREMENT}-${SHORT_HASH}"
 
