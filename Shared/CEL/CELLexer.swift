@@ -8,6 +8,14 @@ struct CELLexer {
         var scanner = CELScanner(scalars: Array(source.unicodeScalars))
         return scanner.scanAll()
     }
+
+    static func highlightTokens(of source: String) -> CELHighlightScan {
+        guard source.unicodeScalars.count <= maximumSourceLength else {
+            return CELHighlightScan(tokens: [], errorLocation: CELSourceLocation(offset: 0, line: 1, column: 1))
+        }
+        var scanner = CELScanner(scalars: Array(source.unicodeScalars))
+        return scanner.scanForHighlight()
+    }
 }
 
 private struct CELScanner {
@@ -43,6 +51,35 @@ private struct CELScanner {
             case .success(let token): tokens.append(token)
             case .failure(let error): return .failure(error)
             }
+        }
+    }
+
+    mutating func scanForHighlight() -> CELHighlightScan {
+        var tokens: [CELHighlightToken] = []
+        while true {
+            skipWhitespace()
+            let location = currentLocation
+            guard let scalar = peek() else {
+                return CELHighlightScan(tokens: tokens, errorLocation: nil)
+            }
+            switch scanToken(startingWith: scalar, at: location) {
+            case .success(let token):
+                tokens.append(CELHighlightToken(kind: token.kind, startOffset: location.offset, endOffset: index))
+            case .failure(let error):
+                return CELHighlightScan(tokens: tokens, errorLocation: Self.location(of: error) ?? location)
+            }
+        }
+    }
+
+    private static func location(of error: CELError) -> CELSourceLocation? {
+        switch error {
+        case .unexpectedCharacter(_, let location),
+             .unterminatedString(let location),
+             .invalidEscape(let location),
+             .integerOverflow(let location):
+            return location
+        default:
+            return nil
         }
     }
 

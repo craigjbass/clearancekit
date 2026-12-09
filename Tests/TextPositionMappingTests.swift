@@ -60,4 +60,14 @@ struct TextPositionMappingTests {
     func utf16Offset() {
         #expect(TextPositionMapping.utf16Offset(ofScalarOffset: 2, in: "a😀b") == 3)
     }
+
+    @Test("sorted scalar offsets convert in one pass")
+    func sortedOffsets() {
+        #expect(TextPositionMapping.utf16Offsets(ofSortedScalarOffsets: [0, 1, 2], in: "a😀b") == [0, 1, 3])
+    }
+
+    @Test("repeated offsets and offsets past the end convert")
+    func repeatedAndPastEndOffsets() {
+        #expect(TextPositionMapping.utf16Offsets(ofSortedScalarOffsets: [1, 1, 3, 5], in: "a😀b") == [1, 1, 4, 4])
+    }
 }

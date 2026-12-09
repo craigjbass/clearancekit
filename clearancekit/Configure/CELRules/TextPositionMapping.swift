@@ -25,6 +25,30 @@ enum TextPositionMapping {
         utf16Range(ofScalarOffset: offset, in: text).location
     }
 
+    /// Converts ascending scalar offsets to UTF-16 offsets in one pass over
+    /// the text. An offset past the end of the text gives the text length.
+    static func utf16Offsets(ofSortedScalarOffsets offsets: [Int], in text: String) -> [Int] {
+        var converted: [Int] = []
+        converted.reserveCapacity(offsets.count)
+        var pendingIndex = 0
+        var location = 0
+        var scalarIndex = 0
+        for scalar in text.unicodeScalars {
+            while pendingIndex < offsets.count && offsets[pendingIndex] == scalarIndex {
+                converted.append(location)
+                pendingIndex += 1
+            }
+            if pendingIndex == offsets.count { return converted }
+            location += scalar.utf16.count
+            scalarIndex += 1
+        }
+        while pendingIndex < offsets.count {
+            converted.append(location)
+            pendingIndex += 1
+        }
+        return converted
+    }
+
     static func utf16Range(line: Int, characterColumn: Int, in text: String) -> NSRange {
         var location = 0
         var currentLine = 1
