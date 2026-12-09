@@ -131,6 +131,17 @@ struct CELRuleJSONEditorStateTests {
         #expect(Self.passedCheck(of: looping)?.evaluateCost == CELCost(fixed: 5, perAncestor: 4))
     }
 
+    @Test("a passed check has the cost of the applies condition")
+    func passedCheckHasAppliesWhenCost() {
+        var document = Self.templateDocument()
+        document.replace(.appliesWhen, with: "true")
+        var state = CELRuleJSONEditorState(document: document, target: .newRule)
+
+        state.check()
+
+        #expect(Self.passedCheck(of: state)?.appliesWhenCost == CELCost(fixed: 1, perAncestor: 0))
+    }
+
     @Test("an edit that changes the ID fails the check")
     func changedIDFails() {
         var state = CELRuleJSONEditorState(document: Self.templateDocument(id: UUID()), target: .existingRule(Self.ruleID))
