@@ -57,8 +57,11 @@ final class LineNumberRulerView: NSRulerView {
               let layoutManager = textView.layoutManager,
               let textContainer = textView.textContainer else { return }
 
+        // A view does not clip to its bounds on macOS 14 and later, and AppKit
+        // gives the ruler a dirty rect as wide as the scroll view. A fill of
+        // the full rect paints over the text of the editor.
         NSColor.windowBackgroundColor.setFill()
-        rect.fill()
+        rect.intersection(bounds).fill()
 
         let text = textView.string as NSString
         let visibleRect = textView.visibleRect
