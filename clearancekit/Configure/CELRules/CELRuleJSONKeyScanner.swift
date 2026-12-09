@@ -72,6 +72,55 @@ enum CELRuleJSONKeyScanner {
         return nil
     }
 
+    static func offsetOfElement(_ index: Int, inTopLevelArray key: String, in text: String) -> Int? {
+        let bytes = Array(text.utf8)
+        var stack: [Frame] = []
+        var keySets: [Set<[UInt8]>] = []
+        var lastElementIndex = -1
+        var position = 0
+        while position < bytes.count {
+            let byte = bytes[position]
+            if case .object(key, _)? = stack.first, stack.count == 2, case .array(let elementIndex)? = stack.last,
+               elementIndex == index, lastElementIndex < index, startsValue(byte) {
+                return position
+            }
+            if stack.count == 2, case .array(let elementIndex)? = stack.last, startsValue(byte) {
+                lastElementIndex = elementIndex
+            }
+            switch byte {
+            case JSONByte.quote:
+                guard let string = readString(bytes, openingQuoteAt: position) else { return nil }
+                position = string.endPosition
+                _ = register(key: string, in: &stack, keySets: &keySets)
+            case JSONByte.openObject:
+                stack.append(.object(currentKey: "", position: .expectingKey))
+                keySets.append([])
+            case JSONByte.openArray:
+                stack.append(.array(index: 0))
+                keySets.append([])
+            case JSONByte.closeObject, JSONByte.closeArray:
+                guard !stack.isEmpty else { return nil }
+                stack.removeLast()
+                keySets.removeLast()
+            case JSONByte.comma:
+                advanceToNextElement(&stack)
+            default:
+                break
+            }
+            position += 1
+        }
+        return nil
+    }
+
+    private static func startsValue(_ byte: UInt8) -> Bool {
+        switch byte {
+        case JSONByte.closeArray, JSONByte.closeObject, JSONByte.comma, 0x20, 0x09, 0x0A, 0x0D:
+            return false
+        default:
+            return true
+        }
+    }
+
     static func firstDuplicateKeyPath(in text: String) -> String? {
         let bytes = Array(text.utf8)
         var stack: [Frame] = []

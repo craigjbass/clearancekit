@@ -312,21 +312,22 @@ enum CELRuleJSONCodec {
     private static func parse(_ text: String) -> Result<Any, CELRuleJSONError> {
         let data = Data(text.utf8)
         if let offset = CELRuleJSONKeyScanner.offsetExceedingNestingLimit(maximumNestingDepth, in: text) {
-            let position = lineAndColumn(of: offset, in: data)
+            let position = lineAndColumn(ofUTF8Offset: offset, in: text)
             return .failure(.syntax(line: position.line, column: position.column, message: "The JSON nests deeper than \(maximumNestingDepth) levels."))
         }
         do {
             return .success(try JSONSerialization.jsonObject(with: data))
         } catch let error as NSError {
             let offset = (error.userInfo[syntaxErrorIndexKey] as? Int) ?? data.count
-            let position = lineAndColumn(of: offset, in: data)
+            let position = lineAndColumn(ofUTF8Offset: offset, in: text)
             return .failure(.syntax(line: position.line, column: position.column, message: error.localizedDescription))
         }
     }
 
-    private static func lineAndColumn(of offset: Int, in data: Data) -> (line: Int, column: Int) {
-        let clampedOffset = min(max(offset, 0), data.count)
-        let prefix = String(decoding: data.prefix(clampedOffset), as: UTF8.self)
+    static func lineAndColumn(ofUTF8Offset offset: Int, in text: String) -> (line: Int, column: Int) {
+        let bytes = text.utf8
+        let clampedOffset = min(max(offset, 0), bytes.count)
+        let prefix = String(decoding: bytes.prefix(clampedOffset), as: UTF8.self)
         var line = 1
         var column = 1
         for character in prefix {
