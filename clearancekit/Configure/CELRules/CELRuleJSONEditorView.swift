@@ -82,7 +82,7 @@ struct CELRuleJSONEditorView: View {
     private var metadataSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             areaTitle("Rule JSON")
-            codeEditor(for: .metadata, highlighting: .none)
+            codeEditor(for: .metadata, language: .json)
                 .frame(minHeight: 180)
             mitreLines
             failureMessage(for: .metadata)
@@ -92,7 +92,7 @@ struct CELRuleJSONEditorView: View {
     private var appliesWhenSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             areaTitle("Applies when (CEL, optional)")
-            codeEditor(for: .appliesWhen, highlighting: .cel)
+            codeEditor(for: .appliesWhen, language: .cel)
                 .frame(minHeight: 80)
             if let cost = displayedCheck?.appliesWhenCost {
                 costLine(cost)
@@ -104,7 +104,7 @@ struct CELRuleJSONEditorView: View {
     private var evaluateSection: some View {
         VStack(alignment: .leading, spacing: 4) {
             areaTitle("Evaluate (CEL)")
-            codeEditor(for: .evaluate, highlighting: .cel)
+            codeEditor(for: .evaluate, language: .cel)
                 .frame(minHeight: 160)
             if let cost = displayedCheck?.evaluateCost {
                 costLine(cost)
@@ -119,8 +119,8 @@ struct CELRuleJSONEditorView: View {
             .fontWeight(.semibold)
     }
 
-    private func codeEditor(for area: CELRuleEditorArea, highlighting: CELCodeEditorHighlighting) -> some View {
-        CELCodeEditor(text: textBinding(for: area), highlighting: highlighting, errorMark: errorMark(for: area))
+    private func codeEditor(for area: CELRuleEditorArea, language: CELCodeEditorLanguage) -> some View {
+        CELCodeEditor(text: textBinding(for: area), language: language, errorMark: errorMark(for: area))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(NSColor.separatorColor)))
     }
 

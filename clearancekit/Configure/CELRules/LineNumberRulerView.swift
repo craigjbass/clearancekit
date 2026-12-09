@@ -16,9 +16,11 @@ final class LineNumberRulerView: NSRulerView {
     }
 
     private let numberFont = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+    private let lineBreakRule: TextLineBreakRule
     private var observers: [NSObjectProtocol] = []
 
-    init(textView: NSTextView, scrollView: NSScrollView) {
+    init(textView: NSTextView, scrollView: NSScrollView, lineBreakRule: TextLineBreakRule) {
+        self.lineBreakRule = lineBreakRule
         super.init(scrollView: scrollView, orientation: .verticalRuler)
         clientView = textView
         ruleThickness = Self.thickness(font: numberFont)
@@ -65,34 +67,37 @@ final class LineNumberRulerView: NSRulerView {
         let firstCharacter = text.lineRange(for: NSRange(location: firstVisibleCharacter, length: 0)).location
         let firstGlyph = layoutManager.glyphIndexForCharacter(at: firstCharacter)
         let glyphRange = NSRange(location: firstGlyph, length: NSMaxRange(visibleGlyphRange) - firstGlyph)
-        var lineNumber = lineNumberOfParagraph(startingAt: firstCharacter, in: text)
+        var counter = LineNumberCounter(text: text, lineBreakRule: lineBreakRule)
 
         layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { fragmentRect, _, _, fragmentGlyphRange, _ in
             let characterIndex = layoutManager.characterIndexForGlyph(at: fragmentGlyphRange.location)
-            if self.startsParagraph(at: characterIndex, in: text) {
-                self.drawNumber(lineNumber, fragmentRect: fragmentRect, textView: textView)
-                lineNumber += 1
-            }
+            guard self.lineBreakRule.startsLine(at: characterIndex, in: text) else { return }
+            self.drawNumber(counter.lineNumber(at: characterIndex), fragmentRect: fragmentRect, textView: textView)
         }
 
         let extraLineFragmentRect = layoutManager.extraLineFragmentRect
         guard extraLineFragmentRect.height > 0 else { return }
-        drawNumber(lineNumber, fragmentRect: extraLineFragmentRect, textView: textView)
+        drawNumber(counter.lineNumber(at: text.length), fragmentRect: extraLineFragmentRect, textView: textView)
     }
 
-    private func startsParagraph(at characterIndex: Int, in text: NSString) -> Bool {
-        characterIndex == 0 || text.character(at: characterIndex - 1) == 0x0A
-    }
+    /// Counts the line breaks before each line start once, in ascending order
+    /// of line start, so one redraw reads the text before the visible lines once.
+    private struct LineNumberCounter {
+        let text: NSString
+        let lineBreakRule: TextLineBreakRule
+        private var countedLength = 0
+        private var lineBreaksBefore = 0
 
-    private func lineNumberOfParagraph(startingAt characterIndex: Int, in text: NSString) -> Int {
-        var lineNumber = 1
-        var searchRange = NSRange(location: 0, length: min(characterIndex, text.length))
-        while true {
-            let newline = text.range(of: "\n", options: [], range: searchRange)
-            guard newline.location != NSNotFound else { return lineNumber }
-            lineNumber += 1
-            let next = newline.location + 1
-            searchRange = NSRange(location: next, length: max(0, min(characterIndex, text.length) - next))
+        init(text: NSString, lineBreakRule: TextLineBreakRule) {
+            self.text = text
+            self.lineBreakRule = lineBreakRule
+        }
+
+        mutating func lineNumber(at lineStart: Int) -> Int {
+            let uncounted = NSRange(location: countedLength, length: lineStart - countedLength)
+            lineBreaksBefore += lineBreakRule.lineBreakCount(in: text, range: uncounted)
+            countedLength = lineStart
+            return lineBreaksBefore + 1
         }
     }
 

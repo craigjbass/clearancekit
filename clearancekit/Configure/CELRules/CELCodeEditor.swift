@@ -6,9 +6,16 @@
 import SwiftUI
 import AppKit
 
-enum CELCodeEditorHighlighting: Equatable {
+enum CELCodeEditorLanguage: Equatable {
     case cel
-    case none
+    case json
+
+    var lineBreakRule: TextLineBreakRule {
+        switch self {
+        case .cel: return .cel
+        case .json: return .json
+        }
+    }
 }
 
 // SwiftUI's TextEditor applies the system smart quote setting, which turns the
@@ -16,7 +23,7 @@ enum CELCodeEditorHighlighting: Equatable {
 // turn every text substitution off.
 struct CELCodeEditor: NSViewRepresentable {
     @Binding var text: String
-    let highlighting: CELCodeEditorHighlighting
+    let language: CELCodeEditorLanguage
     let errorMark: CELCodeEditorErrorMark?
 
     func makeCoordinator() -> Coordinator {
@@ -42,12 +49,12 @@ struct CELCodeEditor: NSViewRepresentable {
         // The line number ruler needs the TextKit 1 layout manager; reading it switches the text view to TextKit 1.
         _ = textView.layoutManager
 
-        let ruler = LineNumberRulerView(textView: textView, scrollView: scrollView)
+        let ruler = LineNumberRulerView(textView: textView, scrollView: scrollView, lineBreakRule: language.lineBreakRule)
         scrollView.verticalRulerView = ruler
         scrollView.hasVerticalRuler = true
         scrollView.rulersVisible = true
 
-        context.coordinator.highlighting = highlighting
+        context.coordinator.language = language
         context.coordinator.errorMark = errorMark
         context.coordinator.applyAttributesIfNeeded(to: textView)
         ruler.errorLine = errorMark?.line
@@ -56,7 +63,7 @@ struct CELCodeEditor: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.text = $text
-        context.coordinator.highlighting = highlighting
+        context.coordinator.language = language
         context.coordinator.errorMark = errorMark
         guard let textView = scrollView.documentView as? NSTextView else { return }
         if textView.string != text {
@@ -70,13 +77,13 @@ struct CELCodeEditor: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
-        var highlighting: CELCodeEditorHighlighting = .none
+        var language: CELCodeEditorLanguage = .json
         var errorMark: CELCodeEditorErrorMark?
         private var appliedState: AppliedState?
 
         private struct AppliedState: Equatable {
             let text: String
-            let highlighting: CELCodeEditorHighlighting
+            let language: CELCodeEditorLanguage
             let errorMark: CELCodeEditorErrorMark?
         }
 
@@ -91,7 +98,7 @@ struct CELCodeEditor: NSViewRepresentable {
         }
 
         func applyAttributesIfNeeded(to textView: NSTextView) {
-            let state = AppliedState(text: textView.string, highlighting: highlighting, errorMark: errorMark)
+            let state = AppliedState(text: textView.string, language: language, errorMark: errorMark)
             guard state != appliedState else { return }
             appliedState = state
             applyAttributes(to: textView)
@@ -110,8 +117,8 @@ struct CELCodeEditor: NSViewRepresentable {
         }
 
         private func applyHighlightSpans(to textStorage: NSTextStorage) {
-            switch highlighting {
-            case .none:
+            switch language {
+            case .json:
                 return
             case .cel:
                 for span in CELHighlightClassifier.spans(of: textStorage.string) {
