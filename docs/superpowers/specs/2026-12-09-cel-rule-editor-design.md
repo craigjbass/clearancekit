@@ -162,12 +162,18 @@ After a passed check, a footer shows:
 
 The built editor differs from the design in these points.
 
-- The 64 KiB limit is the sum of the UTF-8 byte counts of the metadata text and the two CEL texts.
+- The 64 KiB limit applies to the joined JSON document: the UTF-8 byte count of the encoded rule (the Copy JSON text) is at most 65,536. The join also checks the metadata text alone against the limit before the JSON parse. A large CEL text does not hide the "Move to CEL editors" offer, because the move depends on the metadata text alone.
 - A non-string `evaluate` or `applies.when` in the metadata text gives a wrong-type error. It does not give the "write this in the CEL editor" error. Only a string value offers "Move to CEL editors".
+- "Move to CEL editors" parses the metadata text with `JSONSerialization`. When the moved rule does not compile, the new metadata text is the `JSONSerialization` output (sorted keys, pretty-printed), not the canonical encoding.
+- Undo after "Move to CEL editors" gives the texts before the move back. The editor replaces its text with an undoable text change.
 - A blank or whitespace-only `applies.when` editor means no condition.
 - A CEL error without a location shows the message under the editor with no underline. The cases are the cost limit, a wrong result type and a source that is too long.
+- The error underline covers one character at the error position (one Unicode scalar in CEL), not the whole token.
+- MITRE names, the cost lines and the cacheability note come from the last passed check. While a new check waits, the editor shows them at half opacity. A failed check removes them. Save and Copy JSON use the current check only.
 - MITRE names come from ATT&CK Enterprise 20.1 (attack-stix-data commit a8db2f52eb933c9c99060c123e088b3326d3a607). The catalog holds 867 techniques.
 - The editor uses TextKit 1 for the line-number ruler.
+- The ruler counts lines with the same rule as the error position: in the metadata editor every character that `Character.isNewline` accepts (CR LF is one line break), in the CEL editors line feeds only.
+- Highlighting uses layout manager temporary attributes on the visible character range plus 1,024 characters on each side. The editor shows them again after each scroll or size change of the visible area. The editor does not highlight while an input method has marked text. CEL strings are green, so red is only for errors.
 - The cost numbers use the locale of the user for digit grouping.
-- Debug timing of the highlight classification on a 64 KiB CEL text: 9.7 ms (median of 10 runs).
-- Not measured yet: the Release time per key press and the GUI checks. The owner runs them.
+- Time per key press on a 64 KiB CEL text, measured with a standalone harness built with `swiftc -O` (median of 21 key presses at the end of the text): 5.2 ms for highlight spans, visible temporary attributes, visible relayout and ruler redraw (spans 3.6 ms, attributes 0.5 ms, ruler 1.1 ms; maximum 7.1 ms). The earlier full-text attribute pass measured 36.2 ms with the same text (15.2 ms spans and attributes, 21.0 ms visible relayout). A scroll step measures 0.6 ms.
+- Not measured yet: the Release time per key press in the app with Instruments, and the GUI checks. The owner runs them.
