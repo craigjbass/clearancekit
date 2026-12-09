@@ -80,6 +80,10 @@ struct CELRuleJSONEditorState {
         Self.passedCheck(in: checkState)?.failedTestReports ?? []
     }
 
+    var failedTestMark: CELRuleEditorErrorLocation? {
+        failedTestReports.first?.location
+    }
+
     var copyableJSON: String? {
         guard let definition = Self.passedCheck(in: checkState)?.definition else { return nil }
         guard case .success(let json) = CELRuleJSONCodec.encode(definition) else { return nil }
@@ -219,7 +223,7 @@ enum CELRuleJSONErrorText {
         case .passed:
             return nil
         case .failed(let actual):
-            return "\(report.label): expected \(outcomeName(report.expected)), got \(outcomeName(actual))."
+            return "\(report.label): expected \(CELRuleJSONCodec.outcomeName(report.expected)), got \(CELRuleJSONCodec.outcomeName(actual))."
         case .runFailed(let celError):
             return "\(report.label): the rule failed to run: \(celDetail(celError))"
         }
@@ -227,15 +231,6 @@ enum CELRuleJSONErrorText {
 
     static func passedTestsLine(count: Int) -> String {
         count == 1 ? "1 test case passed." : "\(count) test cases passed."
-    }
-
-    private static func outcomeName(_ outcome: CELRuleTestOutcome) -> String {
-        switch outcome {
-        case .allow: return "ALLOW"
-        case .deny: return "DENY"
-        case .requireAuthorization: return "REQUIRE_AUTHORIZATION"
-        case .notApplicable: return "NOT_APPLICABLE"
-        }
     }
 
     static func changedIDMessage(originalID: UUID) -> String {

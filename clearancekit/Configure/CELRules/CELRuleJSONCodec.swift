@@ -211,6 +211,10 @@ enum CELRuleJSONCodec {
         }
     }
 
+    static func outcomeName(_ outcome: CELRuleTestOutcome) -> String {
+        UserTestOutcome(outcome).rawValue
+    }
+
     private enum UserTestOutcome: String, CaseIterable {
         case allow = "ALLOW"
         case deny = "DENY"

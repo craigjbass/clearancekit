@@ -368,6 +368,16 @@ struct CELRuleJSONEditorStateTests {
         return state
     }
 
+    @Test("a text change clears the failed test case mark until the next check")
+    func textChangeClearsFailedTestMark() {
+        var state = Self.checkedState(of: [Self.testCase(name: "Finder is denied", expected: .deny)])
+        #expect(state.failedTestMark != nil)
+
+        state.replace(.evaluate, with: "DENY")
+
+        #expect(state.failedTestMark == nil)
+    }
+
     @Test("a failing test case blocks save but keeps the JSON copyable")
     func failingTestCaseBlocksSave() {
         let state = Self.checkedState(of: [Self.testCase(name: "Finder is denied", expected: .deny)])

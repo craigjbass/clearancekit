@@ -139,7 +139,7 @@ struct CELRuleJSONEditorView: View {
 
     private var errorLocation: CELRuleEditorErrorLocation? {
         if let failure = failedCheck { return failure.location }
-        return displayedCheck?.failedTestReports.first?.location
+        return editorState.failedTestMark
     }
 
     private func costLine(_ cost: CELCost) -> some View {
