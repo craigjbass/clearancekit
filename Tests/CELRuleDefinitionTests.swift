@@ -108,6 +108,46 @@ struct CELRuleDefinitionTests {
         #expect(decoded.ancestors == [])
     }
 
+    @Test("each test outcome encodes as its pinned string", arguments: [
+        (CELRuleTestOutcome.allow, #""allow""#),
+        (CELRuleTestOutcome.deny, #""deny""#),
+        (CELRuleTestOutcome.requireAuthorization, #""requireAuthorization""#),
+        (CELRuleTestOutcome.notApplicable, #""notApplicable""#),
+    ])
+    func testOutcomeEncodesAsPinnedString(outcome: CELRuleTestOutcome, expectedJSON: String) throws {
+        let json = String(decoding: try JSONEncoder().encode(outcome), as: UTF8.self)
+
+        #expect(json == expectedJSON)
+    }
+
+    @Test("each test access encodes as its pinned string", arguments: [
+        (CELRuleTestAccess.read, #""read""#),
+        (CELRuleTestAccess.write, #""write""#),
+    ])
+    func testAccessEncodesAsPinnedString(access: CELRuleTestAccess, expectedJSON: String) throws {
+        let json = String(decoding: try JSONEncoder().encode(access), as: UTF8.self)
+
+        #expect(json == expectedJSON)
+    }
+
+    @Test("a definition with an applies condition issue keeps its test cases")
+    func appliesConditionIssueKeepsTestCases() throws {
+        let original = try definition(tests: [Self.installerWritesPAM])
+
+        let withIssue = original.withAppliesConditionIssue(.notText)
+
+        #expect(withIssue.tests == [Self.installerWritesPAM])
+    }
+
+    @Test("a locked down definition keeps its test cases")
+    func lockedDownKeepsTestCases() throws {
+        let original = try definition(tests: [Self.installerWritesPAM])
+
+        let lockedDown = original.lockedDown
+
+        #expect(lockedDown.tests == [Self.installerWritesPAM])
+    }
+
     @Test("an empty tests array is not encoded")
     func emptyTestsArrayIsNotEncoded() throws {
         let json = try sortedKeysJSON(try definition())

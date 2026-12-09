@@ -49,7 +49,7 @@ struct CELRuleTestProcess: Equatable, Sendable, Codable {
         path = try container.decode(String.self, forKey: .path)
         teamID = try container.decode(String.self, forKey: .teamID)
         signingID = try container.decode(String.self, forKey: .signingID)
-        // Format choice: a process with no ancestors can leave out the key.
+        // AR-17 named default: a process with no ancestors can leave out the ancestors key.
         ancestors = try container.decodeIfPresent([CELRuleTestAncestor].self, forKey: .ancestors) ?? []
     }
 }
