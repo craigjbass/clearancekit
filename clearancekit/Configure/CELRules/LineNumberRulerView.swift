@@ -23,6 +23,11 @@ final class LineNumberRulerView: NSRulerView {
         self.lineBreakRule = lineBreakRule
         super.init(scrollView: scrollView, orientation: .verticalRuler)
         clientView = textView
+        // A view does not clip to its bounds on macOS 14 and later, and AppKit
+        // gives the ruler a dirty rect as large as the window. Without the clip,
+        // the background fill paints over the editor text and the ruler edge
+        // line runs from the top to the bottom of the window.
+        clipsToBounds = true
         ruleThickness = Self.thickness(font: numberFont)
         observeChanges(of: textView, in: scrollView)
     }
@@ -57,11 +62,8 @@ final class LineNumberRulerView: NSRulerView {
               let layoutManager = textView.layoutManager,
               let textContainer = textView.textContainer else { return }
 
-        // A view does not clip to its bounds on macOS 14 and later, and AppKit
-        // gives the ruler a dirty rect as wide as the scroll view. A fill of
-        // the full rect paints over the text of the editor.
         NSColor.windowBackgroundColor.setFill()
-        rect.intersection(bounds).fill()
+        rect.fill()
 
         let text = textView.string as NSString
         let visibleRect = textView.visibleRect
