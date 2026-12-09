@@ -58,7 +58,7 @@ struct CELRulesView: View {
             }
             Spacer()
             Button("New Rule") {
-                editorSession = CELRuleEditorSession(target: .newRule, initialText: CELRuleTemplate.newRuleJSON(id: UUID()))
+                beginNewRule()
             }
             .disabled(xpcClient.celRuleListAvailability != .received)
         }
@@ -130,6 +130,15 @@ struct CELRulesView: View {
                 }
             }
             .listStyle(.inset)
+        }
+    }
+
+    private func beginNewRule() {
+        switch CELRuleJSONCodec.encode(CELRuleTemplate.newRuleDefinition(id: UUID())) {
+        case .success(let text):
+            editorSession = CELRuleEditorSession(target: .newRule, initialText: text)
+        case .failure(let error):
+            encodeFailureMessage = CELRuleJSONErrorText.encodeFailureMessage(for: error)
         }
     }
 

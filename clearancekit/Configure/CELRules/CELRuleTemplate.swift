@@ -6,20 +6,16 @@
 import Foundation
 
 enum CELRuleTemplate {
-    static func newRuleJSON(id: UUID) -> String {
-        """
-        {
-          "id": "\(id.uuidString)",
-          "title": "New rule",
-          "description": "",
-          "mitre": [],
-          "applies": {
-            "path": "/Users/*/Documents/Protected",
-            "when": "access == WRITE"
-          },
-          "evaluate": "process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY",
-          "authorizationSessionSeconds": 300
-        }
-        """
+    static func newRuleDefinition(id: UUID) -> CELRuleDefinition {
+        CELRuleDefinition(
+            id: id,
+            title: "New rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/Users/*/Documents/Protected",
+            appliesCondition: "access == WRITE",
+            evaluation: "process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY",
+            authorizationSessionDuration: 300
+        )
     }
 }

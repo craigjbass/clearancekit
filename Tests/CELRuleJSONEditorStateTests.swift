@@ -9,7 +9,11 @@ import Foundation
 @Suite("CEL rule JSON editor state")
 struct CELRuleJSONEditorStateTests {
     private static let ruleID = UUID()
-    private static var validText: String { CELRuleTemplate.newRuleJSON(id: ruleID) }
+    private static var validText: String { Self.templateText(id: ruleID) }
+
+    private static func templateText(id: UUID) -> String {
+        try! CELRuleJSONCodec.encode(CELRuleTemplate.newRuleDefinition(id: id)).get()
+    }
 
     @Test("a rule is not ready to save before a check")
     func notReadyBeforeCheck() {
@@ -61,8 +65,8 @@ struct CELRuleJSONEditorStateTests {
 
     private static var responsibleReadingText: String {
         validText.replacingOccurrences(
-            of: "\"evaluate\": \"process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY\"",
-            with: "\"evaluate\": \"responsible == null ? DENY : ALLOW\""
+            of: "\"evaluate\" : \"process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY\"",
+            with: "\"evaluate\" : \"responsible == null ? DENY : ALLOW\""
         )
     }
 
@@ -117,7 +121,7 @@ struct CELRuleJSONEditorStateTests {
     @Test("an edit that changes the ID fails the check")
     func editThatChangesIDFailsCheck() {
         let otherID = UUID()
-        var state = CELRuleJSONEditorState(text: CELRuleTemplate.newRuleJSON(id: otherID), target: .existingRule(Self.ruleID))
+        var state = CELRuleJSONEditorState(text: Self.templateText(id: otherID), target: .existingRule(Self.ruleID))
 
         state.check()
 
