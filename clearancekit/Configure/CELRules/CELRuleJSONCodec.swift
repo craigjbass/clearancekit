@@ -38,11 +38,23 @@ enum CELRuleJSONCodec {
     }
 
     static func decodeCompiled(_ text: String) -> Result<CompiledCELRuleDocument, CELRuleJSONError> {
-        checkSize(text)
+        checkSize(text.utf8.count)
             .flatMap { parse(text) }
             .flatMap(checkDuplicates(in: text))
             .flatMap(requireObject(at: Field.document))
             .flatMap(checkUnknownKeys)
+            .flatMap(buildDefinition)
+            .flatMap(compileChecked)
+    }
+
+    static func decodeCompiled(metadata: String, appliesWhen: String, evaluate: String) -> Result<CompiledCELRuleDocument, CELRuleJSONError> {
+        checkSize(metadata.utf8.count + appliesWhen.utf8.count + evaluate.utf8.count)
+            .flatMap { parse(metadata) }
+            .flatMap(checkDuplicates(in: metadata))
+            .flatMap(requireObject(at: Field.document))
+            .flatMap(rejectCELFields)
+            .flatMap(checkUnknownKeys)
+            .map { insertCEL(into: $0, appliesWhen: appliesWhen, evaluate: evaluate) }
             .flatMap(buildDefinition)
             .flatMap(compileChecked)
     }
@@ -52,7 +64,12 @@ enum CELRuleJSONCodec {
             .flatMap { _ in encodeDocument(UserDocument(definition)) }
     }
 
-    private static func encodeDocument(_ document: UserDocument) -> Result<String, CELRuleJSONError> {
+    static func encodeMetadata(_ definition: CELRuleDefinition) -> Result<String, CELRuleJSONError> {
+        sessionSeconds(definition.authorizationSessionDuration)
+            .flatMap { _ in encodeDocument(MetadataDocument(definition)) }
+    }
+
+    private static func encodeDocument(_ document: some Encodable) -> Result<String, CELRuleJSONError> {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         do {
@@ -87,10 +104,32 @@ enum CELRuleJSONCodec {
         }
     }
 
+    private struct MetadataDocument: Encodable {
+        struct Applies: Encodable {
+            let path: String
+        }
+
+        let id: String
+        let title: String
+        let description: String
+        let mitre: [String]
+        let applies: Applies
+        let authorizationSessionSeconds: Double
+
+        init(_ definition: CELRuleDefinition) {
+            id = definition.id.uuidString
+            title = definition.title
+            description = definition.ruleDescription
+            mitre = definition.mitreTechniqueIDs.map(\.identifier)
+            applies = Applies(path: definition.appliesPath)
+            authorizationSessionSeconds = definition.authorizationSessionDuration
+        }
+    }
+
     // MARK: Syntax
 
-    private static func checkSize(_ text: String) -> Result<Void, CELRuleJSONError> {
-        guard text.utf8.count <= maximumDocumentBytes else {
+    private static func checkSize(_ byteCount: Int) -> Result<Void, CELRuleJSONError> {
+        guard byteCount <= maximumDocumentBytes else {
             return .failure(.invalidValue(path: Field.document, reason: "the document is larger than \(maximumDocumentBytes) bytes"))
         }
         return .success(())
@@ -141,6 +180,30 @@ enum CELRuleJSONCodec {
             guard let object = value as? [String: Any] else { return .failure(.wrongType(path: path, expected: .object)) }
             return .success(object)
         }
+    }
+
+    private static func rejectCELFields(_ object: [String: Any]) -> Result<[String: Any], CELRuleJSONError> {
+        if let value = object[Field.evaluate] {
+            return .failure(celFieldInMetadata(value, at: Field.evaluate))
+        }
+        if let applies = object[Field.applies] as? [String: Any], let value = applies[Key.when] {
+            return .failure(celFieldInMetadata(value, at: Field.appliesWhen))
+        }
+        return .success(object)
+    }
+
+    private static func celFieldInMetadata(_ value: Any, at path: String) -> CELRuleJSONError {
+        guard value is String else { return .wrongType(path: path, expected: .string) }
+        return .celFieldInMetadata(path: path)
+    }
+
+    private static func insertCEL(into object: [String: Any], appliesWhen: String, evaluate: String) -> [String: Any] {
+        var joined = object
+        joined[Field.evaluate] = evaluate
+        guard !appliesWhen.allSatisfy(\.isWhitespace), var applies = object[Field.applies] as? [String: Any] else { return joined }
+        applies[Key.when] = appliesWhen
+        joined[Field.applies] = applies
+        return joined
     }
 
     private static func checkUnknownKeys(_ object: [String: Any]) -> Result<[String: Any], CELRuleJSONError> {

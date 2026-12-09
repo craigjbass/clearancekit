@@ -96,6 +96,8 @@ enum CELRuleJSONErrorText {
             return "\(path): \(reason)."
         case .celError(let field, let celError):
             return celMessage(field: field, celError)
+        case .celFieldInMetadata(let path):
+            return "\(path): write this in the CEL editor, not in the JSON."
         }
     }
 

@@ -162,6 +162,7 @@ struct CELRuleJSONErrorTextTests {
         #expect(CELRuleJSONErrorText.message(for: .missingField(path: "evaluate")) == "evaluate: this field is required.")
         #expect(CELRuleJSONErrorText.message(for: .wrongType(path: "mitre", expected: .array)) == "mitre: expected a list.")
         #expect(CELRuleJSONErrorText.message(for: .invalidValue(path: "id", reason: "\"x\" is not a UUID")) == "id: \"x\" is not a UUID.")
+        #expect(CELRuleJSONErrorText.message(for: .celFieldInMetadata(path: "evaluate")) == "evaluate: write this in the CEL editor, not in the JSON.")
     }
 
     @Test("a CEL error shows the field and the line and column in the expression")

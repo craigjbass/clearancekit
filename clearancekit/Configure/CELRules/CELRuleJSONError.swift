@@ -15,4 +15,5 @@ enum CELRuleJSONError: Error, Equatable {
     case wrongType(path: String, expected: CELRuleJSONType)
     case invalidValue(path: String, reason: String)
     case celError(field: String, CELError)
+    case celFieldInMetadata(path: String)
 }
