@@ -13,6 +13,10 @@ enum CELRuleJSONKeyScanner {
         static let closeArray = UInt8(ascii: "]")
         static let comma = UInt8(ascii: ",")
         static let unicodeEscape = UInt8(ascii: "u")
+        static let space = UInt8(ascii: " ")
+        static let tab = UInt8(ascii: "\t")
+        static let lineFeed = UInt8(ascii: "\n")
+        static let carriageReturn = UInt8(ascii: "\r")
     }
 
     private static let unicodeEscapeDigitCount = 4
@@ -73,66 +77,45 @@ enum CELRuleJSONKeyScanner {
     }
 
     static func offsetOfElement(_ index: Int, inTopLevelArray key: String, in text: String) -> Int? {
-        let bytes = Array(text.utf8)
-        var stack: [Frame] = []
-        var keySets: [Set<[UInt8]>] = []
-        var lastElementIndex = -1
-        var position = 0
-        while position < bytes.count {
-            let byte = bytes[position]
-            if case .object(key, _)? = stack.first, stack.count == 2, case .array(let elementIndex)? = stack.last,
-               elementIndex == index, lastElementIndex < index, startsValue(byte) {
-                return position
-            }
-            if stack.count == 2, case .array(let elementIndex)? = stack.last, startsValue(byte) {
-                lastElementIndex = elementIndex
-            }
-            switch byte {
-            case JSONByte.quote:
-                guard let string = readString(bytes, openingQuoteAt: position) else { return nil }
-                position = string.endPosition
-                _ = register(key: string, in: &stack, keySets: &keySets)
-            case JSONByte.openObject:
-                stack.append(.object(currentKey: "", position: .expectingKey))
-                keySets.append([])
-            case JSONByte.openArray:
-                stack.append(.array(index: 0))
-                keySets.append([])
-            case JSONByte.closeObject, JSONByte.closeArray:
-                guard !stack.isEmpty else { return nil }
-                stack.removeLast()
-                keySets.removeLast()
-            case JSONByte.comma:
-                advanceToNextElement(&stack)
-            default:
-                break
-            }
-            position += 1
-        }
-        return nil
-    }
-
-    private static func startsValue(_ byte: UInt8) -> Bool {
-        switch byte {
-        case JSONByte.closeArray, JSONByte.closeObject, JSONByte.comma, 0x20, 0x09, 0x0A, 0x0D:
-            return false
-        default:
-            return true
+        var previousSignificantByte: UInt8?
+        return scan(text) { event, stack in
+            guard case .byte(let position, let byte) = event, !isWhitespace(byte) else { return nil }
+            defer { previousSignificantByte = byte }
+            guard previousSignificantByte == JSONByte.openArray || previousSignificantByte == JSONByte.comma else { return nil }
+            guard byte != JSONByte.closeArray, byte != JSONByte.comma, stack.count == 2 else { return nil }
+            guard case .object(key, .afterKey) = stack[0], case .array(index) = stack[1] else { return nil }
+            return position
         }
     }
 
     static func firstDuplicateKeyPath(in text: String) -> String? {
+        scan(text) { event, stack in
+            guard case .key(let isDuplicate) = event, isDuplicate else { return nil }
+            return path(of: stack)
+        }
+    }
+
+    private enum ScanEvent {
+        case byte(position: Int, byte: UInt8)
+        case key(isDuplicate: Bool)
+    }
+
+    // Calls visit before it processes each byte outside a string, and after it reads each object key.
+    // The scan stops at the first non-nil value that visit returns.
+    private static func scan<Found>(_ text: String, visit: (ScanEvent, [Frame]) -> Found?) -> Found? {
         let bytes = Array(text.utf8)
         var stack: [Frame] = []
         var keySets: [Set<[UInt8]>] = []
         var position = 0
         while position < bytes.count {
             let byte = bytes[position]
+            if let found = visit(.byte(position: position, byte: byte), stack) { return found }
             switch byte {
             case JSONByte.quote:
                 guard let string = readString(bytes, openingQuoteAt: position) else { return nil }
                 position = string.endPosition
-                if let duplicatePath = register(key: string, in: &stack, keySets: &keySets) { return duplicatePath }
+                if let isDuplicate = register(key: string, in: &stack, keySets: &keySets),
+                   let found = visit(.key(isDuplicate: isDuplicate), stack) { return found }
             case JSONByte.openObject:
                 stack.append(.object(currentKey: "", position: .expectingKey))
                 keySets.append([])
@@ -153,11 +136,15 @@ enum CELRuleJSONKeyScanner {
         return nil
     }
 
-    private static func register(key string: ScannedString, in stack: inout [Frame], keySets: inout [Set<[UInt8]>]) -> String? {
+    private static func isWhitespace(_ byte: UInt8) -> Bool {
+        byte == JSONByte.space || byte == JSONByte.tab || byte == JSONByte.lineFeed || byte == JSONByte.carriageReturn
+    }
+
+    private static func register(key string: ScannedString, in stack: inout [Frame], keySets: inout [Set<[UInt8]>]) -> Bool? {
         guard case .object(_, .expectingKey)? = stack.last else { return nil }
         let isDuplicate = !keySets[keySets.count - 1].insert(string.bytes).inserted
         stack[stack.count - 1] = .object(currentKey: string.text, position: .afterKey)
-        return isDuplicate ? path(of: stack) : nil
+        return isDuplicate
     }
 
     private static func advanceToNextElement(_ stack: inout [Frame]) {

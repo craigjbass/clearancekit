@@ -31,7 +31,6 @@ struct CELRuleJSONKeyScannerTests {
         #expect(first == 34)
         #expect(byte(at: first, in: document) == "{")
         #expect(byte(at: third, in: document) == "{")
-        #expect(String(decoding: Array(document.utf8)[third...].prefix(25), as: UTF8.self).contains("/c"))
         #expect(third == 98)
     }
 
@@ -42,10 +41,20 @@ struct CELRuleJSONKeyScannerTests {
     }
 
     @Test("ignores a nested tests key")
-    func ignoresNestedKey() {
-        let text = #"{"tests": [ {"tests": [ {"a": 1} ]} ]}"#
-        let offset = CELRuleJSONKeyScanner.offsetOfElement(1, inTopLevelArray: "tests", in: text)
-        #expect(offset == nil)
+    func ignoresNestedKey() throws {
+        let text = #"{"tests": [ {"tests": [ {"a": 1}, {"b": 2} ]}, {"c": 3} ]}"#
+        let second = try #require(CELRuleJSONKeyScanner.offsetOfElement(1, inTopLevelArray: "tests", in: text))
+        #expect(second == 47)
+        #expect(byte(at: second, in: text) == "{")
+        #expect(CELRuleJSONKeyScanner.offsetOfElement(2, inTopLevelArray: "tests", in: text) == nil)
+    }
+
+    @Test("ignores an earlier top-level array with several elements")
+    func ignoresEarlierArray() throws {
+        let text = #"{"mitre":["T1","T2"],"tests":[{"a":1},{"b":2}]}"#
+        #expect(CELRuleJSONKeyScanner.offsetOfElement(0, inTopLevelArray: "tests", in: text) == 30)
+        #expect(CELRuleJSONKeyScanner.offsetOfElement(1, inTopLevelArray: "tests", in: text) == 38)
+        #expect(CELRuleJSONKeyScanner.offsetOfElement(2, inTopLevelArray: "tests", in: text) == nil)
     }
 
     @Test("returns nil past the end")
