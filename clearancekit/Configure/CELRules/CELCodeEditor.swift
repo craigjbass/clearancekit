@@ -6,7 +6,7 @@
 import SwiftUI
 import AppKit
 
-enum CELCodeEditorHighlighting {
+enum CELCodeEditorHighlighting: Equatable {
     case cel
     case none
 }
@@ -16,6 +16,9 @@ struct CELCodeEditorErrorMark: Equatable {
     let line: Int
 }
 
+// SwiftUI's TextEditor applies the system smart quote setting, which turns the
+// single quotes of CEL strings into curly quotes. NSTextView lets the editor
+// turn every text substitution off.
 struct CELCodeEditor: NSViewRepresentable {
     @Binding var text: String
     let highlighting: CELCodeEditorHighlighting
@@ -51,7 +54,7 @@ struct CELCodeEditor: NSViewRepresentable {
 
         context.coordinator.highlighting = highlighting
         context.coordinator.errorMark = errorMark
-        context.coordinator.applyAttributes(to: textView)
+        context.coordinator.applyAttributesIfNeeded(to: textView)
         ruler.errorLine = errorMark?.line
         return scrollView
     }
@@ -64,7 +67,7 @@ struct CELCodeEditor: NSViewRepresentable {
         if textView.string != text {
             textView.string = text
         }
-        context.coordinator.applyAttributes(to: textView)
+        context.coordinator.applyAttributesIfNeeded(to: textView)
         (scrollView.verticalRulerView as? LineNumberRulerView)?.errorLine = errorMark?.line
     }
 
@@ -74,6 +77,13 @@ struct CELCodeEditor: NSViewRepresentable {
         var text: Binding<String>
         var highlighting: CELCodeEditorHighlighting = .none
         var errorMark: CELCodeEditorErrorMark?
+        private var appliedState: AppliedState?
+
+        private struct AppliedState: Equatable {
+            let text: String
+            let highlighting: CELCodeEditorHighlighting
+            let errorMark: CELCodeEditorErrorMark?
+        }
 
         init(text: Binding<String>) {
             self.text = text
@@ -82,14 +92,21 @@ struct CELCodeEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             text.wrappedValue = textView.string
+            applyAttributesIfNeeded(to: textView)
+        }
+
+        func applyAttributesIfNeeded(to textView: NSTextView) {
+            let state = AppliedState(text: textView.string, highlighting: highlighting, errorMark: errorMark)
+            guard state != appliedState else { return }
+            appliedState = state
             applyAttributes(to: textView)
         }
 
-        func applyAttributes(to textView: NSTextView) {
+        private func applyAttributes(to textView: NSTextView) {
             guard let textStorage = textView.textStorage else { return }
             let fullRange = NSRange(location: 0, length: textStorage.length)
             textStorage.beginEditing()
-            textStorage.addAttributes([.foregroundColor: NSColor.labelColor, .font: CELCodeEditor.editorFont], range: fullRange)
+            textStorage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: fullRange)
             textStorage.removeAttribute(.underlineStyle, range: fullRange)
             textStorage.removeAttribute(.underlineColor, range: fullRange)
             applyHighlightSpans(to: textStorage)

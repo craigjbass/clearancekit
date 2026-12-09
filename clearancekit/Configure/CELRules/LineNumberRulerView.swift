@@ -60,8 +60,11 @@ final class LineNumberRulerView: NSRulerView {
 
         let text = textView.string as NSString
         let visibleRect = textView.visibleRect
-        let glyphRange = layoutManager.glyphRange(forBoundingRect: visibleRect, in: textContainer)
-        let firstCharacter = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil).location
+        let visibleGlyphRange = layoutManager.glyphRange(forBoundingRect: visibleRect, in: textContainer)
+        let firstVisibleCharacter = layoutManager.characterRange(forGlyphRange: visibleGlyphRange, actualGlyphRange: nil).location
+        let firstCharacter = text.lineRange(for: NSRange(location: firstVisibleCharacter, length: 0)).location
+        let firstGlyph = layoutManager.glyphIndexForCharacter(at: firstCharacter)
+        let glyphRange = NSRange(location: firstGlyph, length: NSMaxRange(visibleGlyphRange) - firstGlyph)
         var lineNumber = lineNumberOfParagraph(startingAt: firstCharacter, in: text)
 
         layoutManager.enumerateLineFragments(forGlyphRange: glyphRange) { fragmentRect, _, _, fragmentGlyphRange, _ in
