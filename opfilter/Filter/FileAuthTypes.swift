@@ -5,21 +5,6 @@
 
 import Foundation
 
-// MARK: - FileOperation
-
-enum FileOperation: String, CaseIterable {
-    case open     = "open"
-    case rename   = "rename"
-    case unlink   = "unlink"
-    case link     = "link"
-    case create   = "create"
-    case truncate = "truncate"
-    case copyfile      = "copyfile"
-    case readdir       = "readdir"
-    case exchangedata  = "exchangedata"
-    case clone         = "clone"
-}
-
 // MARK: - MovedEntryKind
 
 enum MovedEntryKind {
