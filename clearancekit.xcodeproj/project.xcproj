@@ -65,6 +65,7 @@
             "Configure/AppProtections/ProtectionFettleView.swift",
             "Configure/BundleUpdaters/BundleUpdaterAllowlistView.swift",
             "Configure/CELRules/CELCodeEditor.swift",
+            "Configure/CELRules/CELCodeEditorHighlighter.swift",
             "Configure/CELRules/CELRuleJSONEditorView.swift",
             "Configure/CELRules/CELRulesView.swift",
             "Configure/CELRules/FAARuleJSONView.swift",

@@ -8,6 +8,36 @@ import Foundation
 
 @Suite("CEL highlight classifier")
 struct CELHighlightClassifierTests {
+    @Test("the spans that intersect a range are the spans that share at least one character with the range")
+    func spansIntersectingRange() {
+        let spans = [
+            CELHighlightSpan(range: NSRange(location: 0, length: 4), highlightClass: .variable),
+            CELHighlightSpan(range: NSRange(location: 5, length: 3), highlightClass: .field),
+            CELHighlightSpan(range: NSRange(location: 10, length: 2), highlightClass: .number),
+            CELHighlightSpan(range: NSRange(location: 14, length: 6), highlightClass: .string),
+        ]
+
+        let intersecting = CELHighlightClassifier.spans(spans, intersecting: NSRange(location: 7, length: 8))
+
+        #expect(Array(intersecting) == [
+            CELHighlightSpan(range: NSRange(location: 5, length: 3), highlightClass: .field),
+            CELHighlightSpan(range: NSRange(location: 10, length: 2), highlightClass: .number),
+            CELHighlightSpan(range: NSRange(location: 14, length: 6), highlightClass: .string),
+        ])
+    }
+
+    @Test("no span intersects a range between two spans or after the last span")
+    func noSpansIntersectGapOrEnd() {
+        let spans = [
+            CELHighlightSpan(range: NSRange(location: 0, length: 4), highlightClass: .variable),
+            CELHighlightSpan(range: NSRange(location: 10, length: 2), highlightClass: .number),
+        ]
+
+        #expect(Array(CELHighlightClassifier.spans(spans, intersecting: NSRange(location: 4, length: 6))) == [])
+        #expect(Array(CELHighlightClassifier.spans(spans, intersecting: NSRange(location: 12, length: 5))) == [])
+        #expect(Array(CELHighlightClassifier.spans([], intersecting: NSRange(location: 0, length: 5))) == [])
+    }
+
     @Test("a full expression gives exact UTF-16 spans")
     func fullExpression() {
         let spans = CELHighlightClassifier.spans(of: "process.signing_id.startsWith('x😀') && access == WRITE ? ALLOW : DENY")

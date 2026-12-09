@@ -35,6 +35,29 @@ enum CELHighlightClassifier {
         }
     }
 
+    /// The spans in ascending order of location that share at least one
+    /// character with the range. A binary search finds the first span, so the
+    /// cost depends on the number of spans in the range, not the text length.
+    static func spans(_ spans: [CELHighlightSpan], intersecting range: NSRange) -> ArraySlice<CELHighlightSpan> {
+        let first = indexOfFirstSpan(in: spans, endingAfter: range.location)
+        let end = spans[first...].firstIndex { $0.range.location >= NSMaxRange(range) } ?? spans.endIndex
+        return spans[first..<end]
+    }
+
+    private static func indexOfFirstSpan(in spans: [CELHighlightSpan], endingAfter location: Int) -> Int {
+        var lower = spans.startIndex
+        var upper = spans.endIndex
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if NSMaxRange(spans[middle].range) > location {
+                upper = middle
+            } else {
+                lower = middle + 1
+            }
+        }
+        return lower
+    }
+
     private static func highlightClass(ofTokenAt position: Int, in tokens: [CELHighlightToken]) -> CELHighlightClass? {
         switch tokens[position].kind {
         case .identifier(let name):

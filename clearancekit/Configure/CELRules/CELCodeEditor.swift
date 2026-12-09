@@ -56,6 +56,7 @@ struct CELCodeEditor: NSViewRepresentable {
 
         context.coordinator.language = language
         context.coordinator.errorMark = errorMark
+        context.coordinator.attachHighlighter(to: textView, in: scrollView)
         context.coordinator.applyAttributesIfNeeded(to: textView)
         ruler.errorLine = errorMark?.line
         return scrollView
@@ -80,6 +81,7 @@ struct CELCodeEditor: NSViewRepresentable {
         var language: CELCodeEditorLanguage = .json
         var errorMark: CELCodeEditorErrorMark?
         private var appliedState: AppliedState?
+        private var highlighter: CELCodeEditorHighlighter?
 
         private struct AppliedState: Equatable {
             let text: String
@@ -97,57 +99,23 @@ struct CELCodeEditor: NSViewRepresentable {
             applyAttributesIfNeeded(to: textView)
         }
 
+        func attachHighlighter(to textView: NSTextView, in scrollView: NSScrollView) {
+            highlighter = CELCodeEditorHighlighter(textView: textView, scrollView: scrollView)
+        }
+
         func applyAttributesIfNeeded(to textView: NSTextView) {
+            guard !textView.hasMarkedText() else { return }
+            guard let highlighter else { fatalError("makeNSView attaches the highlighter before the first attribute pass") }
             let state = AppliedState(text: textView.string, language: language, errorMark: errorMark)
             guard state != appliedState else { return }
             appliedState = state
-            applyAttributes(to: textView)
+            highlighter.show(spans: highlightSpans(of: state.text), errorRange: errorMark?.range)
         }
 
-        private func applyAttributes(to textView: NSTextView) {
-            guard let textStorage = textView.textStorage else { return }
-            let fullRange = NSRange(location: 0, length: textStorage.length)
-            textStorage.beginEditing()
-            textStorage.addAttribute(.foregroundColor, value: NSColor.labelColor, range: fullRange)
-            textStorage.removeAttribute(.underlineStyle, range: fullRange)
-            textStorage.removeAttribute(.underlineColor, range: fullRange)
-            applyHighlightSpans(to: textStorage)
-            applyErrorUnderline(to: textStorage, fullRange: fullRange)
-            textStorage.endEditing()
-        }
-
-        private func applyHighlightSpans(to textStorage: NSTextStorage) {
+        private func highlightSpans(of text: String) -> [CELHighlightSpan] {
             switch language {
-            case .json:
-                return
-            case .cel:
-                for span in CELHighlightClassifier.spans(of: textStorage.string) {
-                    textStorage.addAttribute(.foregroundColor, value: Self.color(for: span.highlightClass), range: span.range)
-                }
-            }
-        }
-
-        private func applyErrorUnderline(to textStorage: NSTextStorage, fullRange: NSRange) {
-            guard let errorMark else { return }
-            let clamped = NSIntersectionRange(errorMark.range, fullRange)
-            guard clamped.length > 0 else { return }
-            textStorage.addAttributes([
-                .underlineStyle: NSUnderlineStyle.single.rawValue,
-                .underlineColor: NSColor.systemRed
-            ], range: clamped)
-        }
-
-        private static func color(for highlightClass: CELHighlightClass) -> NSColor {
-            switch highlightClass {
-            case .variable: return .systemTeal
-            case .constant: return .systemOrange
-            case .field: return .systemBlue
-            case .function: return .systemIndigo
-            case .keyword: return .systemPurple
-            case .string: return .systemRed
-            case .number: return .systemOrange
-            case .operatorSymbol: return .secondaryLabelColor
-            case .identifier: return .labelColor
+            case .json: return []
+            case .cel: return CELHighlightClassifier.spans(of: text)
             }
         }
     }
