@@ -1,6 +1,6 @@
 # CEL Rule Editor — Design
 
-**Status:** Draft
+**Status:** Built
 **Date:** 2026-12-09
 **Issue:** #206 (depends on #203 and #204; tracking: #208)
 
@@ -157,3 +157,17 @@ After a passed check, a footer shows:
 - The colours for each highlight class, within system semantic colours.
 - Window size and split-view proportions.
 - Whether the generator script is Swift or Python (standard library only).
+
+## As built
+
+The built editor differs from the design in these points.
+
+- The 64 KiB limit is the sum of the UTF-8 byte counts of the metadata text and the two CEL texts.
+- A non-string `evaluate` or `applies.when` in the metadata text gives a wrong-type error. It does not give the "write this in the CEL editor" error. Only a string value offers "Move to CEL editors".
+- A blank or whitespace-only `applies.when` editor means no condition.
+- A CEL error without a location shows the message under the editor with no underline. The cases are the cost limit, a wrong result type and a source that is too long.
+- MITRE names come from ATT&CK Enterprise 20.1 (attack-stix-data commit a8db2f52eb933c9c99060c123e088b3326d3a607). The catalog holds 867 techniques.
+- The editor uses TextKit 1 for the line-number ruler.
+- The cost numbers use the locale of the user for digit grouping.
+- Debug timing of the highlight classification on a 64 KiB CEL text: 9.7 ms (median of 10 runs).
+- Not measured yet: the Release time per key press and the GUI checks. The owner runs them.
