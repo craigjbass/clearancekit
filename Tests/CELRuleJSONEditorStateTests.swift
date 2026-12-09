@@ -246,6 +246,23 @@ struct CELRuleJSONEditorStateTests {
         #expect(state.document != document)
     }
 
+    @Test("a CEL field in the metadata does not offer a move when the other CEL field is not a string")
+    func celFieldInMetadataWithNumericConditionOffersNoMove() {
+        var document = Self.templateDocument()
+        document.replace(.metadata, with: """
+            {"id": "\(Self.ruleID.uuidString)", "title": "New rule", "applies": {"path": "/Users/*/Documents/Protected", "when": 5}, "evaluate": "ALLOW"}
+            """)
+        var state = CELRuleJSONEditorState(document: document, target: .newRule)
+
+        state.check()
+
+        #expect(Self.failure(of: state) == CELRuleEditorCheckFailure(
+            location: .field(path: "evaluate"),
+            message: "evaluate: write this in the CEL editor, not in the JSON.",
+            canMoveCELFields: false
+        ))
+    }
+
     @Test("the copyable JSON decodes to the checked definition")
     func copyableJSONRoundTrips() throws {
         var state = CELRuleJSONEditorState(document: Self.templateDocument(), target: .newRule)
