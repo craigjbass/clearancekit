@@ -47,6 +47,9 @@ jobs:
           fi
           echo "name=v${MARKETING_VERSION}.${NEXT_MINOR}-beta-${SHORT_HASH}" >> "$GITHUB_OUTPUT"
 
+      - name: Check test imports
+        run: ./scripts/check-test-imports.sh
+
       - name: Test
         timeout-minutes: 15
         run: |

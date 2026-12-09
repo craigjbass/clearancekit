@@ -170,8 +170,10 @@ ClearanceKit uses hexagonal architecture. Three distinct layers must stay separa
 
 ```bash
 # Build and test via xcodebuild
-xcodebuild test -scheme clearancekitTests -destination 'platform=macOS'
+./scripts/check-test-imports.sh && xcodebuild test -scheme clearancekitTests -destination 'platform=macOS'
 ```
+
+The test target compiles the app and opfilter sources directly. A file in `Tests/` must never `import clearancekit` or `import uk_craigbass_clearancekit_opfilter`. A local DerivedData folder hides this fault, and the clean CI build fails on it. `scripts/check-test-imports.sh` finds the fault, and CI runs it before the tests.
 
 Tests live in `Tests/` and use the Swift Testing framework (`@Suite`, `@Test`, `#expect`).
 
