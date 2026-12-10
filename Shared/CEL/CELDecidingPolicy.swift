@@ -145,7 +145,7 @@ private struct CELDecidingPolicyBuilder {
             source: source,
             title: definition.title,
             appliesPath: definition.appliesPath,
-            doubleStarParentMatching: .allNestedDirectories,
+            doubleStarParentMatching: definition.doubleStarParentMatching,
             appliesCondition: nil,
             evaluation: CELDecidingPolicy.denyAll,
             authorizationSessionDuration: definition.authorizationSessionDuration

@@ -46,6 +46,52 @@ struct CELRuleDefinitionTests {
         )
     }
 
+    private func definitionJSON(doubleStarKey: String) -> String {
+        #"{"id":"6B1F2C1E-3F0A-4C55-9D51-2A0C9E8B7A11","title":"t","ruleDescription":"","mitreTechniqueIDs":[],"appliesPath":"/tmp/a","evaluation":"DENY","authorizationSessionDuration":300"# + doubleStarKey + "}"
+    }
+
+    private func definition(doubleStar: DoubleStarParentMatching) -> CELRuleDefinition {
+        CELRuleDefinition(
+            id: Self.ruleID,
+            title: "t",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/tmp/**",
+            appliesCondition: nil,
+            evaluation: "DENY",
+            authorizationSessionDuration: Self.sessionDuration,
+            doubleStarParentMatching: doubleStar,
+            tests: []
+        )
+    }
+
+    @Test("a definition stored before the field decodes as all nested directories")
+    func decodesMissingDoubleStarKey() throws {
+        let decoded = try JSONDecoder().decode(CELRuleDefinition.self, from: Data(definitionJSON(doubleStarKey: "").utf8))
+        #expect(decoded.doubleStarParentMatching == .allNestedDirectories)
+    }
+
+    @Test("an all-nested definition encodes with no double-star key")
+    func encodesNoKeyForDefault() throws {
+        let text = try sortedKeysJSON(definition(doubleStar: .allNestedDirectories))
+        #expect(!text.contains("doubleStarParentMatching"))
+    }
+
+    @Test("a stop-at-double-star definition round-trips")
+    func roundTripsStopAtDoubleStar() throws {
+        let original = definition(doubleStar: .stopAtDoubleStar)
+        let text = try sortedKeysJSON(original)
+        let decoded = try JSONDecoder().decode(CELRuleDefinition.self, from: Data(text.utf8))
+        #expect(text.contains(#""doubleStarParentMatching":"stop_at_double_star""#))
+        #expect(decoded.doubleStarParentMatching == .stopAtDoubleStar)
+    }
+
+    @Test("compatibility mode is on only for a double-star path in stop-at mode")
+    func compatibilityMode() {
+        #expect(definition(doubleStar: .stopAtDoubleStar).usesDoubleStarCompatibilityMode)
+        #expect(!definition(doubleStar: .allNestedDirectories).usesDoubleStarCompatibilityMode)
+    }
+
     @Test("MITRE IDs accept T1556 and T1556.003", arguments: ["T1556", "T1556.003"])
     func mitreIDsAcceptValidText(identifier: String) {
         #expect(MITRETechniqueID(identifier)?.identifier == identifier)

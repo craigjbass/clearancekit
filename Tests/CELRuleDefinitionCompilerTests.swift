@@ -40,6 +40,26 @@ struct CELRuleDefinitionCompilerTests {
         #expect(rule.authorizationSessionDuration == Self.sessionDuration)
     }
 
+    @Test("compiled rule carries the definition's double-star mode")
+    func compilerPassesDoubleStarMode() throws {
+        let stopping = CELRuleDefinition(
+            id: UUID(),
+            title: "t",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/etc/**",
+            appliesCondition: nil,
+            evaluation: "DENY",
+            authorizationSessionDuration: Self.sessionDuration,
+            doubleStarParentMatching: .stopAtDoubleStar,
+            tests: []
+        )
+
+        let rule = try CELRuleDefinitionCompiler.compile(stopping, source: .mdm).get()
+
+        #expect(rule.doubleStarParentMatching == .stopAtDoubleStar)
+    }
+
     @Test("records at compile time which process data the condition and evaluation read",
           arguments: [
             (nil, "ALLOW", false, false),

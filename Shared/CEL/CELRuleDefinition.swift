@@ -62,6 +62,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
     let appliesCondition: String?
     let evaluation: String
     let authorizationSessionDuration: TimeInterval
+    let doubleStarParentMatching: DoubleStarParentMatching
     let appliesConditionIssue: CELAppliesConditionIssue?
     let tests: [CELRuleTestCase]
 
@@ -74,6 +75,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         case appliesCondition
         case evaluation
         case authorizationSessionDuration
+        case doubleStarParentMatching
         case appliesConditionIssue
         case tests
     }
@@ -87,6 +89,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         appliesCondition: String?,
         evaluation: String,
         authorizationSessionDuration: TimeInterval,
+        doubleStarParentMatching: DoubleStarParentMatching = .allNestedDirectories,
         tests: [CELRuleTestCase]
     ) {
         self.id = id
@@ -97,6 +100,7 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         self.appliesCondition = appliesCondition
         self.evaluation = evaluation
         self.authorizationSessionDuration = authorizationSessionDuration
+        self.doubleStarParentMatching = doubleStarParentMatching
         self.appliesConditionIssue = nil
         self.tests = tests
     }
@@ -110,8 +114,17 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         self.appliesCondition = definition.appliesCondition
         self.evaluation = definition.evaluation
         self.authorizationSessionDuration = definition.authorizationSessionDuration
+        self.doubleStarParentMatching = definition.doubleStarParentMatching
         self.appliesConditionIssue = appliesConditionIssue
         self.tests = definition.tests
+    }
+
+    var usesDoubleStarCompatibilityMode: Bool {
+        guard patternContainsDoubleStarComponent(appliesPath) else { return false }
+        switch doubleStarParentMatching {
+        case .allNestedDirectories: return false
+        case .stopAtDoubleStar: return true
+        }
     }
 
     func withAppliesConditionIssue(_ issue: CELAppliesConditionIssue) -> CELRuleDefinition {
@@ -128,6 +141,8 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         appliesCondition = try container.decodeIfPresent(String.self, forKey: .appliesCondition)
         evaluation = try container.decode(String.self, forKey: .evaluation)
         authorizationSessionDuration = try container.decode(TimeInterval.self, forKey: .authorizationSessionDuration)
+        // AR-16: a row stored before this field, and an older app or opfilter, send no double-star key.
+        doubleStarParentMatching = try container.decodeIfPresent(DoubleStarParentMatching.self, forKey: .doubleStarParentMatching) ?? .allNestedDirectories
         appliesConditionIssue = try container.decodeIfPresent(CELAppliesConditionIssue.self, forKey: .appliesConditionIssue)
         // AR-16: an older app or opfilter, and a row stored before this field, send no tests key.
         tests = try container.decodeIfPresent([CELRuleTestCase].self, forKey: .tests) ?? []
@@ -143,6 +158,11 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         try container.encodeIfPresent(appliesCondition, forKey: .appliesCondition)
         try container.encode(evaluation, forKey: .evaluation)
         try container.encode(authorizationSessionDuration, forKey: .authorizationSessionDuration)
+        // Rows signed before this field keep their bytes: only the non-default mode is written.
+        switch doubleStarParentMatching {
+        case .allNestedDirectories: break
+        case .stopAtDoubleStar: try container.encode(doubleStarParentMatching, forKey: .doubleStarParentMatching)
+        }
         try container.encodeIfPresent(appliesConditionIssue, forKey: .appliesConditionIssue)
         if !tests.isEmpty {
             try container.encode(tests, forKey: .tests)

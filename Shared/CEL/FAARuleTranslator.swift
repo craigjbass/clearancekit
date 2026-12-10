@@ -9,6 +9,22 @@ enum FAARuleTranslator {
         )
     }
 
+    static func definition(for rule: FAARule) -> CELRuleDefinition {
+        let translation = translate(rule)
+        return CELRuleDefinition(
+            id: rule.id,
+            title: rule.protectedPathPrefix,
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: rule.protectedPathPrefix,
+            appliesCondition: translation.appliesCondition,
+            evaluation: translation.evaluation,
+            authorizationSessionDuration: rule.authorizationSessionDuration,
+            doubleStarParentMatching: rule.doubleStarParentMatching,
+            tests: []
+        )
+    }
+
     static func compile(_ rule: FAARule) -> Result<CELRule, CELError> {
         let translation = translate(rule)
         return compileAppliesCondition(translation.appliesCondition).flatMap { appliesCondition in

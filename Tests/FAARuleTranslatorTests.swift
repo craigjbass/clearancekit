@@ -56,6 +56,29 @@ struct FAARuleTranslatorTests {
         return try program.expression.evaluate(context).get()
     }
 
+    @Test("definition(for:) keeps id, path, duration and double-star mode")
+    func definitionKeepsFields() {
+        let faaRule = FAARule(
+            protectedPathPrefix: "/protected/**",
+            enforceOnWriteOnly: true,
+            authorizationSessionDuration: 120,
+            doubleStarParentMatching: .stopAtDoubleStar
+        )
+
+        let definition = FAARuleTranslator.definition(for: faaRule)
+
+        #expect(definition.id == faaRule.id)
+        #expect(definition.title == "/protected/**")
+        #expect(definition.appliesPath == "/protected/**")
+        #expect(definition.ruleDescription == "")
+        #expect(definition.mitreTechniqueIDs.isEmpty)
+        #expect(definition.appliesCondition == "access == WRITE")
+        #expect(definition.evaluation == FAARuleTranslator.translate(faaRule).evaluation)
+        #expect(definition.authorizationSessionDuration == 120)
+        #expect(definition.doubleStarParentMatching == .stopAtDoubleStar)
+        #expect(definition.tests.isEmpty)
+    }
+
     @Test("enforceOnWriteOnly becomes access == WRITE")
     func enforceOnWriteOnlyBecomesWriteAccessCondition() {
         let writeOnly = FAARuleTranslator.translate(rule(enforceOnWriteOnly: true))

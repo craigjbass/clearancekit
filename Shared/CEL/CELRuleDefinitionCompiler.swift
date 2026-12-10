@@ -42,7 +42,7 @@ enum CELRuleDefinitionCompiler {
                         source: source,
                         title: definition.title,
                         appliesPath: definition.appliesPath,
-                        doubleStarParentMatching: .allNestedDirectories,
+                        doubleStarParentMatching: definition.doubleStarParentMatching,
                         appliesCondition: appliesCondition,
                         evaluation: evaluation,
                         authorizationSessionDuration: definition.authorizationSessionDuration

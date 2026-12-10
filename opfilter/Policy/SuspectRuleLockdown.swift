@@ -37,6 +37,7 @@ extension CELRuleDefinition {
             appliesCondition: nil,
             evaluation: Self.denyEveryAccess,
             authorizationSessionDuration: authorizationSessionDuration,
+            doubleStarParentMatching: doubleStarParentMatching,
             tests: tests
         )
     }
