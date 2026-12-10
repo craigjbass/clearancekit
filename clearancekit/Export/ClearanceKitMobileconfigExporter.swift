@@ -15,7 +15,7 @@ import Foundation
 enum ClearanceKitMobileconfigExporter {
 
     static func export(
-        rules: [FAARule],
+        rules: [CELRuleDefinition],
         protections: [AppProtection],
         jailRules: [JailRule],
         allowlistEntries: [AllowlistEntry],
@@ -24,7 +24,7 @@ enum ClearanceKitMobileconfigExporter {
         var settings: [String: Any] = [:]
 
         if !rules.isEmpty {
-            settings["FAAPolicy"] = rules.map(faaRuleDict)
+            settings["CELRules"] = rules.map(celRuleDict)
         }
         if !protections.isEmpty {
             settings["AppProtections"] = protections.map(appProtectionDict)
@@ -71,31 +71,27 @@ enum ClearanceKitMobileconfigExporter {
 
     // MARK: - Dict builders
 
-    private static func faaRuleDict(_ rule: FAARule) -> [String: Any] {
+    // Keys match opfilter/Policy/ManagedCELRuleParser.swift.
+    private static func celRuleDict(_ rule: CELRuleDefinition) -> [String: Any] {
         var dict: [String: Any] = [
             "ID": rule.id.uuidString,
-            "ProtectedPathPrefix": rule.protectedPathPrefix,
+            "Title": rule.title,
+            "AppliesPath": rule.appliesPath,
+            "Evaluate": rule.evaluation,
+            "AuthorizationSessionSeconds": rule.authorizationSessionDuration,
         ]
-        if !rule.allowedProcessPaths.isEmpty {
-            dict["AllowedProcessPaths"] = rule.allowedProcessPaths
+        if !rule.ruleDescription.isEmpty {
+            dict["Description"] = rule.ruleDescription
         }
-        if !rule.allowedSignatures.isEmpty {
-            dict["AllowedSignatures"] = rule.allowedSignatures.map { "\($0.teamID):\($0.signingID)" }
+        if !rule.mitreTechniqueIDs.isEmpty {
+            dict["MITRE"] = rule.mitreTechniqueIDs.map(\.identifier)
         }
-        if !rule.allowedAncestorProcessPaths.isEmpty {
-            dict["AllowedAncestorProcessPaths"] = rule.allowedAncestorProcessPaths
+        if let appliesCondition = rule.appliesCondition {
+            dict["AppliesWhen"] = appliesCondition
         }
-        if !rule.allowedAncestorSignatures.isEmpty {
-            dict["AllowedAncestorSignatures"] = rule.allowedAncestorSignatures.map { "\($0.teamID):\($0.signingID)" }
-        }
-        if rule.enforceOnWriteOnly {
-            dict["EnforceOnWriteOnly"] = true
-        }
-        if rule.doubleStarParentMatching != .implied(by: rule.protectedPathPrefix) {
-            dict["DoubleStarParentMatching"] = rule.doubleStarParentMatching.rawValue
-        }
-        if rule.responsibleProcessChecks != defaultResponsibleProcessChecks {
-            dict["ResponsibleProcessChecks"] = rule.responsibleProcessChecks.map { "\($0.teamID):\($0.signingID)" }
+        switch rule.doubleStarParentMatching {
+        case .allNestedDirectories: break
+        case .stopAtDoubleStar: dict["DoubleStarParentMatching"] = rule.doubleStarParentMatching.rawValue
         }
         return dict
     }

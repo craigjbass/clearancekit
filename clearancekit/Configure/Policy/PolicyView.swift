@@ -16,6 +16,7 @@ struct PolicyView: View {
     @State private var isAddingFormRule = false
     @State private var readOnlyRule: ReadOnlyRuleItem? = nil
     @State private var importPreview: ImportPreviewItem? = nil
+    @State private var isExporting = false
     @State private var importError: String? = nil
     @State private var encodeFailureMessage: String? = nil
     @State private var formWriteError: Error? = nil
@@ -65,10 +66,15 @@ struct PolicyView: View {
         }
         .sheet(item: $importPreview) { preview in
             PolicyImportView(rules: preview.rules) { rules in
-                try await policyStore.addAll(rules.map(FAARuleTranslator.definition(for:)), reason: "Import policy rules")
+                try await policyStore.addAll(rules, reason: "Import policy rules")
                 importPreview = nil
             } onDismiss: {
                 importPreview = nil
+            }
+        }
+        .sheet(isPresented: $isExporting) {
+            PolicyExportView(rules: policyStore.userRules) {
+                isExporting = false
             }
         }
         .alert("Import Failed", isPresented: Binding(
@@ -100,6 +106,8 @@ struct PolicyView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Button("Export Rules…") { isExporting = true }
+                .disabled(!isRuleListReceived || policyStore.userRules.isEmpty)
             Button("Import Rules…") { openImportPanel() }
                 .disabled(!isRuleListReceived)
             Button("New Rule from Form") { isAddingFormRule = true }
@@ -288,7 +296,7 @@ private struct ReadOnlyRuleItem: Identifiable {
 
 private struct ImportPreviewItem: Identifiable {
     let id = UUID()
-    let rules: [FAARule]
+    let rules: [CELRuleDefinition]
 }
 
 // MARK: - RuleRow

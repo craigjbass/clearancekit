@@ -6,11 +6,11 @@
 import SwiftUI
 
 struct PolicyImportView: View {
-    let rules: [FAARule]
+    let rules: [CELRuleDefinition]
     @State private var isImporting = false
     @State private var importError: String?
     @StateObject private var riskGate = AllowRiskGate()
-    let onImport: ([FAARule]) async throws -> Void
+    let onImport: ([CELRuleDefinition]) async throws -> Void
     let onDismiss: () -> Void
 
     var body: some View {
@@ -46,15 +46,16 @@ struct PolicyImportView: View {
 
     private var rulesPreviewList: some View {
         List {
-            ForEach(rules) { rule in
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(rule.protectedPathPrefix)
-                        .font(.system(.body, design: .monospaced))
+            ForEach(rules, id: \.id) { rule in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(rule.title)
                         .fontWeight(.semibold)
-                    CriterionGroup("Allowed signatures", rule.allowedSignatures.map(\.description))
-                    CriterionGroup("Allowed process paths", rule.allowedProcessPaths)
-                    CriterionGroup("Allowed ancestor signatures", rule.allowedAncestorSignatures.map(\.description))
-                    CriterionGroup("Allowed ancestor paths", rule.allowedAncestorProcessPaths)
+                    Text(rule.appliesPath)
+                        .font(.system(.body, design: .monospaced))
+                    Text(rule.evaluation)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
                 }
                 .padding(.vertical, 4)
             }

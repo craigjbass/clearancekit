@@ -11,7 +11,7 @@ struct PolicyExportDocumentTests {
 
     private let exportTime = Date(timeIntervalSince1970: 1_767_225_600)
 
-    private let sampleRule = FAARule(
+    private let sampleLegacyRule = FAARule(
         protectedPathPrefix: "/Users/*/Documents",
         source: .user,
         allowedProcessPaths: ["/usr/bin/example"],
@@ -20,17 +20,32 @@ struct PolicyExportDocumentTests {
         allowedAncestorSignatures: []
     )
 
+    private var sampleRule: CELRuleDefinition {
+        FAARuleTranslator.definition(for: sampleLegacyRule)
+    }
+
+    private func isolatedRule(path: String) -> CELRuleDefinition {
+        CELRuleDefinition(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!,
+            title: "Sample",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: path,
+            appliesCondition: nil,
+            evaluation: "DENY",
+            authorizationSessionDuration: 300,
+            tests: []
+        )
+    }
+
     @Test("round-trip encode and decode preserves rules")
     func roundTripPreservesRules() throws {
         let document = PolicyExportDocument(rules: [sampleRule], exportedAt: exportTime)
         let data = try PolicyExportDocument.encode(document)
         let decoded = try PolicyExportDocument.decode(from: data)
 
-        #expect(decoded.schemaVersion == 1)
-        #expect(decoded.rules.count == 1)
-        #expect(decoded.rules[0].protectedPathPrefix == sampleRule.protectedPathPrefix)
-        #expect(decoded.rules[0].allowedProcessPaths == sampleRule.allowedProcessPaths)
-        #expect(decoded.rules[0].allowedSignatures == sampleRule.allowedSignatures)
+        #expect(decoded.schemaVersion == 2)
+        #expect(decoded.rules == [sampleRule])
     }
 
     @Test("encodes to valid JSON")
@@ -40,9 +55,59 @@ struct PolicyExportDocumentTests {
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
 
         #expect(json != nil)
-        #expect(json?["schemaVersion"] as? Int == 1)
+        #expect(json?["schemaVersion"] as? Int == 2)
         #expect(json?["exportedAt"] != nil)
         #expect((json?["rules"] as? [[String: Any]])?.count == 1)
+    }
+
+    @Test("version 2 keys are pinned")
+    func version2KeysArePinned() throws {
+        let document = PolicyExportDocument(rules: [isolatedRule(path: "/tmp/pinned")], exportedAt: exportTime)
+        let data = try PolicyExportDocument.encode(document)
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rules = try #require(json["rules"] as? [[String: Any]])
+
+        #expect(Set(json.keys) == ["schemaVersion", "exportedAt", "rules"])
+        #expect(Set(rules[0].keys) == [
+            "id", "title", "ruleDescription", "mitreTechniqueIDs", "appliesPath",
+            "evaluation", "authorizationSessionDuration",
+        ])
+    }
+
+    @Test("version 2 stop-at-double-star mode is written under its key")
+    func version2StopAtDoubleStarKey() throws {
+        let rule = CELRuleDefinition(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AB")!,
+            title: "Sample", ruleDescription: "", mitreTechniqueIDs: [],
+            appliesPath: "/tmp/**", appliesCondition: "true", evaluation: "DENY",
+            authorizationSessionDuration: 300, doubleStarParentMatching: .stopAtDoubleStar, tests: []
+        )
+        let data = try PolicyExportDocument.encode(PolicyExportDocument(rules: [rule], exportedAt: exportTime))
+        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rules = try #require(json["rules"] as? [[String: Any]])
+
+        #expect(rules[0]["doubleStarParentMatching"] as? String == "stop_at_double_star")
+        #expect(rules[0]["appliesCondition"] as? String == "true")
+    }
+
+    @Test("version 1 document imports as CEL definitions")
+    func version1DocumentImportsAsCELDefinitions() throws {
+        let legacyDocument = LegacyDocument(schemaVersion: 1, exportedAt: exportTime, rules: [sampleLegacyRule])
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let data = try encoder.encode(legacyDocument)
+
+        let decoded = try PolicyExportDocument.decode(from: data)
+
+        #expect(decoded.rules == [FAARuleTranslator.definition(for: sampleLegacyRule)])
+    }
+
+    @Test("an unknown schema version is a reported decode error")
+    func unknownSchemaVersionIsReported() {
+        let futureDocument = Data(#"{"schemaVersion":3,"exportedAt":"2026-01-01T00:00:00Z","rules":[]}"#.utf8)
+        #expect(throws: PolicyExportDecodeError.unsupportedSchemaVersion(3)) {
+            try PolicyExportDocument.decode(from: futureDocument)
+        }
     }
 
     @Test("encodes the export time that the caller passes in")
@@ -56,7 +121,7 @@ struct PolicyExportDocumentTests {
 
     @Test("decode fails when exportedAt is absent")
     func decodeFailsWithoutExportedAt() {
-        let documentWithoutExportTime = Data(#"{"schemaVersion":1,"rules":[]}"#.utf8)
+        let documentWithoutExportTime = Data(#"{"schemaVersion":2,"rules":[]}"#.utf8)
         #expect(throws: DecodingError.self) {
             try PolicyExportDocument.decode(from: documentWithoutExportTime)
         }
@@ -70,25 +135,6 @@ struct PolicyExportDocumentTests {
         }
     }
 
-    @Test("encodes and decodes multiple rules")
-    func multipleRulesRoundTrip() throws {
-        let rules = [
-            sampleRule,
-            FAARule(
-                protectedPathPrefix: "/etc/hosts",
-                source: .user,
-                allowedSignatures: [ProcessSignature(teamID: appleTeamID, signingID: "*")]
-            )
-        ]
-        let document = PolicyExportDocument(rules: rules, exportedAt: exportTime)
-        let data = try PolicyExportDocument.encode(document)
-        let decoded = try PolicyExportDocument.decode(from: data)
-
-        #expect(decoded.rules.count == 2)
-        #expect(decoded.rules[0].protectedPathPrefix == "/Users/*/Documents")
-        #expect(decoded.rules[1].protectedPathPrefix == "/etc/hosts")
-    }
-
     @Test("empty rules list round-trips correctly")
     func emptyRulesRoundTrip() throws {
         let document = PolicyExportDocument(rules: [], exportedAt: exportTime)
@@ -98,29 +144,8 @@ struct PolicyExportDocumentTests {
         #expect(decoded.rules.isEmpty)
     }
 
-    @Test("enforceOnWriteOnly defaults to false")
-    func enforceOnWriteOnlyDefault() {
-        let rule = FAARule(protectedPathPrefix: "/tmp")
-        #expect(rule.enforceOnWriteOnly == false)
-    }
-
-    @Test("enforceOnWriteOnly round-trips when true")
-    func enforceOnWriteOnlyRoundTrip() throws {
-        let rule = FAARule(
-            protectedPathPrefix: "/etc/pam.d",
-            allowedSignatures: [ProcessSignature(teamID: appleTeamID, signingID: "com.apple.opendirectoryd")],
-            enforceOnWriteOnly: true
-        )
-        let document = PolicyExportDocument(rules: [rule], exportedAt: exportTime)
-        let data = try PolicyExportDocument.encode(document)
-        let decoded = try PolicyExportDocument.decode(from: data)
-
-        #expect(decoded.rules.count == 1)
-        #expect(decoded.rules[0].enforceOnWriteOnly == true)
-    }
-
-    @Test("decoding a document without enforceOnWriteOnly defaults to false")
-    func decodeWithoutEnforceOnWriteOnly() throws {
+    @Test("version 1 document without enforceOnWriteOnly imports")
+    func version1WithoutEnforceOnWriteOnlyImports() throws {
         let legacyJSON = """
         {
             "schemaVersion": 1,
@@ -138,10 +163,15 @@ struct PolicyExportDocumentTests {
             ]
         }
         """
-        let data = Data(legacyJSON.utf8)
-        let decoded = try PolicyExportDocument.decode(from: data)
+        let decoded = try PolicyExportDocument.decode(from: Data(legacyJSON.utf8))
 
         #expect(decoded.rules.count == 1)
-        #expect(decoded.rules[0].enforceOnWriteOnly == false)
+        #expect(decoded.rules[0].appliesPath == "/legacy")
+    }
+
+    private struct LegacyDocument: Encodable {
+        let schemaVersion: Int
+        let exportedAt: Date
+        let rules: [FAARule]
     }
 }

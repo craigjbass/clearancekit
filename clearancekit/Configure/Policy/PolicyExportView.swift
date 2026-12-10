@@ -8,18 +8,18 @@ import AppKit
 import UniformTypeIdentifiers
 
 struct PolicyExportView: View {
-    let availableRules: [FAARule]
+    let availableRules: [CELRuleDefinition]
     @State private var selectedRuleIDs: Set<UUID>
     @State private var exportError: String?
     let onDismiss: () -> Void
 
-    init(rules: [FAARule], onDismiss: @escaping () -> Void) {
+    init(rules: [CELRuleDefinition], onDismiss: @escaping () -> Void) {
         self.availableRules = rules
         self._selectedRuleIDs = State(initialValue: Set(rules.map(\.id)))
         self.onDismiss = onDismiss
     }
 
-    private var selectedRules: [FAARule] {
+    private var selectedRules: [CELRuleDefinition] {
         availableRules.filter { selectedRuleIDs.contains($0.id) }
     }
 
@@ -55,35 +55,22 @@ struct PolicyExportView: View {
 
     private var ruleSelectionList: some View {
         List {
-            ForEach(availableRules) { rule in
+            ForEach(availableRules, id: \.id) { rule in
                 HStack(alignment: .top, spacing: 10) {
                     Toggle(isOn: selectionBinding(for: rule.id)) { EmptyView() }
                         .labelsHidden()
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(rule.protectedPathPrefix)
-                            .font(.system(.body, design: .monospaced))
+                        Text(rule.title)
                             .fontWeight(.semibold)
-                        ruleDetails(for: rule)
+                        Text(rule.appliesPath)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
             }
         }
         .listStyle(.inset)
-    }
-
-    @ViewBuilder
-    private func ruleDetails(for rule: FAARule) -> some View {
-        if !rule.allowedSignatures.isEmpty {
-            Text(rule.allowedSignatures.map(\.description).joined(separator: ", "))
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
-        }
-        if !rule.allowedProcessPaths.isEmpty {
-            Text(rule.allowedProcessPaths.joined(separator: ", "))
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
-        }
     }
 
     private func selectionBinding(for ruleID: UUID) -> Binding<Bool> {

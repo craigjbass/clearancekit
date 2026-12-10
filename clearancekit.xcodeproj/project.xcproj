@@ -50,7 +50,6 @@
             "Configure/Policy/RuleEditView.swift",
             "Configure/ProcessPickerView.swift",
             "Export/ClearanceKitExportView.swift",
-            "Export/ClearanceKitMobileconfigExporter.swift",
             "Export/ExportStepIndicator.swift",
             "MCP/MCPAgentsView.swift",
             "MCP/MCPEventTools.swift",

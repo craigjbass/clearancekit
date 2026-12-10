@@ -7,7 +7,7 @@ import SwiftUI
 import AppKit
 
 private enum ClearanceKitExportStep: Int, ExportStep {
-    case policy      = 1  // FAA rules + App Protections
+    case policy      = 1  // CEL rules + App Protections
     case enforcement = 2  // Jail rules + Allowlist
     case review      = 3  // Summary + Export
 
@@ -21,11 +21,14 @@ private enum ClearanceKitExportStep: Int, ExportStep {
 }
 
 struct ClearanceKitExportView: View {
+    @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var protectionStore: AppProtectionStore
     @EnvironmentObject private var jailStore: JailStore
     @EnvironmentObject private var allowlistStore: AllowlistStore
 
     // Policy step toggles
+    @State private var includeUserRules           = true
+    @State private var includeManagedRules        = false
     @State private var includeUserProtections     = true
     @State private var includeManagedProtections  = false
 
@@ -63,6 +66,10 @@ struct ClearanceKitExportView: View {
     // Step 1 — Policy rules and App Protections
     private var policyStep: some View {
         VStack(alignment: .leading, spacing: 0) {
+            sectionHeader("Rules")
+            sourceRow(label: "User Rules",      count: policyStore.userRules.count,    isOn: $includeUserRules)
+            Divider().padding(.leading)
+            sourceRow(label: "Managed Rules",   count: policyStore.managedRules.count, isOn: $includeManagedRules)
             sectionHeader("App Protections")
             sourceRow(label: "User Protections",      count: protectionStore.protections.count,     isOn: $includeUserProtections)
             Divider().padding(.leading)
@@ -99,6 +106,7 @@ struct ClearanceKitExportView: View {
                         .font(.headline)
                 }
 
+                reviewRow(label: "Rules",            count: exportedRules.count,           icon: "list.bullet.rectangle")
                 reviewRow(label: "App Protections", count: exportedProtections.count,      icon: "lock.app.dashed")
                 reviewRow(label: "Jail Rules",       count: exportedJailRules.count,       icon: "lock.rectangle.on.rectangle")
                 reviewRow(label: "Allowlist",                 count: exportedAllowlistEntries.count,         icon: "checkmark.shield")
@@ -111,7 +119,7 @@ struct ClearanceKitExportView: View {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                    Text("\(detachedProtectionCount) App Protection\(detachedProtectionCount == 1 ? "" : "s") reference rule IDs not included in the exported policy. Add the corresponding rule groups on the Policy step or the protections will reference missing rules.")
+                    Text("\(detachedProtectionCount) App Protection\(detachedProtectionCount == 1 ? "" : "s") reference rule IDs not included in the exported policy. Include the matching rules on the Policy step or the protections reference missing rules.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -197,6 +205,13 @@ struct ClearanceKitExportView: View {
 
     // MARK: - Derived export sets
 
+    private var exportedRules: [CELRuleDefinition] {
+        var rules: [CELRuleDefinition] = []
+        if includeUserRules    { rules += policyStore.userRules }
+        if includeManagedRules { rules += policyStore.managedRules }
+        return rules
+    }
+
     private var exportedProtections: [AppProtection] {
         var protections: [AppProtection] = []
         if includeUserProtections    { protections += protectionStore.protections }
@@ -220,14 +235,14 @@ struct ClearanceKitExportView: View {
     }
 
     private var totalItems: Int {
-        exportedProtections.count + exportedJailRules.count
+        exportedRules.count + exportedProtections.count + exportedJailRules.count
             + exportedAllowlistEntries.count + exportedAncestorAllowlistEntries.count
     }
 
-    /// Number of exported AppProtections that reference at least one rule. No rule is exported
-    /// until the export writes CEL rules (#207 Task 5b), so each of these references a missing rule.
+    /// Number of exported AppProtections that reference a rule ID that is not in the exported rules.
     private var detachedProtectionCount: Int {
-        exportedProtections.filter { !$0.ruleIDs.isEmpty }.count
+        let exportedRuleIDs = Set(exportedRules.map(\.id))
+        return exportedProtections.filter { !exportedRuleIDs.isSuperset(of: $0.ruleIDs) }.count
     }
 
     // MARK: - Navigation
@@ -261,7 +276,7 @@ struct ClearanceKitExportView: View {
 
         do {
             let data = try ClearanceKitMobileconfigExporter.export(
-                rules: [],
+                rules: exportedRules,
                 protections: exportedProtections,
                 jailRules: exportedJailRules,
                 allowlistEntries: exportedAllowlistEntries,
