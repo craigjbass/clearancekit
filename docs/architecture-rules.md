@@ -130,8 +130,8 @@ One test asserts the exact set of tool names in `tools/list` and that dispatch a
 Check: add a dummy tool name; the test fails. `MCPTools.swift` is not in the test target today: first move the tool-name list to a file that the test target compiles.
 
 **AR-22 — MCP-only constraints are a named, tested list.** (DWA 27 §1)
-Where MCP behaviour differs from GUI behaviour, name each difference and test it. The differences today: allow-risk acknowledgement by a parameter flag instead of a dialog; update and remove only on user rules; Touch ID at `initialize`. For the quiet list: a wildcard signature is refused; a request names exactly one target; `process_path` is absolute; a process that an entry already quiets is refused; remove only on user entries.
-Check: `Tests/MCPRuleChangeTests.swift`, `Tests/MCPAllowRiskGateTests.swift` and `Tests/MCPQuietListChangeTests.swift` cover each constraint.
+Where MCP behaviour differs from GUI behaviour, name each difference and test it. The differences today: allow-risk acknowledgement by a parameter flag instead of a dialog; update and remove only on user rules; Touch ID at `initialize`. For the quiet list: a wildcard signature is refused; a request names exactly one target; `process_path` is absolute; a process that an entry already quiets is refused; remove only on user entries; an empty team ID in `signature` becomes the Apple team ID.
+Check: `Tests/MCPOnlyConstraintsTests.swift`, `Tests/MCPAllowRiskGateTests.swift`, `Tests/MCPQuietListChangeTests.swift` and `Tests/MCPArgumentsTests.swift` cover each constraint.
 
 **AR-23 — Cap MCP results and state the count.** (DWA 27 §3)
 List tools return a bounded result with the total and the number left out. A caller-supplied `limit` is validated against a named range; a value outside it is a declared error, never a trap. No secret, signature material or key data in a result or error. The socket stays owner-only (`0600`).
