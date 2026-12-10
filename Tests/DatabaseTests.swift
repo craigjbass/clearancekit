@@ -177,7 +177,7 @@ struct DatabaseTests {
         let database = fixture.openDatabase()
         let rules = [makeRule(prefix: "/a"), makeRule(prefix: "/b")]
 
-        database.saveUserRules(rules)
+        database.seedUserRules(rules)
         let reopened = fixture.openDatabase()
 
         let result = reopened.loadUserRulesResult()
@@ -190,7 +190,7 @@ struct DatabaseTests {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
-        database.saveUserRules([makeRule(prefix: "/a")])
+        database.seedUserRules([makeRule(prefix: "/a")])
 
         database.execute("UPDATE user_rules SET allowed_process_paths = '[\"/tmp/evil\"]'")
 
@@ -202,7 +202,7 @@ struct DatabaseTests {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
-        database.saveUserRules([makeRule()])
+        database.seedUserRules([makeRule()])
 
         fixture.ratchetStore.replaceStoredEpoch(.found(99), forTable: "user_rules")
 
@@ -214,7 +214,7 @@ struct DatabaseTests {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
-        database.saveUserRules([makeRule()])
+        database.seedUserRules([makeRule()])
 
         fixture.ratchetStore.replaceStoredEpoch(.unreadable(errSecInteractionNotAllowed), forTable: "user_rules")
 
@@ -227,7 +227,7 @@ struct DatabaseTests {
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
 
-        database.saveUserRules([makeRule()])
+        database.seedUserRules([makeRule()])
 
         let diskEpoch = storedEpoch(database, table: "user_rules")
         #expect(diskEpoch != nil)
@@ -240,11 +240,11 @@ struct DatabaseTests {
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
         let original = [makeRule(prefix: "/original")]
-        database.saveUserRules(original)
+        database.seedUserRules(original)
         let epochBefore = fixture.ratchetStore.epoch(forTable: "user_rules")
 
         fixture.signingKey.failSigning()
-        database.saveUserRules([makeRule(prefix: "/replacement")])
+        database.seedUserRules([makeRule(prefix: "/replacement")])
 
         #expect(loadedRows(database.loadUserRulesResult()) == original)
         #expect(fixture.ratchetStore.epoch(forTable: "user_rules") == epochBefore)
@@ -302,7 +302,7 @@ struct DatabaseTests {
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
         let rules = [makeRule()]
-        database.saveUserRules(rules)
+        database.seedUserRules(rules)
 
         database.execute("DELETE FROM data_signatures WHERE table_name = 'user_rules'")
         let result = fixture.openDatabase().loadUserRulesResult()
@@ -393,7 +393,7 @@ struct DatabaseTests {
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
         let originalRules = [makeRule(prefix: "/original")]
-        database.saveUserRules(originalRules)
+        database.seedUserRules(originalRules)
 
         fixture.signingKey.failSigning(afterSuccessfulSignatures: 1)
         database.saveSignatureIssueResolution(SignatureIssueResolution(
@@ -418,7 +418,7 @@ struct DatabaseTests {
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
         let keptRules = [makeRule(prefix: "/kept")]
-        database.saveUserRules(keptRules)
+        database.seedUserRules(keptRules)
         let jailRules = [JailRule(id: UUID(), name: "Jail", source: .user, jailedSignature: ProcessSignature(teamID: "TEAM123456", signingID: "com.example.d"), allowedPathPrefixes: ["/tmp"])]
         let updaters = [BundleUpdaterSignature(id: UUID(), teamID: "TEAM123456", signingID: "com.example.updater")]
         database.execute("INSERT INTO user_disabled_baseline_allowlist (signing_id) VALUES ('com.apple.suspect')")
@@ -452,7 +452,7 @@ struct DatabaseTests {
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
         let rules = [makeRule()]
-        database.saveUserRules(rules)
+        database.seedUserRules(rules)
         database.execute("DELETE FROM data_signatures WHERE table_name = 'user_rules'")
 
         database.saveSignatureIssueResolution(SignatureIssueResolution(
@@ -483,6 +483,45 @@ struct DatabaseTests {
         let result = reopened.loadUserCELRulesResult()
         #expect(isOK(result))
         #expect(loadedRows(result) == rules)
+    }
+
+    @Test("saveUserRuleMigration empties user_rules and signs user_cel_rules")
+    func saveUserRuleMigrationEmptiesUserRulesAndSignsCELRules() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.seedUserRules([makeRule(prefix: "/a"), makeRule(prefix: "/b")])
+        database.saveUserCELRules([makeCELRule(title: "Existing")])
+        let migrated = [makeCELRule(title: "Migrated"), makeCELRule(title: "Existing after")]
+
+        database.saveUserRuleMigration(migrated)
+        let reopened = fixture.openDatabase()
+
+        let userRules = reopened.loadUserRulesResult()
+        let celRules = reopened.loadUserCELRulesResult()
+        #expect(isOK(userRules))
+        #expect(loadedRows(userRules) == [])
+        #expect(isOK(celRules))
+        #expect(loadedRows(celRules) == migrated)
+    }
+
+    @Test("a signing failure in saveUserRuleMigration keeps both tables")
+    func saveUserRuleMigrationSigningFailureKeepsBothTables() {
+        let fixture = DatabaseFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let userRules = [makeRule(prefix: "/a")]
+        let celRules = [makeCELRule(title: "Existing")]
+        database.seedUserRules(userRules)
+        database.saveUserCELRules(celRules)
+
+        fixture.signingKey.failSigning(afterSuccessfulSignatures: 1)
+        database.saveUserRuleMigration([makeCELRule(title: "Migrated")])
+
+        #expect(loadedRows(database.loadUserRulesResult()) == userRules)
+        #expect(isOK(database.loadUserRulesResult()))
+        #expect(loadedRows(database.loadUserCELRulesResult()) == celRules)
+        #expect(isOK(database.loadUserCELRulesResult()))
     }
 
     @Test("a CEL rule with test cases saves and loads with a valid signature")
@@ -594,7 +633,7 @@ struct DatabaseTests {
         let flags = [FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true)]
         let updaters = [BundleUpdaterSignature(id: UUID(), teamID: "TEAM123456", signingID: "com.example.updater")]
         let disabledBaseline = ["com.apple.a"]
-        database.saveUserRules(rules)
+        database.seedUserRules(rules)
         database.saveUserAllowlist(allowlist)
         database.saveUserAncestorAllowlist(ancestors)
         database.saveUserQuietList(quietList)

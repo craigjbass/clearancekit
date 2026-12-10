@@ -156,6 +156,17 @@ let policyRepository = PolicyRepository(
 )
 policyRepositoryReference.withLock { $0 = policyRepository }
 
+// The stored user rules move to the CEL rule table before the first policy
+// build, so the first policy already enforces them as CEL rules (#207).
+switch policyRepository.migrateUserRulesToCEL() {
+case .nothingToMigrate:
+    compositionLogger.notice("User rule migration: no user_rules row to move to user_cel_rules")
+case .migrated(let count):
+    compositionLogger.notice("User rule migration: moved \(count, privacy: .public) user_rules row(s) to user_cel_rules")
+case .waitingForSignatureResolution:
+    compositionLogger.warning("User rule migration: waiting — a user rule table is suspect, so the rows move when the signature issue is resolved")
+}
+
 let postRespondHandler: PostRespondHandler = PostRespondHandler(
     quietListProvider: { policyRepository.mergedQuietList() },
     auditLogger: AuditLogger(accountNames: .system),

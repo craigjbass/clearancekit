@@ -310,34 +310,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
         logger.error("XPCServer: \(operation, privacy: .public) rejected — the server is not configured yet")
     }
 
-    // MARK: - Rule mutations
-
-    fileprivate func applyAddRule(_ rule: FAARule) -> ServerMutationOutcome {
-        guard let context else { return notConfigured("applyAddRule") }
-        let outcome = ServerMutationOutcome(ruleSave: context.policyRepository.addRule(rule))
-        guard outcome == .applied else { return outcome }
-        applyPolicyToFilter()
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
-        return .applied
-    }
-
-    fileprivate func applyUpdateRule(_ rule: FAARule) -> ServerMutationOutcome {
-        guard let context else { return notConfigured("applyUpdateRule") }
-        let outcome = ServerMutationOutcome(ruleSave: context.policyRepository.updateRule(rule))
-        guard outcome == .applied else { return outcome }
-        applyPolicyToFilter()
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
-        return .applied
-    }
-
-    fileprivate func applyRemoveRule(ruleID: UUID) -> ServerMutationOutcome {
-        guard let context else { return notConfigured("applyRemoveRule") }
-        context.policyRepository.removeRule(ruleID: ruleID)
-        applyPolicyToFilter()
-        broadcaster.broadcastToAllClients { $0.userRulesUpdated(context.policyRepository.encodedUserRules()) }
-        return .applied
-    }
-
     // MARK: - CEL rule mutations
 
     fileprivate func applyAddCELRule(_ definition: CELRuleDefinition) -> CELRuleSaveOutcome {
@@ -860,36 +832,23 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         reply(BuildInfo.gitHash as NSString)
     }
 
+    // The user rules are CEL rules, so opfilter refuses the FAARule writes.
+    // The selectors stay for apps of an earlier version (AR-16).
     func addRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void) {
-        guard let server,
-              let rule = XPCPayloadDecoder.decode(FAARule.self, from: ruleData, operation: "addRule") else {
-            reply(false)
-            return
-        }
-        server.serverQueue.async {
-            let outcome = server.applyAddRule(rule)
-            reply(outcome.xpcReply)
-        }
+        refuseFAARuleWrite("addRule", reply: reply)
     }
 
     func updateRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void) {
-        guard let server,
-              let rule = XPCPayloadDecoder.decode(FAARule.self, from: ruleData, operation: "updateRule") else {
-            reply(false)
-            return
-        }
-        server.serverQueue.async {
-            let outcome = server.applyUpdateRule(rule)
-            reply(outcome.xpcReply)
-        }
+        refuseFAARuleWrite("updateRule", reply: reply)
     }
 
     func removeRule(_ ruleID: NSUUID, withReply reply: @escaping (Bool) -> Void) {
-        guard let server else { reply(false); return }
-        server.serverQueue.async {
-            let outcome = server.applyRemoveRule(ruleID: ruleID as UUID)
-            reply(outcome.xpcReply)
-        }
+        refuseFAARuleWrite("removeRule", reply: reply)
+    }
+
+    private func refuseFAARuleWrite(_ operation: String, reply: (Bool) -> Void) {
+        logger.error("XPCServer: \(operation, privacy: .public) refused — user rules are CEL rules now, use the CEL rule operations")
+        reply(false)
     }
 
     func addCELRule(_ definition: NSData, withReply reply: @escaping (CELRuleSaveOutcome) -> Void) {

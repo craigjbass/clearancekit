@@ -237,8 +237,13 @@ final class Database {
         return loadResult(.userRules, rows: rules, content: canonicalJSON(rules, id: \.id))
     }
 
-    func saveUserRules(_ rules: [FAARule]) {
-        replace(.userRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertRule) }
+    /// One transaction: `user_rules` becomes empty and `user_cel_rules` holds
+    /// the migrated rows. Both tables get a new signature, or neither does.
+    func saveUserRuleMigration(_ celRules: [CELRuleDefinition]) {
+        inTransaction { () throws(SignedWriteFailure) in
+            try replaceRows(of: .userRules, content: canonicalJSON([FAARule](), id: \.id)) {}
+            try replaceRows(of: .userCELRules, content: canonicalJSON(celRules, id: \.id)) { celRules.forEach(insertCELRule) }
+        }
     }
 
     private func readUserRules() -> [FAARule] {

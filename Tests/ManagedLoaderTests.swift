@@ -785,7 +785,7 @@ private final class FakeEmptyDatabase: PolicyDatabaseProtocol {
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { .ok([]) }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { .ok([]) }
 
-    func saveUserRules(_ rules: [FAARule]) { recordUnexpectedSave("user_rules") }
+    func saveUserRuleMigration(_ celRules: [CELRuleDefinition]) { recordUnexpectedSave("user rule migration") }
     func saveUserAllowlist(_ entries: [AllowlistEntry]) { recordUnexpectedSave("user_allowlist") }
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { recordUnexpectedSave("user_ancestor_allowlist") }
     func saveUserQuietList(_ entries: [QuietListEntry]) { recordUnexpectedSave("user_quiet_list") }

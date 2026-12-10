@@ -185,7 +185,7 @@ struct DatabaseSigningKeyAclMigrationTests {
     func keychainItemsOfAnotherBuildAreReplaced() {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
-        fixture.openDatabase().saveUserRules([makeRule()])
+        fixture.openDatabase().seedUserRules([makeRule()])
         fixture.keyMigration.simulateItemsOfAnotherBuild(status: errSecInteractionNotAllowed)
 
         _ = fixture.openDatabase()
@@ -198,7 +198,7 @@ struct DatabaseSigningKeyAclMigrationTests {
     func keychainItemsOfAnotherBuildHaveTheirEpochsRemoved() {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
-        fixture.openDatabase().saveUserRules([makeRule()])
+        fixture.openDatabase().seedUserRules([makeRule()])
         fixture.ratchetStore.replaceStoredEpoch(.unreadable(errSecInteractionNotAllowed), forTable: "user_rules")
         fixture.keyMigration.simulateItemsOfAnotherBuild(status: errSecInteractionNotAllowed)
 
@@ -212,7 +212,7 @@ struct DatabaseSigningKeyAclMigrationTests {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
-        database.saveUserRules([makeRule()])
+        database.seedUserRules([makeRule()])
         database.saveUserAllowlist([])
         let rowsBefore = storedSignatureRows(database)
         fixture.keyMigration.simulateItemsOfAnotherBuild(status: errSecAuthFailed)
@@ -226,7 +226,7 @@ struct DatabaseSigningKeyAclMigrationTests {
     func signingKeyRemovalFailureLeavesEpochsAndVersion() {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
-        fixture.openDatabase().saveUserRules([makeRule()])
+        fixture.openDatabase().seedUserRules([makeRule()])
         let epochBefore = fixture.ratchetStore.epoch(forTable: "user_rules")
         fixture.keyMigration.simulateItemsOfAnotherBuild(status: errSecInteractionNotAllowed)
         fixture.keyMigration.failSigningKeyRemoval(with: .deleteFailed(errSecAuthFailed))
@@ -242,7 +242,7 @@ struct DatabaseSigningKeyAclMigrationTests {
     func epochRemovalFailureLeavesVersionOfOtherBuild() {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
-        fixture.openDatabase().saveUserRules([makeRule()])
+        fixture.openDatabase().seedUserRules([makeRule()])
         fixture.keyMigration.simulateItemsOfAnotherBuild(status: errSecInteractionNotAllowed)
         fixture.ratchetStore.failRemoval(with: .deleteFailed(errSecAuthFailed))
 
@@ -297,7 +297,7 @@ struct DatabaseSigningKeyAclMigrationTests {
     func unreadableVersionChangesNothing() {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
-        fixture.openDatabase().saveUserRules([makeRule()])
+        fixture.openDatabase().seedUserRules([makeRule()])
         let epochBefore = fixture.ratchetStore.epoch(forTable: "user_rules")
         fixture.keyMigration.simulateUnreadableVersion(status: errSecNotAvailable)
 

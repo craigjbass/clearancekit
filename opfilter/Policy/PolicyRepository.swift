@@ -22,7 +22,12 @@ enum DatabaseLoadResult<T> {
 
 protocol UserRuleStore: AnyObject {
     func loadUserRulesResult() -> DatabaseLoadResult<FAARule>
-    func saveUserRules(_ rules: [FAARule])
+}
+
+/// The migration empties `user_rules` and writes `user_cel_rules` in one
+/// transaction, and signs both tables.
+protocol UserRuleMigrationStore: AnyObject {
+    func saveUserRuleMigration(_ celRules: [CELRuleDefinition])
 }
 
 protocol UserAllowlistStore: AnyObject {
@@ -73,6 +78,7 @@ protocol UserDisabledBaselineAllowlistStore: AnyObject {
 /// Each signed table is its own store. PolicyRepository owns every table,
 /// so it takes one object that provides all of them.
 typealias PolicyDatabaseProtocol = UserRuleStore
+    & UserRuleMigrationStore
     & UserAllowlistStore
     & SignatureIssueResolutionStore
     & UserAncestorAllowlistStore
@@ -200,13 +206,10 @@ enum UserEntryAddOutcome: Equatable {
     case duplicateID
 }
 
-/// A user FAARule that does not compile to CEL is not saved: under fail
-/// closed it would deny every access on its path.
-enum RuleSaveResult: Equatable {
-    case saved
-    case duplicateID
-    case ruleNotFound
-    case compileFailed(CELError)
+enum UserRuleMigrationOutcome: Equatable {
+    case nothingToMigrate
+    case migrated(count: Int)
+    case waitingForSignatureResolution
 }
 
 enum CELEngineSettingSaveResult: Equatable {
@@ -228,7 +231,11 @@ final class PolicyRepository: @unchecked Sendable {
         // The FAAPolicy rules as parsed. Only the old engine and the app's
         // managed FAARule list read them, until the old engine is removed (#207).
         var managedFAARules: [FAARule] = []
-        var userRules: [FAARule] = []
+        // The verified `user_rules` rows that have not moved to
+        // `user_cel_rules` yet. The FAARule form is for the old engine only,
+        // until the old engine is removed (#207).
+        var unmigratedUserRules: [CELRuleDefinition] = []
+        var unmigratedLegacyUserRules: [FAARule] = []
         var managedCELRules: [CELRuleDefinition] = []
         var userCELRules: [CELRuleDefinition] = []
         var xprotectEntries: [AllowlistEntry] = []
@@ -294,7 +301,8 @@ final class PolicyRepository: @unchecked Sendable {
         // A suspect table stays out of the filter until the GUI resolves the
         // signature issue. Ancestor allowlist entries bypass all policy rules,
         // so they never become active without that approval.
-        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.userRules, activeValue: { $0 }, suspect: \.pendingSuspectUserRules, into: &initialState)
+        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.unmigratedLegacyUserRules, activeValue: { $0 }, suspect: \.pendingSuspectUserRules, into: &initialState)
+        initialState.unmigratedUserRules = initialState.unmigratedLegacyUserRules.map(FAARuleTranslator.definition(for:))
         Self.loadSignedTable(database.loadUserAllowlistResult(), table: "user_allowlist", active: \.userAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAllowlist, into: &initialState)
         Self.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAncestorAllowlist, into: &initialState)
         Self.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, activeValue: { $0 }, suspect: \.pendingSuspectUserQuietList, into: &initialState)
@@ -368,25 +376,28 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Merged views
 
     /// The managed rules keep the order of the old engine: the `FAAPolicy`
-    /// rules come before the `CELRules` rules. The user FAARules come before
-    /// the user CEL rules for the same reason.
+    /// rules come before the `CELRules` rules. The user rules that have not
+    /// migrated come before the user CEL rules for the same reason.
     func policySources() -> CELPolicySources {
         storage.withLock { state in
             CELPolicySources(
                 builtinRules: builtinCELRules,
                 managedRules: state.managedRules,
-                userRules: (state.userRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown)).map(FAARuleTranslator.definition(for:))
-                    + state.userCELRules + (state.pendingSuspectUserCELRules ?? []).map(\.lockedDown)
+                userRules: state.unmigratedUserRules
+                    + (state.pendingSuspectUserRules ?? []).map { FAARuleTranslator.definition(for: $0.lockedDown) }
+                    + state.userCELRules
+                    + (state.pendingSuspectUserCELRules ?? []).map(\.lockedDown)
             )
         }
     }
 
     /// The FAARules of the old engine, in the order of the old engine. Only
     /// `EnforcedPolicy` and the CEL shadow evaluator read them, until the old
-    /// engine is removed (#207).
+    /// engine is removed (#207). A migrated user rule is a CEL rule, so only
+    /// the CEL engine enforces it.
     func legacyEngineRules() -> [FAARule] {
         storage.withLock { state in
-            faaPolicy + state.managedFAARules + state.userRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown)
+            faaPolicy + state.managedFAARules + state.unmigratedLegacyUserRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown)
         }
     }
 
@@ -445,57 +456,33 @@ final class PolicyRepository: @unchecked Sendable {
         storage.withLock { $0.managedJailRules + $0.userJailRules }
     }
 
-    // MARK: - Rule mutations
+    // MARK: - User rule migration
 
-    func addRule(_ rule: FAARule) -> RuleSaveResult {
-        if case .failure(let error) = FAARuleTranslator.compile(rule) {
-            logger.error("PolicyRepository: addRule — rule \(rule.id.uuidString, privacy: .public) does not compile to CEL: \(String(describing: error), privacy: .public)")
-            return .compileFailed(error)
-        }
+    /// Moves the verified `user_rules` rows to `user_cel_rules`, in front of
+    /// the CEL rows. The first rule wins a tie in the CEL policy, so this
+    /// order keeps every decision. The migration waits while a user rule
+    /// table is suspect, so it never signs rows that the user has not reviewed.
+    func migrateUserRulesToCEL() -> UserRuleMigrationOutcome {
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
-        let rules: [FAARule]? = storage.withLock { state in
-            guard !state.userRules.contains(where: { $0.id == rule.id }) else { return nil }
-            state.userRules.append(rule)
-            return state.userRules
+        let step = storage.withLock { state -> UserRuleMigrationStep in
+            guard !state.unmigratedUserRules.isEmpty else { return .finished(.nothingToMigrate) }
+            guard state.pendingSuspectUserCELRules == nil, state.pendingSuspectUserRules == nil else {
+                return .finished(.waitingForSignatureResolution)
+            }
+            let migration = UserRuleMigration(migrating: state.unmigratedUserRules, into: state.userCELRules)
+            state.userCELRules = migration.userCELRules
+            state.unmigratedUserRules = []
+            state.unmigratedLegacyUserRules = []
+            return .save(migration)
         }
-        guard let rules else {
-            logger.error("PolicyRepository: addRule — id \(rule.id.uuidString, privacy: .public) already exists")
-            return .duplicateID
+        switch step {
+        case .finished(let outcome):
+            return outcome
+        case .save(let migration):
+            database.saveUserRuleMigration(migration.userCELRules)
+            return .migrated(count: migration.migratedCount)
         }
-        database.saveUserRules(rules)
-        return .saved
-    }
-
-    @discardableResult
-    func updateRule(_ rule: FAARule) -> RuleSaveResult {
-        if case .failure(let error) = FAARuleTranslator.compile(rule) {
-            logger.error("PolicyRepository: updateRule — rule \(rule.id.uuidString, privacy: .public) does not compile to CEL: \(String(describing: error), privacy: .public)")
-            return .compileFailed(error)
-        }
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let rules: [FAARule]? = storage.withLock { state in
-            guard let index = state.userRules.firstIndex(where: { $0.id == rule.id }) else { return nil }
-            state.userRules[index] = rule
-            return state.userRules
-        }
-        guard let rules else {
-            logger.error("PolicyRepository: updateRule — rule \(rule.id.uuidString, privacy: .public) not found")
-            return .ruleNotFound
-        }
-        database.saveUserRules(rules)
-        return .saved
-    }
-
-    func removeRule(ruleID: UUID) {
-        persistenceLock.lock()
-        defer { persistenceLock.unlock() }
-        let rules = storage.withLock { state -> [FAARule] in
-            state.userRules.removeAll { $0.id == ruleID }
-            return state.userRules
-        }
-        database.saveUserRules(rules)
     }
 
     // MARK: - CEL rule mutations
@@ -916,13 +903,17 @@ final class PolicyRepository: @unchecked Sendable {
             Self.celRulesToRestore(from: rows, decision: decision)
         }
         let resolution = storage.withLock { state -> SignatureIssueResolution in
+            let userRuleTables = state.userRuleTables(
+                restoredCELRules: tableReplacement(forSuspect: suspectCELRules, decision: decision),
+                decision: decision
+            )
             let resolution = SignatureIssueResolution(
-                userRules: tableReplacement(forSuspect: state.pendingSuspectUserRules, decision: decision),
+                userRules: userRuleTables.userRules,
                 userAllowlist: tableReplacement(forSuspect: state.pendingSuspectUserAllowlist, decision: decision),
                 userAncestorAllowlist: tableReplacement(forSuspect: state.pendingSuspectUserAncestorAllowlist, decision: decision),
                 userQuietList: tableReplacement(forSuspect: state.pendingSuspectUserQuietList, decision: decision),
                 userJailRules: tableReplacement(forSuspect: state.pendingSuspectUserJailRules, decision: decision),
-                userCELRules: tableReplacement(forSuspect: suspectCELRules, decision: decision),
+                userCELRules: userRuleTables.userCELRules,
                 bundleUpdaterSignatures: tableReplacement(forSuspect: state.pendingSuspectBundleUpdaterSignatures, decision: decision),
                 userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision),
                 featureFlags: tableReplacement(forSuspect: state.pendingSuspectFeatureFlags, decision: decision)
@@ -958,10 +949,11 @@ final class PolicyRepository: @unchecked Sendable {
         return data as NSData
     }
 
+    /// The user rules are CEL rules, so the FAARule list is always empty. The
+    /// selector that sends it stays for apps of an earlier version (AR-16).
     func encodedUserRules() -> NSData {
-        let rules = storage.withLock { $0.userRules }
-        guard let data = try? JSONEncoder().encode(rules) else {
-            fatalError("PolicyRepository: Failed to encode user rules — this is a bug")
+        guard let data = try? JSONEncoder().encode([FAARule]()) else {
+            fatalError("PolicyRepository: Failed to encode an empty user rule list — this is a bug")
         }
         return data as NSData
     }
@@ -1038,9 +1030,69 @@ final class PolicyRepository: @unchecked Sendable {
     }
 }
 
+private enum UserRuleMigrationStep {
+    case finished(UserRuleMigrationOutcome)
+    case save(UserRuleMigration)
+}
+
+/// The user rules go in front of the CEL rows, in their `user_rules` order.
+/// Where an ID is in both tables, the CEL row wins and takes the position of
+/// the user rule, and the user rule is dropped.
+private struct UserRuleMigration {
+    let userCELRules: [CELRuleDefinition]
+    let migratedCount: Int
+
+    init(migrating userRules: [CELRuleDefinition], into existingCELRules: [CELRuleDefinition]) {
+        let existingIDs = Set(existingCELRules.map(\.id))
+        let migratingIDs = Set(userRules.map(\.id))
+        let front = userRules.map { userRule in
+            guard let kept = existingCELRules.first(where: { $0.id == userRule.id }) else { return userRule }
+            logger.error("PolicyRepository: Dropping user_rules row \(userRule.id.uuidString, privacy: .public) because user_cel_rules has a row with the same ID")
+            return kept
+        }
+        userCELRules = front + existingCELRules.filter { !migratingIDs.contains($0.id) }
+        migratedCount = userRules.filter { !existingIDs.contains($0.id) }.count
+    }
+}
+
+private struct UserRuleTableReplacements {
+    let userRules: TableReplacement<FAARule>
+    let userCELRules: TableReplacement<CELRuleDefinition>
+}
+
 private extension PolicyRepository.State {
+    /// A resolution moves every user rule that is still in `user_rules` to
+    /// `user_cel_rules` in the same transaction. Approve moves every suspect
+    /// row, also a row that does not compile: the deciding policy enforces
+    /// such a row as deny-all. Reject discards the suspect rows.
+    func userRuleTables(
+        restoredCELRules: TableReplacement<CELRuleDefinition>,
+        decision: SignatureIssueDecision
+    ) -> UserRuleTableReplacements {
+        guard !unmigratedUserRules.isEmpty || pendingSuspectUserRules != nil else {
+            return UserRuleTableReplacements(userRules: .keep, userCELRules: restoredCELRules)
+        }
+        let migrating = acceptedSuspectUserRules(decision: decision) + unmigratedUserRules
+        guard !migrating.isEmpty else {
+            return UserRuleTableReplacements(userRules: .replace([]), userCELRules: restoredCELRules)
+        }
+        let migration = UserRuleMigration(migrating: migrating, into: restoredCELRules.rows(replacing: userCELRules))
+        logger.notice("PolicyRepository: Moving \(migration.migratedCount, privacy: .public) user rule(s) to user_cel_rules with the signature issue resolution")
+        return UserRuleTableReplacements(userRules: .replace([]), userCELRules: .replace(migration.userCELRules))
+    }
+
+    private func acceptedSuspectUserRules(decision: SignatureIssueDecision) -> [CELRuleDefinition] {
+        switch decision {
+        case .approve: (pendingSuspectUserRules ?? []).map(FAARuleTranslator.definition(for:))
+        case .reject: []
+        }
+    }
+
     mutating func apply(_ resolution: SignatureIssueResolution) {
-        if case .replace(let rules) = resolution.userRules { userRules = rules }
+        if case .replace(let rules) = resolution.userRules {
+            unmigratedLegacyUserRules = rules
+            unmigratedUserRules = rules.map(FAARuleTranslator.definition(for:))
+        }
         if case .replace(let entries) = resolution.userAllowlist { userAllowlist = entries }
         if case .replace(let entries) = resolution.userAncestorAllowlist { userAncestorAllowlist = entries }
         if case .replace(let entries) = resolution.userQuietList { userQuietList = entries }
@@ -1058,6 +1110,15 @@ private extension PolicyRepository.State {
         pendingSuspectBundleUpdaterSignatures = nil
         pendingSuspectUserDisabledBaselineSigningIDs = nil
         pendingSuspectFeatureFlags = nil
+    }
+}
+
+private extension TableReplacement {
+    func rows(replacing currentRows: [Row]) -> [Row] {
+        switch self {
+        case .keep: currentRows
+        case .replace(let rows): rows
+        }
     }
 }
 

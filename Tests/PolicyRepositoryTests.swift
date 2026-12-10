@@ -9,7 +9,9 @@ import Foundation
 // MARK: - FakeDatabase
 
 private final class FakeDatabase: PolicyDatabaseProtocol {
-    var userRulesResult: DatabaseLoadResult<FAARule> = .ok([])
+    var userRulesResult: DatabaseLoadResult<FAARule> = .ok([]) {
+        didSet { userRuleRows = userRulesResult.rows }
+    }
     var userAllowlistResult: DatabaseLoadResult<AllowlistEntry> = .ok([])
     var userAncestorAllowlistResult: DatabaseLoadResult<AncestorAllowlistEntry> = .ok([])
     var userJailRulesResult: DatabaseLoadResult<JailRule> = .ok([])
@@ -19,17 +21,19 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     var userDisabledBaselineResult: DatabaseLoadResult<String> = .ok([])
     var bundleUpdaterSignaturesResult: DatabaseLoadResult<BundleUpdaterSignature> = .ok([])
 
-    private(set) var savedRules: [FAARule] = []
+    // The rows in user_rules: the loaded rows until a migration or a
+    // resolution replaces them.
+    private(set) var userRuleRows: [FAARule] = []
+    private(set) var savedMigration: [CELRuleDefinition]?
     private(set) var savedAllowlist: [AllowlistEntry] = []
     private(set) var savedAncestorAllowlist: [AncestorAllowlistEntry] = []
     private(set) var savedJailRules: [JailRule] = []
     private(set) var savedCELRules: [CELRuleDefinition] = []
     private(set) var celRuleSaveCount = 0
-    private(set) var ruleSaveCount = 0
     private(set) var savedFeatureFlags: [FeatureFlag] = []
     private(set) var savedQuietList: [QuietListEntry] = []
     private(set) var savedUserDisabledBaseline: [String] = []
-    var beforeUserRulesSave: (() -> Void)?
+    var beforeUserCELRulesSave: (() -> Void)?
     var beforeFeatureFlagsSave: (() -> Void)?
     private(set) var savedBundleUpdaterSignatures: [BundleUpdaterSignature] = []
     private(set) var savedResolutions: [SignatureIssueResolution] = []
@@ -42,18 +46,23 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { featureFlagsResult }
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { bundleUpdaterSignaturesResult }
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { userQuietListResult }
-    func saveUserRules(_ rules: [FAARule]) {
-        requireUniqueIDs(rules.map(\.id), table: "user_rules")
-        let hook = beforeUserRulesSave
-        beforeUserRulesSave = nil
-        hook?()
-        ruleSaveCount += 1
-        savedRules = rules
+    func saveUserRuleMigration(_ celRules: [CELRuleDefinition]) {
+        requireUniqueIDs(celRules.map(\.id), table: "user_cel_rules")
+        savedMigration = celRules
+        userRuleRows = []
+        savedCELRules = celRules
     }
     func saveUserAllowlist(_ entries: [AllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_allowlist"); savedAllowlist = entries }
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
     func saveUserJailRules(_ rules: [JailRule]) { requireUniqueIDs(rules.map(\.id), table: "user_jail_rules"); savedJailRules = rules }
-    func saveUserCELRules(_ rules: [CELRuleDefinition]) { requireUniqueIDs(rules.map(\.id), table: "user_cel_rules"); celRuleSaveCount += 1; savedCELRules = rules }
+    func saveUserCELRules(_ rules: [CELRuleDefinition]) {
+        requireUniqueIDs(rules.map(\.id), table: "user_cel_rules")
+        let hook = beforeUserCELRulesSave
+        beforeUserCELRulesSave = nil
+        hook?()
+        celRuleSaveCount += 1
+        savedCELRules = rules
+    }
     func saveFeatureFlags(_ flags: [FeatureFlag]) {
         let hook = beforeFeatureFlagsSave
         beforeFeatureFlagsSave = nil
@@ -71,7 +80,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     }
     func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
         savedResolutions.append(resolution)
-        savedRules = resolution.userRules.rows(replacing: savedRules)
+        userRuleRows = resolution.userRules.rows(replacing: userRuleRows)
         savedAllowlist = resolution.userAllowlist.rows(replacing: savedAllowlist)
         savedAncestorAllowlist = resolution.userAncestorAllowlist.rows(replacing: savedAncestorAllowlist)
         savedQuietList = resolution.userQuietList.rows(replacing: savedQuietList)
@@ -83,6 +92,14 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
+}
+
+private extension DatabaseLoadResult {
+    var rows: [T] {
+        switch self {
+        case .ok(let rows), .suspect(let rows): rows
+        }
+    }
 }
 
 private extension TableReplacement {
@@ -328,8 +345,9 @@ struct PolicyRepositoryTests {
     func enforcedFAARulesOrder() {
         let managed = makeRule(source: .mdm)
         let user = makeRule(source: .user)
-        let repo = PolicyRepository(database: FakeDatabase(), managedFAARules: [managed])
-        _ = repo.addRule(user)
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([user])
+        let repo = PolicyRepository(database: db, managedFAARules: [managed])
 
         let merged = enforcedFAARules(of: repo)
 
@@ -466,19 +484,6 @@ struct PolicyRepositoryTests {
 
     // MARK: - Duplicate IDs
 
-    @Test("addRule with an existing ID is rejected and keeps the existing rule")
-    func addRuleWithExistingIDIsRejected() {
-        let existing = makeRule(prefix: "/first")
-        let db = FakeDatabase()
-        db.userRulesResult = .ok([existing])
-        let repo = PolicyRepository(database: db)
-
-        let outcome = repo.addRule(makeRule(id: existing.id, prefix: "/second"))
-
-        #expect(outcome == .duplicateID)
-        #expect(enforcedFAARules(of: repo).filter { $0.id == existing.id } == [existing])
-    }
-
     @Test("addAllowlistEntry with an existing ID is rejected")
     func addAllowlistEntryWithExistingIDIsRejected() {
         let existing = makeEntry(signingID: "com.example.first")
@@ -529,62 +534,6 @@ struct PolicyRepositoryTests {
 
         #expect(outcome == .duplicateID)
         #expect(repo.mergedJailRules() == [existing])
-    }
-
-    // MARK: - Rule mutations
-
-    @Test("addRule appends to merged rules and persists")
-    func addRuleAppendsAndPersists() {
-        let db = FakeDatabase()
-        let repo = PolicyRepository(database: db)
-        let rule = makeRule()
-
-        _ = repo.addRule(rule)
-
-        #expect(enforcedFAARules(of: repo).contains { $0.id == rule.id })
-        #expect(db.savedRules.contains { $0.id == rule.id })
-    }
-
-    @Test("updateRule replaces existing rule")
-    func updateRuleReplaces() {
-        let id = UUID()
-        let original = makeRule(id: id, prefix: "/original")
-        let db = FakeDatabase()
-        db.userRulesResult = .ok([original])
-        let repo = PolicyRepository(database: db)
-        let updated = makeRule(id: id, prefix: "/updated")
-
-        repo.updateRule(updated)
-
-        let merged = enforcedFAARules(of: repo)
-        #expect(merged.contains { $0.id == id && $0.protectedPathPrefix == "/updated" })
-        #expect(!merged.contains { $0.protectedPathPrefix == "/original" })
-        #expect(db.savedRules.contains { $0.protectedPathPrefix == "/updated" })
-    }
-
-    @Test("updateRule with unknown ID is a no-op")
-    func updateRuleUnknownIDIsNoOp() {
-        let db = FakeDatabase()
-        let repo = PolicyRepository(database: db)
-        let unknown = makeRule(id: UUID(), prefix: "/unknown")
-
-        repo.updateRule(unknown)
-
-        #expect(!enforcedFAARules(of: repo).contains { $0.id == unknown.id })
-        #expect(db.savedRules.isEmpty)
-    }
-
-    @Test("removeRule deletes by ID")
-    func removeRuleDeletesByID() {
-        let rule = makeRule()
-        let db = FakeDatabase()
-        db.userRulesResult = .ok([rule])
-        let repo = PolicyRepository(database: db)
-
-        repo.removeRule(ruleID: rule.id)
-
-        #expect(!enforcedFAARules(of: repo).contains { $0.id == rule.id })
-        #expect(db.savedRules.isEmpty)
     }
 
     // MARK: - Allowlist mutations
@@ -821,31 +770,31 @@ struct PolicyRepositoryTests {
     func overlappingRuleChangesPersistNewestList() {
         let db = FakeDatabase()
         let repo = PolicyRepository(database: db)
-        let first = makeRule(prefix: "/first")
-        let second = makeRule(prefix: "/second")
+        let first = makeCELRule(appliesPath: "/first")
+        let second = makeCELRule(appliesPath: "/second")
         let secondChange = DispatchGroup()
         // The second change runs on its own thread, and every wait has a
         // timeout. With DispatchQueue.global() and an untimed wait, this test
         // did not finish on the 3-core CI runner and stopped the test run.
-        db.beforeUserRulesSave = {
+        db.beforeUserCELRulesSave = {
             secondChange.enter()
             Thread {
-                _ = repo.addRule(second)
+                _ = repo.addCELRule(second)
                 secondChange.leave()
             }.start()
             _ = secondChange.wait(timeout: .now() + .milliseconds(200))
         }
 
-        _ = repo.addRule(first)
+        _ = repo.addCELRule(first)
         let secondChangeOutcome = secondChange.wait(timeout: .now() + .seconds(10))
 
         #expect(secondChangeOutcome == .success)
-        #expect(db.savedRules.map(\.id) == [first.id, second.id])
+        #expect(db.savedCELRules.map(\.id) == [first.id, second.id])
     }
 
     // MARK: - Signature issue resolution
 
-    @Test("resolveSignatureIssue approved restores suspect rules")
+    @Test("resolveSignatureIssue approved restores suspect rules as CEL rules")
     func resolveSignatureIssueApprovedRestoresRules() {
         let suspect = makeRule()
         let db = FakeDatabase()
@@ -854,9 +803,11 @@ struct PolicyRepositoryTests {
 
         repo.resolveSignatureIssue(.approve)
 
-        #expect(enforcedFAARules(of: repo).filter { $0.id == suspect.id } == [suspect])
+        #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: suspect)])
+        #expect(enforcedFAARules(of: repo) == faaPolicy)
         #expect(!repo.hasPendingSignatureIssue)
-        #expect(db.savedRules.contains { $0.id == suspect.id })
+        #expect(db.userRuleRows == [])
+        #expect(db.savedCELRules == [FAARuleTranslator.definition(for: suspect)])
     }
 
     @Test("resolveSignatureIssue rejected clears user rules")
@@ -870,7 +821,7 @@ struct PolicyRepositoryTests {
 
         #expect(!enforcedFAARules(of: repo).contains { $0.id == suspect.id })
         #expect(!repo.hasPendingSignatureIssue)
-        #expect(db.savedRules.isEmpty)
+        #expect(db.userRuleRows == [])
     }
 
     @Test("resolveSignatureIssue writes the rules and the allowlist in one save")
@@ -885,7 +836,8 @@ struct PolicyRepositoryTests {
         repo.resolveSignatureIssue(.approve)
 
         #expect(db.savedResolutions.count == 1)
-        #expect(db.savedResolutions.first?.userRules == .replace([suspectRule]))
+        #expect(db.savedResolutions.first?.userRules == .replace([]))
+        #expect(db.savedResolutions.first?.userCELRules == .replace([FAARuleTranslator.definition(for: suspectRule)]))
         #expect(db.savedResolutions.first.map { replacedIDs($0.userAllowlist) } == .replace([suspectEntry.id]))
     }
 
@@ -902,18 +854,20 @@ struct PolicyRepositoryTests {
         #expect(!repo.hasPendingSignatureIssue)
     }
 
-    @Test("approve of a suspect allowlist keeps the verified user rules")
+    @Test("approve of a suspect allowlist keeps the migrated user rules")
     func approveOfSuspectAllowlistKeepsVerifiedRules() {
         let verifiedRule = makeRule()
         let db = FakeDatabase()
         db.userRulesResult = .ok([verifiedRule])
         db.userAllowlistResult = .suspect([makeEntry()])
         let repo = PolicyRepository(database: db)
+        _ = repo.migrateUserRulesToCEL()
 
         repo.resolveSignatureIssue(.approve)
 
-        #expect(enforcedFAARules(of: repo).contains { $0.id == verifiedRule.id })
+        #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: verifiedRule)])
         #expect(db.savedResolutions.first?.userRules == .keep)
+        #expect(db.savedResolutions.first?.userCELRules == .keep)
     }
 
     @Test("reject of a suspect jail rule table keeps the verified user rules and allowlist")
@@ -925,10 +879,11 @@ struct PolicyRepositoryTests {
         db.userAllowlistResult = .ok([verifiedEntry])
         db.userJailRulesResult = .suspect([makeJailRule()])
         let repo = PolicyRepository(database: db)
+        _ = repo.migrateUserRulesToCEL()
 
         repo.resolveSignatureIssue(.reject)
 
-        #expect(enforcedFAARules(of: repo).contains { $0.id == verifiedRule.id })
+        #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: verifiedRule)])
         #expect(repo.mergedAllowlist().contains { $0.id == verifiedEntry.id })
         #expect(db.savedResolutions.first?.userRules == .keep)
         #expect(db.savedResolutions.first.map { replacedIDs($0.userAllowlist) } == .keep)
@@ -1172,17 +1127,16 @@ struct PolicyRepositoryTests {
 
     // MARK: - Encoded views
 
-    @Test("encodedUserRules round-trips through JSON")
-    func encodedUserRulesRoundTrips() throws {
-        let rule = makeRule()
+    @Test("encodedUserRules is an empty list because user rules are CEL rules")
+    func encodedUserRulesIsEmpty() throws {
         let db = FakeDatabase()
+        db.userRulesResult = .ok([makeRule()])
         let repo = PolicyRepository(database: db)
-        _ = repo.addRule(rule)
 
         let data = repo.encodedUserRules() as Data
         let decoded = try JSONDecoder().decode([FAARule].self, from: data)
 
-        #expect(decoded.contains { $0.id == rule.id })
+        #expect(decoded == [])
     }
 
     @Test("encodedManagedRules round-trips through JSON")
@@ -1944,31 +1898,50 @@ struct PolicyRepositoryCELRuleTests {
         let managedCELRule = makeCELRule()
         let userRule = makeRule()
         let userCELRule = makeCELRule()
-        let suspectRule = makeRule(prefix: "/suspect")
         let db = FakeDatabase()
-        db.userRulesResult = .suspect([suspectRule])
+        db.userRulesResult = .ok([userRule])
         db.userCELRulesResult = .ok([userCELRule])
         let repo = PolicyRepository(database: db, managedFAARules: [managedRule], managedCELRules: [managedCELRule])
-        _ = repo.addRule(userRule)
 
         let sources = repo.policySources()
 
         #expect(sources.builtinRules == builtinCELRules)
         #expect(sources.managedRules == [FAARuleTranslator.definition(for: managedRule), managedCELRule])
-        #expect(sources.userRules == [userRule, suspectRule.lockedDown].map(FAARuleTranslator.definition(for:)) + [userCELRule])
+        #expect(sources.userRules == [FAARuleTranslator.definition(for: userRule), userCELRule])
     }
 
-    @Test("legacy engine rules put faaPolicy before managed, user and locked-down suspect FAARules")
+    @Test("policy sources put locked-down suspect user rules before locked-down suspect CEL rules")
+    func policySourcesOrderSuspectUserRules() {
+        let suspectRule = makeRule(prefix: "/suspect")
+        let suspectCELRule = makeCELRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([suspectRule])
+        db.userCELRulesResult = .suspect([suspectCELRule])
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.policySources().userRules == [FAARuleTranslator.definition(for: suspectRule.lockedDown), suspectCELRule.lockedDown])
+    }
+
+    @Test("legacy engine rules put faaPolicy before managed and unmigrated user FAARules")
     func legacyEngineRulesOrder() {
         let managedRule = makeRule(source: .mdm)
         let userRule = makeRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([userRule])
+        let repo = PolicyRepository(database: db, managedFAARules: [managedRule])
+
+        #expect(repo.legacyEngineRules() == faaPolicy + [managedRule, userRule])
+    }
+
+    @Test("legacy engine rules put faaPolicy before managed and locked-down suspect FAARules")
+    func legacyEngineRulesOrderWithSuspectUserRules() {
+        let managedRule = makeRule(source: .mdm)
         let suspectRule = makeRule(prefix: "/suspect")
         let db = FakeDatabase()
         db.userRulesResult = .suspect([suspectRule])
         let repo = PolicyRepository(database: db, managedFAARules: [managedRule])
-        _ = repo.addRule(userRule)
 
-        #expect(repo.legacyEngineRules() == faaPolicy + [managedRule, userRule, suspectRule.lockedDown])
+        #expect(repo.legacyEngineRules() == faaPolicy + [managedRule, suspectRule.lockedDown])
     }
 
     @Test("addCELRule with a built-in ID returns reservedRuleID", arguments: builtinCELRules.map(\.id))
@@ -1995,46 +1968,197 @@ struct PolicyRepositoryCELRuleTests {
         #expect(result == .reservedRuleID)
         #expect(db.celRuleSaveCount == 0)
     }
+}
 
-    @Test("addRule rejects a user FAARule whose CEL source is too long")
-    func addRuleRejectsTooLongCELSource() {
+// MARK: - User rule migration
+
+private let migrationEditor = CELProcessFacts(path: "/Applications/Editor.app/Contents/MacOS/Editor", teamID: "EDITORTEAM", signingID: "com.example.editor")
+private let migrationOtherProcess = CELProcessFacts(path: "/usr/local/bin/tool", teamID: "OTHERTEAM", signingID: "com.example.tool")
+
+private func migrationRequest(path: String, access: CELAccessKind, process: CELProcessFacts) -> CELPolicyRequest {
+    CELPolicyRequest(
+        path: path,
+        secondaryPath: nil,
+        reach: .singlePath,
+        access: access,
+        operation: "open",
+        process: process,
+        responsible: nil,
+        processAncestors: { [] },
+        responsibleAncestors: { [] }
+    )
+}
+
+@Suite("PolicyRepository user rule migration")
+struct PolicyRepositoryUserRuleMigrationTests {
+    @Test("verified user rules migrate in front of existing CEL rules")
+    func verifiedUserRulesMigrateInFront() {
+        let faaA = makeRule(prefix: "/a")
+        let faaB = makeRule(prefix: "/b")
+        let celC = makeCELRule()
         let db = FakeDatabase()
+        db.userRulesResult = .ok([faaA, faaB])
+        db.userCELRulesResult = .ok([celC])
         let repo = PolicyRepository(database: db)
 
-        let outcome = repo.addRule(makeRuleWithTooLongCELSource())
+        let outcome = repo.migrateUserRulesToCEL()
 
-        #expect(outcome == .compileFailed(.sourceTooLong(limit: CELLexer.maximumSourceLength)))
-        #expect(db.ruleSaveCount == 0)
+        #expect(outcome == .migrated(count: 2))
+        #expect(db.savedMigration?.map(\.id) == [faaA.id, faaB.id, celC.id])
+        #expect(db.savedMigration == [FAARuleTranslator.definition(for: faaA), FAARuleTranslator.definition(for: faaB), celC])
+        #expect(db.userRuleRows == [])
+        #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: faaA), FAARuleTranslator.definition(for: faaB), celC])
+        #expect(repo.legacyEngineRules() == faaPolicy)
     }
 
-    @Test("addRule saves a user FAARule that compiles")
-    func addRuleSavesCompilingRule() {
+    @Test("a rule in both tables keeps the CEL row")
+    func ruleInBothTablesKeepsCELRow() throws {
+        let shared = UUID()
+        let celC = makeCELRule()
+        let celShared = makeCELRule(id: shared, evaluation: "DENY")
         let db = FakeDatabase()
-        let repo = PolicyRepository(database: db)
-        let rule = makeRule()
-
-        #expect(repo.addRule(rule) == .saved)
-        #expect(db.savedRules == [rule])
-    }
-
-    @Test("updateRule rejects a user FAARule that fails CEL compile")
-    func updateRuleRejectsRuleThatFailsCompile() {
-        let existing = makeRule()
-        let db = FakeDatabase()
-        db.userRulesResult = .ok([existing])
+        db.userRulesResult = .ok([makeRule(id: shared, prefix: "/a")])
+        db.userCELRulesResult = .ok([celC, celShared])
         let repo = PolicyRepository(database: db)
 
-        let outcome = repo.updateRule(makeRuleWithTooLongCELSource(id: existing.id))
+        _ = repo.migrateUserRulesToCEL()
 
-        #expect(outcome == .compileFailed(.sourceTooLong(limit: CELLexer.maximumSourceLength)))
-        #expect(enforcedFAARules(of: repo).filter { $0.id == existing.id } == [existing])
-        #expect(db.ruleSaveCount == 0)
+        let savedMigration = try #require(db.savedMigration)
+        #expect(savedMigration.map(\.id) == [shared, celC.id])
+        #expect(savedMigration.first?.evaluation == "DENY")
+        #expect(savedMigration.first == celShared)
     }
 
-    @Test("updateRule of an unknown ID gives ruleNotFound")
-    func updateRuleOfUnknownIDGivesRuleNotFound() {
-        let repo = PolicyRepository(database: FakeDatabase())
+    @Test("suspect CEL table delays the migration")
+    func suspectCELTableDelaysMigration() {
+        let faaA = makeRule(prefix: "/a")
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([faaA])
+        db.userCELRulesResult = .suspect([makeCELRule()])
+        let repo = PolicyRepository(database: db)
 
-        #expect(repo.updateRule(makeRule()) == .ruleNotFound)
+        let outcome = repo.migrateUserRulesToCEL()
+
+        #expect(outcome == .waitingForSignatureResolution)
+        #expect(db.savedMigration == nil)
+        #expect(db.userRuleRows == [faaA])
+        #expect(repo.policySources().userRules.map(\.id).first == faaA.id)
+        #expect(repo.legacyEngineRules() == faaPolicy + [faaA])
+    }
+
+    @Test("approve after a delayed migration writes both sets")
+    func approveAfterDelayedMigrationWritesBothSets() {
+        let faaA = makeRule(prefix: "/a")
+        let celC = makeCELRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([faaA])
+        db.userCELRulesResult = .suspect([celC])
+        let repo = PolicyRepository(database: db)
+        _ = repo.migrateUserRulesToCEL()
+
+        repo.resolveSignatureIssue(.approve)
+
+        #expect(db.savedResolutions.count == 1)
+        #expect(db.savedResolutions.first?.userCELRules == .replace([FAARuleTranslator.definition(for: faaA), celC]))
+        #expect(db.savedResolutions.first?.userRules == .replace([]))
+        #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: faaA), celC])
+        #expect(repo.legacyEngineRules() == faaPolicy)
+        #expect(repo.migrateUserRulesToCEL() == .nothingToMigrate)
+    }
+
+    @Test("reject after a delayed migration writes the verified user rules only")
+    func rejectAfterDelayedMigrationWritesVerifiedUserRules() {
+        let faaA = makeRule(prefix: "/a")
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([faaA])
+        db.userCELRulesResult = .suspect([makeCELRule()])
+        let repo = PolicyRepository(database: db)
+        _ = repo.migrateUserRulesToCEL()
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(db.savedResolutions.first?.userCELRules == .replace([FAARuleTranslator.definition(for: faaA)]))
+        #expect(db.savedResolutions.first?.userRules == .replace([]))
+    }
+
+    @Test("suspect user rules migrate on approve, including a rule that does not compile")
+    func suspectUserRulesMigrateOnApprove() {
+        let valid = makeRule(prefix: "/valid")
+        let tooLong = makeRuleWithTooLongCELSource()
+        let celC = makeCELRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([valid, tooLong])
+        db.userCELRulesResult = .ok([celC])
+        let repo = PolicyRepository(database: db)
+        _ = repo.migrateUserRulesToCEL()
+
+        repo.resolveSignatureIssue(.approve)
+
+        let expected = [FAARuleTranslator.definition(for: valid), FAARuleTranslator.definition(for: tooLong), celC]
+        #expect(db.savedResolutions.first?.userCELRules == .replace(expected))
+        #expect(db.savedResolutions.first?.userRules == .replace([]))
+        #expect(db.savedCELRules == expected)
+        #expect(db.userRuleRows == [])
+        #expect(repo.userCELRules() == expected)
+    }
+
+    @Test("suspect user rules are discarded on reject")
+    func suspectUserRulesDiscardedOnReject() {
+        let celC = makeCELRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([makeRule(prefix: "/a")])
+        db.userCELRulesResult = .ok([celC])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.reject)
+
+        #expect(db.savedResolutions.first?.userRules == .replace([]))
+        #expect(db.savedResolutions.first?.userCELRules == .keep)
+        #expect(db.userRuleRows == [])
+        #expect(repo.userCELRules() == [celC])
+        #expect(repo.policySources().userRules == [celC])
+    }
+
+    @Test("no stored user rules is nothing to migrate")
+    func noStoredUserRulesIsNothingToMigrate() {
+        let celC = makeCELRule()
+        let db = FakeDatabase()
+        db.userCELRulesResult = .ok([celC])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.migrateUserRulesToCEL()
+
+        #expect(outcome == .nothingToMigrate)
+        #expect(db.savedMigration == nil)
+        #expect(repo.userCELRules() == [celC])
+    }
+
+    @Test("migration keeps decisions")
+    func migrationKeepsDecisions() {
+        let secret = FAARule(
+            protectedPathPrefix: "/Users/alice/secret",
+            allowedSignatures: [ProcessSignature(teamID: migrationEditor.teamID, signingID: migrationEditor.signingID)]
+        )
+        let writeOnly = FAARule(protectedPathPrefix: "/Users/alice/notes", enforceOnWriteOnly: true)
+        let overlappingCELRule = makeCELRule(appliesPath: "/Users/alice/secret", appliesCondition: nil, evaluation: "DENY")
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([secret, writeOnly])
+        db.userCELRulesResult = .ok([overlappingCELRule])
+        let repo = PolicyRepository(database: db)
+        let requests = [
+            migrationRequest(path: "/Users/alice/secret/key", access: .read, process: migrationEditor),
+            migrationRequest(path: "/Users/alice/secret/key", access: .read, process: migrationOtherProcess),
+            migrationRequest(path: "/Users/alice/notes/today", access: .read, process: migrationOtherProcess),
+            migrationRequest(path: "/Users/alice/notes/today", access: .write, process: migrationOtherProcess),
+            migrationRequest(path: "/Users/alice/other", access: .write, process: migrationOtherProcess),
+        ]
+        let before = CELDecidingPolicy(repo.policySources())
+        let decisionsBefore = requests.map { before.policy.decide($0) }
+
+        #expect(repo.migrateUserRulesToCEL() == .migrated(count: 2))
+
+        let after = CELDecidingPolicy(repo.policySources())
+        #expect(requests.map { after.policy.decide($0) } == decisionsBefore)
+        #expect(after.compileFailures == before.compileFailures)
     }
 }

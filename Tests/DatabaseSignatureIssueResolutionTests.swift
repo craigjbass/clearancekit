@@ -253,7 +253,7 @@ struct DatabaseSignatureIssueResolutionTests {
         let fixture = DatabaseFixture()
         defer { fixture.removeDirectory() }
         let database = fixture.openDatabase()
-        database.saveUserRules([makeRule()])
+        database.seedUserRules([makeRule()])
         let signaturesBefore = storedSignatureRows(database)
         let payloadCountBefore = fixture.signingKey.signedPayloads.count
 
