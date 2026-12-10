@@ -380,7 +380,7 @@ Ancestor entries are managed via the **Add Ancestor Entry** button in the allowl
 
 ### JailRules — process jail rules
 
-Delivered as an array under the `JailRules` preference key. Each entry confines a specific process to only access a specified set of path prefixes. Any file-system access outside the allowed set is denied. Processes on the global allowlist bypass jail rules and retain unrestricted file access. Managed jail rules appear read-only in the GUI under **Jail → Managed Jail Rules**.
+Delivered as an array under the `JailRules` preference key. Each entry confines a specific process to only access a specified set of path prefixes. Any file-system access outside the allowed set is denied. Processes on the global allowlist bypass jail rules and retain unrestricted file access. Managed jail rules appear read-only in the GUI under **Jail → Managed Jail Rules**. opfilter enforces the jail while at least one managed or user jail rule exists; there is no separate switch. With no jail rules, the jail Endpoint Security client receives no events.
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|

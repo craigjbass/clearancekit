@@ -6,6 +6,8 @@ status: Accepted
 ---
 # ADR-F06: App Jail
 
+The opt-in switch and the unconditional subscription in this ADR are superseded by [[ADRs/features/ADR-F18-jail-enforcement-follows-jail-rules]].
+
 ## Context
 
 FAA rules control which processes can access which paths, but do not confine a process to only its allowed paths. An app could write to arbitrary locations not covered by any deny rule. Containment (jailing) requires a fundamentally different model: deny-by-default for a specific process, with only explicitly permitted paths allowed. macOS sandbox profiles require app changes and are static at launch, making runtime policy adjustments impossible.

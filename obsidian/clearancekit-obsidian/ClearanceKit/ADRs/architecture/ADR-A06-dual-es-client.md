@@ -6,6 +6,8 @@ status: Accepted
 ---
 # ADR-A06: Dual ES Client Architecture
 
+The runtime jail switch in this ADR is superseded by [[ADRs/features/ADR-F18-jail-enforcement-follows-jail-rules]].
+
 ## Context
 
 ClearanceKit handles two distinct enforcement concerns: **File Access Authorization (FAA)** — authorising or denying `AUTH_OPEN`, `AUTH_RENAME`, and related events for all processes — and **App Jail** — containment of specific processes by restricting their file operations via a separate set of jail rules.
