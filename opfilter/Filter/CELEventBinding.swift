@@ -33,7 +33,7 @@ enum CELEventBinding {
         }
     }
 
-    private static func celProcessFacts(of facts: ProcessFacts) -> CELProcessFacts {
+    static func celProcessFacts(of facts: ProcessFacts) -> CELProcessFacts {
         CELProcessFacts(path: facts.processPath, teamID: facts.teamID, signingID: facts.signingID)
     }
 

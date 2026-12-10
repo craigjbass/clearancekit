@@ -218,4 +218,37 @@ struct CELBenchmarkTests {
         print("BENCHMARK largest evaluation cost \(String(describing: largestCost)), limit \(CELCostLimit.faaRule)")
         #expect(celSummary.samples.count == Self.requestCount)
     }
+
+    // The cache gate runs for every allowed event. Both sides run over the
+    // same translated rules and the same sampled processes.
+    @Test("times the CEL responsible read gate against the FAARule responsible check")
+    func timesResponsibleReadGate() {
+        let faaRules = FAARuleTranslationEquivalenceTests.rules
+        let deciding = CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: [],
+            managedCELRules: [],
+            userRules: faaRules,
+            userCELRules: []
+        ))
+        let processes = Self.requestSample().map(\.subject.process)
+        let celProcesses = processes.map { CELProcessFacts(path: $0.processPath, teamID: $0.teamID, signingID: $0.signingID) }
+        var sink = 0
+
+        let baselineTimes = Self.timeBatched(caseCount: processes.count) { index in
+            sink &+= index
+        }
+        let faaTimes = Self.timeBatched(caseCount: processes.count) { index in
+            let process = processes[index]
+            if faaRules.contains(where: { $0.checksResponsibleProcess(of: process) }) { sink += 1 }
+        }
+        let celTimes = Self.timeBatched(caseCount: celProcesses.count) { index in
+            if deciding.readsResponsible(for: celProcesses[index]) { sink += 1 }
+        }
+
+        print("BENCHMARK responsible gate over \(faaRules.count) rules, sink \(sink)")
+        print("BENCHMARK \(Self.describeBatched("FAARule checksResponsibleProcess gate (batch minus baseline)", faaTimes, subtracting: baselineTimes))")
+        print("BENCHMARK \(Self.describeBatched("CELDecidingPolicy.readsResponsible gate (batch minus baseline)", celTimes, subtracting: baselineTimes))")
+        #expect(celTimes.count == Self.batchSampleCount)
+    }
 }

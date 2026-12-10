@@ -98,6 +98,7 @@ struct CELRuleTestRunnerTests {
         let failing = CELCompiledProgram(
             expression: FakeFailingExpression(error: nullResponsibleError),
             analysis: compiled.analysis,
+            responsibleRead: compiled.responsibleRead,
             cost: compiled.cost,
             source: compiled.source,
             stringConstants: compiled.stringConstants

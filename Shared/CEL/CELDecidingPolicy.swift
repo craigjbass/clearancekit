@@ -1,10 +1,5 @@
 import Foundation
 
-enum CELRuleResponsibleUse: Equatable, Sendable {
-    case noCELRuleReadsResponsible
-    case aCELRuleReadsResponsible
-}
-
 enum CELPathClassification: Equatable {
     case noRuleApplies
     case processLevelOnly(CELRuleIdentity)
@@ -17,7 +12,7 @@ struct CELDecidingPolicy: @unchecked Sendable {
     let faaRules: [FAARule]
     let policy: CELPolicy
     let compileFailures: [CELRuleCompileFailure]
-    let responsibleUse: CELRuleResponsibleUse
+    let responsibleRead: CELResponsibleRead
     let mutePatterns: [String]
 
     private static let denyAllSource = "DENY"
@@ -32,11 +27,18 @@ struct CELDecidingPolicy: @unchecked Sendable {
         return CELCompiledProgram(
             expression: CELTreeInterpreter(expression),
             analysis: CELAnalysis(expression),
+            responsibleRead: .never,
             cost: CELCostModel.cost(of: expression),
             source: denyAllSource,
             stringConstants: []
         )
     }()
+
+    // ES caches an allow per executable file and target file, so an allow is
+    // cacheable only when no rule can read responsible for the process.
+    func readsResponsible(for process: CELProcessFacts) -> Bool {
+        responsibleRead.readsResponsible(for: process)
+    }
 
     // Mirrors classifyPaths: the first rule in policy order that applies names
     // the result, and any applying rule that reads ancestors sends the event to
@@ -71,7 +73,7 @@ extension CELDecidingPolicy {
             faaRules: faaRules,
             policy: CELPolicy(rules: builder.rules),
             compileFailures: builder.compileFailures,
-            responsibleUse: builder.responsibleUse,
+            responsibleRead: builder.responsibleRead,
             mutePatterns: faaRules.map(\.protectedPathPrefix) + builder.definitionAppliesPaths
         )
     }
@@ -80,16 +82,16 @@ extension CELDecidingPolicy {
 private struct CELDecidingPolicyBuilder {
     private(set) var rules: [CELRule] = []
     private(set) var compileFailures: [CELRuleCompileFailure] = []
-    private(set) var responsibleUse = CELRuleResponsibleUse.noCELRuleReadsResponsible
+    private(set) var responsibleRead = CELResponsibleRead.never
     private(set) var definitionAppliesPaths: [String] = []
 
     mutating func addTranslated(_ faaRules: [FAARule]) {
         for faaRule in faaRules {
             switch FAARuleTranslator.compile(faaRule) {
             case .success(let rule):
-                rules.append(rule)
+                add(rule)
             case .failure(let error):
-                rules.append(denyAllRule(replacing: faaRule))
+                add(denyAllRule(replacing: faaRule))
                 compileFailures.append(compileFailure(of: faaRule, error: error))
             }
         }
@@ -107,11 +109,13 @@ private struct CELDecidingPolicyBuilder {
     }
 
     private mutating func add(definitionRule rule: CELRule) {
-        rules.append(rule)
+        add(rule)
         definitionAppliesPaths.append(rule.appliesPath)
-        if rule.readsResponsible {
-            responsibleUse = .aCELRuleReadsResponsible
-        }
+    }
+
+    private mutating func add(_ rule: CELRule) {
+        rules.append(rule)
+        responsibleRead = responsibleRead.combined(with: rule.responsibleRead)
     }
 
     // A definition without a valid path is listed and left out: a deny-all rule

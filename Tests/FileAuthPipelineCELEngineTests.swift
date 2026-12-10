@@ -18,6 +18,7 @@ struct FileAuthPipelineCELEngineTests {
     private static let unprotectedPath = "/unprotected/file"
     private static let parentPath = "/usr/bin/parent"
     private static let readsResponsible = "responsible == null ? DENY : ALLOW"
+    private static let readsResponsibleForNetworkingOnly = "process.signing_id in [\"com.apple.WebKit.Networking\"] ? (responsible == null ? DENY : ALLOW) : DENY"
     private static let readsAncestors = "process.ancestors.exists(ancestor, ancestor.path == \"/usr/bin/parent\") ? ALLOW : DENY"
     private static let networkingProcessPath = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
     private static let networkingSigningID = "com.apple.WebKit.Networking"
@@ -351,6 +352,7 @@ struct FileAuthPipelineCELEngineTests {
         let failing = CELCompiledProgram(
             expression: FakeFailingExpression(),
             analysis: compiled.analysis,
+            responsibleRead: compiled.responsibleRead,
             cost: compiled.cost,
             source: compiled.source,
             stringConstants: compiled.stringConstants
@@ -370,7 +372,7 @@ struct FileAuthPipelineCELEngineTests {
             faaRules: [],
             policy: CELPolicy(rules: [rule]),
             compileFailures: [],
-            responsibleUse: .noCELRuleReadsResponsible,
+            responsibleRead: .never,
             mutePatterns: [Self.celOnlyPath]
         )
 
@@ -644,6 +646,34 @@ struct FileAuthPipelineCELEngineTests {
     private func isGloballyAllowed(_ decision: PolicyDecision?) -> Bool {
         guard case .globallyAllowed = decision else { return false }
         return true
+    }
+
+    @Test("a CEL rule that reads responsible only for WebKit processes keeps other noRuleApplies allows cacheable")
+    func guardedResponsibleReadKeepsOtherProcessesCacheable() {
+        let guarded = definition("/elsewhere", evaluation: Self.readsResponsibleForNetworkingOnly)
+        let ordinaryEvent = { (respond: @escaping @Sendable (Bool, Bool) -> Void) in
+            event(path: Self.unprotectedPath, respond: respond)
+        }
+        let networkingEvent = { (respond: @escaping @Sendable (Bool, Bool) -> Void) in
+            event(path: Self.unprotectedPath, accessKind: .read, processPath: Self.networkingProcessPath, teamID: appleTeamID, signingID: Self.networkingSigningID, respond: respond)
+        }
+
+        let ordinary = outcome(policy: celPolicy(userCELRules: [guarded]), event: ordinaryEvent)
+        let networking = outcome(policy: celPolicy(userCELRules: [guarded]), event: networkingEvent)
+
+        #expect(ordinary?.cache == true)
+        #expect(networking?.cache == false)
+    }
+
+    @Test("a CEL rule that reads responsible at the top level makes a noRuleApplies allow of a WebKit process not cacheable")
+    func topLevelResponsibleReadMakesEveryProcessUncacheable() {
+        let readsResponsible = definition("/elsewhere", evaluation: Self.readsResponsible)
+
+        let result = outcome(policy: celPolicy(userCELRules: [readsResponsible])) {
+            event(path: Self.unprotectedPath, accessKind: .read, processPath: Self.networkingProcessPath, teamID: appleTeamID, signingID: Self.networkingSigningID, respond: $0)
+        }
+
+        #expect(result?.cache == false)
     }
 
     @Test("without a CEL rule that reads responsible, cacheability equals the current engine")

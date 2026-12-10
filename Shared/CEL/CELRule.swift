@@ -18,6 +18,7 @@ struct CELRule: Sendable {
     let authorizationSessionDuration: TimeInterval
     let readsAncestors: Bool
     let readsResponsible: Bool
+    let responsibleRead: CELResponsibleRead
 
     // The read flags are worked out once here so that the AUTH path reads two
     // stored values per applying rule and allocates nothing.
@@ -42,6 +43,7 @@ struct CELRule: Sendable {
         let analyses = [appliesCondition?.analysis, evaluation.analysis].compactMap { $0 }
         self.readsAncestors = analyses.contains { $0.readsProcessAncestors || $0.readsResponsibleAncestors }
         self.readsResponsible = analyses.contains { $0.variablesRead.contains(.responsible) }
+        self.responsibleRead = (appliesCondition?.responsibleRead ?? .never).combined(with: evaluation.responsibleRead)
     }
 }
 

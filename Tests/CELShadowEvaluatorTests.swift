@@ -177,6 +177,7 @@ struct CELShadowEvaluatorTests {
             let failing = CELCompiledProgram(
                 expression: FakeFailingExpression(),
                 analysis: compiled.analysis,
+                responsibleRead: compiled.responsibleRead,
                 cost: compiled.cost,
                 source: compiled.source,
                 stringConstants: compiled.stringConstants
@@ -339,6 +340,7 @@ struct CELShadowEvaluatorTests {
                 let longProgram = CELCompiledProgram(
                     expression: compiled.expression,
                     analysis: compiled.analysis,
+                    responsibleRead: compiled.responsibleRead,
                     cost: compiled.cost,
                     source: longSource,
                     stringConstants: compiled.stringConstants

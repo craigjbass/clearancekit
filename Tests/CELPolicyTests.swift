@@ -33,6 +33,7 @@ struct CELPolicyTests {
         return CELCompiledProgram(
             expression: FakeExpression(resultType: type, outcome: outcome),
             analysis: compiled.analysis,
+            responsibleRead: compiled.responsibleRead,
             cost: compiled.cost,
             source: compiled.source,
             stringConstants: compiled.stringConstants

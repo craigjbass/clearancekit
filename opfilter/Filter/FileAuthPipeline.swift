@@ -359,8 +359,8 @@ final class FileAuthPipeline: @unchecked Sendable {
     // ES caches an allow per executable file and target file, and every
     // WebKit Networking process shares one executable. A cached allow given to
     // one service process would also skip the rule check for the next one,
-    // whose responsible process can be a different app. A CEL rule can read
-    // responsible for any process, so one such rule makes no allow cacheable.
+    // whose responsible process can be a different app. A CEL rule that reads
+    // responsible for the process makes no allow of that process cacheable.
     // A cached read allow inside a protected bundle is sent for every open
     // flag, so a later write by the same executable would skip bundle
     // protection.
@@ -368,8 +368,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         guard event.allowCacheScope != .notCached else { return false }
         guard policyGeneration.cacheClearHealth() == .healthy else { return false }
         guard !anyPathIsInBundleScope(of: event) else { return false }
-        guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return false }
-        return !aCELRuleReadsResponsible(in: policy)
+        return !anyRuleReadsResponsible(for: event, in: policy)
     }
 
     // The cheap gates run before the decision, so the policy does not run
@@ -382,7 +381,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         guard requestedScope != .notCached else { return .notCached }
         guard policyGeneration.cacheClearHealth() == .healthy else { return .notCached }
         guard !anyPathIsInBundleScope(of: event) else { return .notCached }
-        guard !anyRuleChecksResponsibleProcess(of: event, rules: policy.rules) else { return .notCached }
+        guard !anyRuleReadsResponsible(for: event, in: policy) else { return .notCached }
         switch auditLogAllowDecisionsProvider() {
         case .logged: return .notCached
         case .omitted: return requestedScope
@@ -415,17 +414,14 @@ final class FileAuthPipeline: @unchecked Sendable {
         }
     }
 
-    private func aCELRuleReadsResponsible(in policy: EnforcedPolicy) -> Bool {
-        guard case .cel(let deciding) = policy else { return false }
-        switch deciding.responsibleUse {
-        case .aCELRuleReadsResponsible: return true
-        case .noCELRuleReadsResponsible: return false
-        }
-    }
-
-    private func anyRuleChecksResponsibleProcess(of event: FileAuthEvent, rules: [FAARule]) -> Bool {
+    private func anyRuleReadsResponsible(for event: FileAuthEvent, in policy: EnforcedPolicy) -> Bool {
         let process = PolicySubjectFactory.processFacts(of: event)
-        return rules.contains { $0.checksResponsibleProcess(of: process) }
+        switch policy {
+        case .currentEngine(let rules):
+            return rules.contains { $0.checksResponsibleProcess(of: process) }
+        case .cel(let deciding):
+            return deciding.readsResponsible(for: CELEventBinding.celProcessFacts(of: process))
+        }
     }
 
     private func bundleProtectionDecision(for event: FileAuthEvent, ancestors: [AncestorInfo]) -> PolicyDecision? {

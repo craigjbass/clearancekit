@@ -1,6 +1,7 @@
 struct CELCompiledProgram: Sendable {
     let expression: any CELCompiledExpression
     let analysis: CELAnalysis
+    let responsibleRead: CELResponsibleRead
     let cost: CELCost
     let source: String
     let stringConstants: Set<String>
@@ -33,6 +34,7 @@ struct CELCompiler {
         return .success(CELCompiledProgram(
             expression: CELTreeInterpreter(typed),
             analysis: CELAnalysis(typed),
+            responsibleRead: CELResponsibleRead(typed),
             cost: cost,
             source: source,
             stringConstants: stringConstants(in: typed.constants)

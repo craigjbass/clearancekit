@@ -300,27 +300,65 @@ struct CELDecidingPolicyTests {
         #expect(classification == .ancestryRequired(identity(of: reads, source: .user)))
     }
 
-    // MARK: Responsible use
+    // MARK: Responsible read
 
-    @Test("a user or MDM CEL rule that reads responsible sets aCELRuleReadsResponsible")
-    func celRuleReadingResponsibleSetsUse() {
+    private static let webKitNetworking = CELProcessFacts(path: "/System/Library/Frameworks/WebKit.framework/Networking", teamID: appleTeamID, signingID: "com.apple.WebKit.Networking")
+
+    @Test("a user or MDM CEL rule that reads responsible at the top level reads it for every process")
+    func topLevelResponsibleReadCoversEveryProcess() {
         let user = CELDecidingPolicy(sources(userCELRules: [definition("/a", evaluation: Self.readsResponsible)]))
         let managed = CELDecidingPolicy(sources(managedCELRules: [definition("/a", appliesCondition: "responsible == null", evaluation: "DENY")]))
 
-        #expect(user.responsibleUse == .aCELRuleReadsResponsible)
-        #expect(managed.responsibleUse == .aCELRuleReadsResponsible)
+        #expect(user.readsResponsible(for: Self.editor))
+        #expect(managed.readsResponsible(for: Self.editor))
     }
 
-    @Test("translated rules alone give noCELRuleReadsResponsible")
-    func translatedRulesAloneGiveNoResponsibleUse() {
-        let checksResponsible = FAARule(protectedPathPrefix: "/a", responsibleProcessChecks: [ProcessSignature(teamID: "*", signingID: "*")])
+    @Test("a translated rule with the default responsible checks reads responsible only for WebKit processes")
+    func translatedRuleReadsResponsibleForWebKitOnly() {
+        let deciding = CELDecidingPolicy(sources(userRules: [FAARule(protectedPathPrefix: "/a")]))
+
+        #expect(!deciding.readsResponsible(for: Self.editor))
+        #expect(deciding.readsResponsible(for: Self.webKitNetworking))
+    }
+
+    @Test("a translated rule that checks every responsible process reads responsible for every process")
+    func translatedRuleWithWildcardChecksReadsForEveryProcess() {
+        let checksEveryProcess = FAARule(protectedPathPrefix: "/a", responsibleProcessChecks: [ProcessSignature(teamID: "*", signingID: "*")])
+        let deciding = CELDecidingPolicy(sources(userRules: [checksEveryProcess]))
+
+        #expect(deciding.readsResponsible(for: Self.editor))
+    }
+
+    @Test("rules that do not read responsible read it for no process")
+    func rulesWithoutResponsibleReadNoProcess() {
         let deciding = CELDecidingPolicy(sources(
-            builtinRules: faaPolicy,
-            userRules: [checksResponsible],
+            userRules: [FAARule(protectedPathPrefix: "/a", responsibleProcessChecks: [])],
             userCELRules: [definition("/b", evaluation: "ALLOW")]
         ))
 
-        #expect(deciding.responsibleUse == .noCELRuleReadsResponsible)
+        #expect(!deciding.readsResponsible(for: Self.editor))
+        #expect(!deciding.readsResponsible(for: Self.webKitNetworking))
+    }
+
+    @Test("a guard that reads more than scalar process fields reads responsible for every process",
+          arguments: [
+              "path.startsWith(\"/a\") ? (responsible == null ? DENY : ALLOW) : DENY",
+              "process.ancestors.exists(ancestor, ancestor.team_id == \"T\") ? (responsible == null ? DENY : ALLOW) : DENY",
+              "process.team_id == \"T\" ? DENY : (responsible == null ? DENY : ALLOW)",
+          ])
+    func unsupportedGuardShapeReadsForEveryProcess(evaluation: String) {
+        let deciding = CELDecidingPolicy(sources(userCELRules: [definition("/a", evaluation: evaluation)]))
+
+        #expect(deciding.readsResponsible(for: Self.editor))
+    }
+
+    @Test("a guarded applies condition reads responsible only where the guard is true")
+    func guardedAppliesConditionReadsWhereGuardIsTrue() {
+        let appliesCondition = "process.team_id == \"apple\" ? responsible == null : false"
+        let deciding = CELDecidingPolicy(sources(userCELRules: [definition("/a", appliesCondition: appliesCondition, evaluation: "DENY")]))
+
+        #expect(!deciding.readsResponsible(for: Self.editor))
+        #expect(deciding.readsResponsible(for: Self.webKitNetworking))
     }
 
     // MARK: Mute patterns
