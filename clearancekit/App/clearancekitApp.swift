@@ -44,7 +44,14 @@ final class AppComposition {
         auditLogPrivacyStore = AuditLogPrivacyStore(service: xpcClient, authenticate: authenticate)
         auditLogAllowDecisionsStore = AuditLogAllowDecisionsStore(service: xpcClient, authenticate: authenticate)
         mcpQuietListToolsStore = MCPQuietListToolsStore(service: xpcClient, authenticate: authenticate)
-        protectionStore = AppProtectionStore(policyStore: policyStore, xpcClient: xpcClient)
+        let protectionClient = xpcClient
+        protectionStore = AppProtectionStore(
+            policyStore: policyStore,
+            xpcClient: protectionClient,
+            isConnected: { protectionClient.isConnected },
+            storage: .standard,
+            managedProtections: ManagedAppProtectionLoader.load()
+        )
         xpcClient.attachPushReceivers(XPCPushReceivers(
             policyStore: policyStore,
             allowlistStore: allowlistStore,

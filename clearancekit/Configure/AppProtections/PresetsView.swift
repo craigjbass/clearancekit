@@ -350,6 +350,7 @@ private struct CustomProtectionRow: View {
     @State private var editorSession: CELRuleEditorSession? = nil
     @State private var encodeFailureMessage: String? = nil
     @State private var authError: Error? = nil
+    @State private var isConfirmingTurnOff = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -399,6 +400,13 @@ private struct CustomProtectionRow: View {
             CELRuleEditorSheet(session: session) {
                 editorSession = nil
             }
+        }
+        .confirmationDialog(
+            "This protection was changed in the rule editor. Turning it off removes those changes.",
+            isPresented: $isConfirmingTurnOff
+        ) {
+            Button("Turn Off", role: .destructive) { turnOff() }
+            Button("Cancel", role: .cancel) {}
         }
         .alert("Cannot Edit Rule", isPresented: Binding(
             get: { encodeFailureMessage != nil },
@@ -471,16 +479,33 @@ private struct CustomProtectionRow: View {
     }
 
     private func toggle(on: Bool) {
+        guard on else {
+            requestTurnOff()
+            return
+        }
+        run { try await protectionStore.enable(protection) }
+    }
+
+    private func requestTurnOff() {
+        switch protection.turnOff(in: policyStore.userRules) {
+        case .withoutConfirmation:
+            turnOff()
+        case .afterConfirmingEditorChangesAreRemoved:
+            isConfirmingTurnOff = true
+        }
+    }
+
+    private func turnOff() {
+        run { try await protectionStore.disable(protection) }
+    }
+
+    private func run(_ change: @escaping () async throws -> Void) {
         guard !isToggling else { return }
         isToggling = true
         Task {
             defer { isToggling = false }
             do {
-                if on {
-                    try await protectionStore.enable(protection)
-                } else {
-                    try await protectionStore.disable(protection)
-                }
+                try await change()
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { authError = error }
             }

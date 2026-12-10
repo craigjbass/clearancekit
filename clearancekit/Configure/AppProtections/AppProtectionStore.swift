@@ -23,14 +23,24 @@ final class AppProtectionStore: ObservableObject {
 
     private let policyStore: PolicyStore
     private let xpcClient: XPCClient
+    private let isConnected: () -> Bool
+    private let storage: UserDefaults
     private let storageKey = "AppProtections"
     private var discoveryCancellable: AnyCancellable?
 
-    init(policyStore: PolicyStore, xpcClient: XPCClient) {
+    init(
+        policyStore: PolicyStore,
+        xpcClient: XPCClient,
+        isConnected: @escaping () -> Bool,
+        storage: UserDefaults,
+        managedProtections: [AppProtection]
+    ) {
         self.policyStore = policyStore
         self.xpcClient = xpcClient
+        self.isConnected = isConnected
+        self.storage = storage
         load()
-        managedProtections = ManagedAppProtectionLoader.load()
+        self.managedProtections = managedProtections
     }
 
     private func forwardDiscoveryChanges() {
@@ -143,24 +153,20 @@ final class AppProtectionStore: ObservableObject {
     }
 
     func disable(_ protection: AppProtection) async throws {
-        guard xpcClient.isConnected else { throw AppProtectionError.notConnected }
+        guard isConnected() else { throw AppProtectionError.notConnected }
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
 
         try requireStoredRules(of: protections[index])
-        // The drafts are the only copy kept while the protection is off. A rule
-        // changed in the CEL editor cannot go back into a draft, so turning the
-        // protection off would lose the change.
-        guard protections[index].changedRules(in: policyStore.userRules).isEmpty else {
-            throw AppProtectionError.rulesChangedInRuleEditor
-        }
-
+        // The drafts are the only copy kept while the protection is off, so a
+        // rule changed in the CEL editor goes back to its draft. The view asks
+        // the user to confirm this first.
         try await policyStore.removeAll(ruleIDs: protections[index].ruleIDs, reason: "Disable \(protection.appName) protection")
         protections[index].isEnabled = false
         save()
     }
 
     func remove(_ protection: AppProtection) async throws {
-        guard xpcClient.isConnected else { throw AppProtectionError.notConnected }
+        guard isConnected() else { throw AppProtectionError.notConnected }
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
 
         if protections[index].isEnabled {
@@ -188,17 +194,17 @@ final class AppProtectionStore: ObservableObject {
     private func save() {
         do {
             let data = try JSONEncoder().encode(protections)
-            UserDefaults.standard.set(data, forKey: storageKey)
+            storage.set(data, forKey: storageKey)
         } catch {
             logger.error("AppProtectionStore: Failed to encode protections for persistence: \(error)")
         }
     }
 
     private func load() {
-        guard let data = UserDefaults.standard.data(forKey: storageKey) else { return }
+        guard let data = storage.data(forKey: storageKey) else { return }
         guard let loaded = try? JSONDecoder().decode([AppProtection].self, from: data) else {
             logger.error("AppProtectionStore: Failed to decode stored protections — clearing (schema change)")
-            UserDefaults.standard.removeObject(forKey: storageKey)
+            storage.removeObject(forKey: storageKey)
             return
         }
         protections = loaded

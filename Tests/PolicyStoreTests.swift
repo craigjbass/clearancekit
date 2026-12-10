@@ -187,7 +187,7 @@ struct PolicyStoreTests {
         let rule = makeRule()
         store.receivedRuleList(pushedList(user: [rule]))
 
-        try await store.allowProcess(teamID: "TEAM1", signingID: "com.example.a", inRule: rule.id)
+        _ = try await store.allowProcess(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: rule.id)
 
         let expected = makeRule(id: rule.id, evaluation: #"process.signature in ["TEAM1:com.example.a"] ? ALLOW : (DENY)"#)
         #expect(service.updatedRules == [expected])
@@ -205,7 +205,7 @@ struct PolicyStoreTests {
         let rule = makeRule()
         store.receivedRuleList(pushedList(user: [rule]))
 
-        try await store.allowProcess(teamID: "", signingID: "com.apple.thing", inRule: rule.id)
+        _ = try await store.allowProcess(role: .checkedProcess, teamID: "", signingID: "com.apple.thing", inRule: rule.id)
 
         #expect(service.updatedRules.map(\.evaluation) == [#"process.signature in ["apple:com.apple.thing"] ? ALLOW : (DENY)"#])
     }
@@ -217,7 +217,7 @@ struct PolicyStoreTests {
         let rule = makeRule(path: "/a/**/secret", doubleStarParentMatching: .stopAtDoubleStar)
         store.receivedRuleList(pushedList(user: [rule]))
 
-        try await store.allowProcess(teamID: "TEAM1", signingID: "com.example.a", inRule: rule.id)
+        _ = try await store.allowProcess(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: rule.id)
 
         let updated = try #require(service.updatedRules.first)
         #expect(updated.id == rule.id)
@@ -233,7 +233,7 @@ struct PolicyStoreTests {
         let managed = makeRule()
         store.receivedRuleList(pushedList(managed: [managed]))
 
-        try await store.allowProcess(teamID: "TEAM1", signingID: "com.example.a", inRule: managed.id)
+        _ = try await store.allowProcess(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: managed.id)
 
         #expect(service.updatedRules.isEmpty)
     }
@@ -247,10 +247,64 @@ struct PolicyStoreTests {
         let rule = makeRule()
         store.receivedRuleList(pushedList(user: [rule]))
 
-        try await store.allowAncestor(teamID: "TEAM1", signingID: "com.example.launcher", inRule: rule.id)
+        _ = try await store.allowAncestor(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.launcher", inRule: rule.id)
 
         #expect(service.updatedRules.map(\.evaluation) == [#"process.ancestors.exists(ancestor, ancestor.signature in ["TEAM1:com.example.launcher"]) ? ALLOW : (DENY)"#])
         #expect(store.userRules == [rule])
+    }
+
+    // MARK: allow for a responsible process
+
+    @Test("allow process as the responsible process saves the clause in the responsible branch")
+    func allowResponsibleProcessSavesClauseInResponsibleBranch() async throws {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+        let translated = FAARuleTranslator.definition(for: FAARule(protectedPathPrefix: "/a"))
+        store.receivedRuleList(pushedList(user: [translated]))
+
+        let outcome = try await store.allowProcess(role: .responsibleProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: translated.id)
+
+        let expected = CELAllowClause.allowingResponsibleProcess(signature: ProcessSignature(teamID: "TEAM1", signingID: "com.example.a"), in: translated.evaluation)
+        #expect(outcome == .allowed)
+        #expect(service.updatedRules.map { CELAllowClauseEdit.edited($0.evaluation) } == [expected])
+    }
+
+    @Test("allow ancestor as the responsible process saves the clause in the responsible branch")
+    func allowResponsibleAncestorSavesClauseInResponsibleBranch() async throws {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+        let translated = FAARuleTranslator.definition(for: FAARule(protectedPathPrefix: "/a"))
+        store.receivedRuleList(pushedList(user: [translated]))
+
+        let outcome = try await store.allowAncestor(role: .responsibleProcess, teamID: "TEAM1", signingID: "com.example.launcher", inRule: translated.id)
+
+        let expected = CELAllowClause.allowingResponsibleAncestor(signature: ProcessSignature(teamID: "TEAM1", signingID: "com.example.launcher"), in: translated.evaluation)
+        #expect(outcome == .allowed)
+        #expect(service.updatedRules.map { CELAllowClauseEdit.edited($0.evaluation) } == [expected])
+    }
+
+    @Test("allow process as the responsible process on a hand-written rule asks for the rule editor before authentication and sends nothing")
+    func allowResponsibleProcessOnHandWrittenRuleNeedsRuleEditor() async throws {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: failingAuth)
+        let rule = makeRule(evaluation: "responsible == null ? DENY : ALLOW")
+        store.receivedRuleList(pushedList(user: [rule]))
+
+        let outcome = try await store.allowProcess(role: .responsibleProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: rule.id)
+
+        #expect(outcome == .needsRuleEditor)
+        #expect(service.updatedRules.isEmpty)
+    }
+
+    @Test("allow process on a rule that is not a user rule reports the rule as not found")
+    func allowProcessOnUnknownRuleReportsNotFound() async throws {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+
+        let outcome = try await store.allowProcess(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: UUID())
+
+        #expect(outcome == .ruleNotFound)
+        #expect(service.updatedRules.isEmpty)
     }
 
     // MARK: addAll

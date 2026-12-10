@@ -146,6 +146,8 @@ struct EventRow: View {
     @StateObject private var riskGate = AllowRiskGate()
     @State private var writeError: Error? = nil
     @StateObject private var allowGate = WriteInProgressGate()
+    @State private var editorSession: CELRuleEditorSession? = nil
+    @State private var editorOpenFailureMessage: String? = nil
 
     private static let baselineRuleIDs: Set<UUID> = Set(builtinCELRules.map(\.id))
 
@@ -233,6 +235,45 @@ struct EventRow: View {
         )
         .allowRiskConfirmation(riskGate)
         .writeFailureAlert($writeError)
+        .sheet(item: $editorSession) { session in
+            CELRuleEditorSheet(session: session) {
+                editorSession = nil
+            }
+        }
+        .alert("Cannot Edit Rule", isPresented: Binding(
+            get: { editorOpenFailureMessage != nil },
+            set: { if !$0 { editorOpenFailureMessage = nil } }
+        )) {
+            Button("OK") { editorOpenFailureMessage = nil }
+        } message: {
+            Text(editorOpenFailureMessage ?? "")
+        }
+    }
+
+    private var allowedProcessRole: AllowedProcessRole {
+        processTarget.viaSigningID == nil ? .checkedProcess : .responsibleProcess
+    }
+
+    private func buttonOutcome(of outcome: RuleAllowOutcome, inRule ruleID: UUID) -> AllowButtonOutcome {
+        switch outcome {
+        case .allowed:
+            return .applied
+        case .ruleNotFound:
+            return .notApplied
+        case .needsRuleEditor:
+            openRuleEditor(forRule: ruleID)
+            return .notApplied
+        }
+    }
+
+    private func openRuleEditor(forRule ruleID: UUID) {
+        guard let rule = policyStore.userRules.first(where: { $0.id == ruleID }) else { return }
+        switch CELRuleEditorSession.opening(rule, as: .existingRule(rule.id)) {
+        case .success(let session):
+            editorSession = session
+        case .failure(let error):
+            editorOpenFailureMessage = CELRuleJSONErrorText.encodeFailureMessage(for: error)
+        }
     }
 
     // MARK: - Compact read-only row (baseline + managed, expandable)
@@ -304,6 +345,7 @@ struct EventRow: View {
                 if isJailedUserDeny, let ruleID = event.jailedRuleID {
                     allowButton(label: event.path, itemKey: "jail-path", risk: .noKnownRisk) {
                         try await jailStore.allowPath(event.path, inRule: ruleID)
+                        return .applied
                     }
                     .font(.system(.body, design: .monospaced))
                     .lineLimit(1)
@@ -427,11 +469,13 @@ struct EventRow: View {
                         itemKey: "process",
                         risk: target.allowRisk
                     ) {
-                        try await policyStore.allowProcess(
+                        let outcome = try await policyStore.allowProcess(
+                            role: allowedProcessRole,
                             teamID: target.teamID,
                             signingID: target.signingID,
                             inRule: ruleID
                         )
+                        return buttonOutcome(of: outcome, inRule: ruleID)
                     }
                 } else {
                     Text("Signing: \(target.signingID)")
@@ -452,6 +496,7 @@ struct EventRow: View {
                 try await quietListStore.add(
                     .quieting(processPath: target.processPath, signingID: target.signingID, teamID: target.teamID)
                 )
+                return .applied
             }
             .font(.caption)
         }
@@ -486,11 +531,13 @@ struct EventRow: View {
                                         itemKey: "ancestor-\(index)",
                                         risk: eventSignatureAllowRisk(teamID: ancestor.teamID, signingID: ancestor.signingID)
                                     ) {
-                                        try await policyStore.allowAncestor(
+                                        let outcome = try await policyStore.allowAncestor(
+                                            role: allowedProcessRole,
                                             teamID: ancestor.teamID,
                                             signingID: ancestor.signingID,
                                             inRule: ruleID
                                         )
+                                        return buttonOutcome(of: outcome, inRule: ruleID)
                                     }
                                     .font(.caption2)
                                 } else {
@@ -508,7 +555,7 @@ struct EventRow: View {
     }
 
     @ViewBuilder
-    private func allowButton(label: String, itemKey: String, risk: AllowRisk, action: @escaping () async throws -> Void) -> some View {
+    private func allowButton(label: String, itemKey: String, risk: AllowRisk, action: @escaping () async throws -> AllowButtonOutcome) -> some View {
         if allowedItems.contains(itemKey) {
             Text(label)
                 .strikethrough()
@@ -519,8 +566,10 @@ struct EventRow: View {
                     Task {
                         await allowGate.run {
                             do {
-                                try await action()
-                                allowedItems.insert(itemKey)
+                                switch try await action() {
+                                case .applied: allowedItems.insert(itemKey)
+                                case .notApplied: break
+                                }
                             } catch {
                                 if !BiometricAuth.isUserCancellation(error) { writeError = error }
                             }
@@ -536,4 +585,9 @@ struct EventRow: View {
             .disabled(allowGate.isWriting)
         }
     }
+}
+
+private enum AllowButtonOutcome {
+    case applied
+    case notApplied
 }

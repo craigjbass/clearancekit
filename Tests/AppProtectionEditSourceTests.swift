@@ -83,6 +83,20 @@ struct AppProtectionEditSourceTests {
         #expect(protection.changedRules(in: [unchanged, changed]) == [changed])
     }
 
+    @Test("turning off a protection with a changed rule needs a confirmation")
+    func turnOffWithChangedRuleNeedsConfirmation() {
+        let changed = Self.edited(FAARuleTranslator.definition(for: Self.draft))
+
+        #expect(Self.protection(drafts: [Self.draft]).turnOff(in: [changed]) == .afterConfirmingEditorChangesAreRemoved)
+    }
+
+    @Test("turning off an unchanged protection needs no confirmation")
+    func turnOffUnchangedProtectionNeedsNoConfirmation() {
+        let stored = FAARuleTranslator.definition(for: Self.draft)
+
+        #expect(Self.protection(drafts: [Self.draft]).turnOff(in: [stored]) == .withoutConfirmation)
+    }
+
     @Test("a stored protection in the existing UserDefaults shape still decodes")
     func storedProtectionStillDecodes() throws {
         let stored = Data(#"[{"id":"7E11E67E-6DC8-46DE-83ED-5CBB50CBEB60","appName":"Example","appBundlePath":"/Applications/Example.app","bundleID":"com.example.app","ruleIDs":[],"isEnabled":false}]"#.utf8)

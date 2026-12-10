@@ -13,6 +13,24 @@ enum RuleUpdateOutcome: Equatable {
     case ruleNotFound
 }
 
+/// The process that an allow from an event names. A WebKit service that acts
+/// for an app is checked through its responsible process, so the allow goes
+/// into the responsible branch of the rule.
+enum AllowedProcessRole: Equatable {
+    case checkedProcess
+    case responsibleProcess
+}
+
+/// The result of `PolicyStore.allowProcess` and `PolicyStore.allowAncestor`.
+enum RuleAllowOutcome: Equatable {
+    case allowed
+    /// The rule is no longer in the user rules, so nothing was sent to opfilter.
+    case ruleNotFound
+    /// The rule shape has no place for the clause. Nothing was sent: the
+    /// user changes the rule in the CEL rule editor.
+    case needsRuleEditor
+}
+
 /// The app copy of the CEL rules. opfilter owns the rules: this store holds
 /// the lists from the CEL rule stream and sends every change to opfilter.
 /// A list changes only when opfilter pushes the next state.
@@ -72,18 +90,36 @@ final class PolicyStore: ObservableObject {
         try await service.removeCELRule(ruleID: rule.id)
     }
 
-    func allowProcess(teamID: String, signingID: String, inRule ruleID: UUID) async throws {
-        guard let rule = userRule(withID: ruleID) else { return }
-        try await authenticate(Reason.allowProcess)
+    func allowProcess(role: AllowedProcessRole, teamID: String, signingID: String, inRule ruleID: UUID) async throws -> RuleAllowOutcome {
         let signature = normalisedSignature(teamID: teamID, signingID: signingID)
-        try await service.updateCELRule(rule.replacingEvaluation(CELAllowClause.allowingProcess(signature: signature, in: rule.evaluation)))
+        return try await allow(inRule: ruleID, reason: Reason.allowProcess) { evaluation in
+            switch role {
+            case .checkedProcess:
+                return .edited(CELAllowClause.allowingProcess(signature: signature, in: evaluation))
+            case .responsibleProcess:
+                return CELAllowClause.allowingResponsibleProcess(signature: signature, in: evaluation)
+            }
+        }
     }
 
-    func allowAncestor(teamID: String, signingID: String, inRule ruleID: UUID) async throws {
-        guard let rule = userRule(withID: ruleID) else { return }
-        try await authenticate(Reason.allowAncestor)
+    func allowAncestor(role: AllowedProcessRole, teamID: String, signingID: String, inRule ruleID: UUID) async throws -> RuleAllowOutcome {
         let signature = normalisedSignature(teamID: teamID, signingID: signingID)
-        try await service.updateCELRule(rule.replacingEvaluation(CELAllowClause.allowingAncestor(signature: signature, in: rule.evaluation)))
+        return try await allow(inRule: ruleID, reason: Reason.allowAncestor) { evaluation in
+            switch role {
+            case .checkedProcess:
+                return .edited(CELAllowClause.allowingAncestor(signature: signature, in: evaluation))
+            case .responsibleProcess:
+                return CELAllowClause.allowingResponsibleAncestor(signature: signature, in: evaluation)
+            }
+        }
+    }
+
+    private func allow(inRule ruleID: UUID, reason: String, editing edit: (String) -> CELAllowClauseEdit) async throws -> RuleAllowOutcome {
+        guard let rule = userRule(withID: ruleID) else { return .ruleNotFound }
+        guard case .edited(let evaluation) = edit(rule.evaluation) else { return .needsRuleEditor }
+        try await authenticate(reason)
+        try await service.updateCELRule(rule.replacingEvaluation(evaluation))
+        return .allowed
     }
 
     // MARK: - Batch mutations (one Touch ID prompt for several rules)

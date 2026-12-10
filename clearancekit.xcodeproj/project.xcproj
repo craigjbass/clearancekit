@@ -32,7 +32,6 @@
             "Configure/AllowRiskSheet.swift",
             "Configure/Allowlist/AllowlistView.swift",
             "Configure/AppProtections/AppPickerView.swift",
-            "Configure/AppProtections/AppProtectionStore.swift",
             "Configure/AppProtections/ManagedAppProtectionLoader.swift",
             "Configure/AppProtections/PresetsView.swift",
             "Configure/AppProtections/ProtectionFettleView.swift",
