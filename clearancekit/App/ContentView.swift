@@ -22,7 +22,6 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     case celShadow   = "CEL Differences"
     case setup       = "Setup"
     case mcpAgents   = "MCP Agents"
-    case exportSanta         = "Santa"
     case exportClearanceKit  = "ClearanceKit (.mobileconfig)"
 
     var id: String { rawValue }
@@ -42,7 +41,6 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .celShadow:   return "arrow.left.arrow.right"
         case .setup:              return "gearshape"
         case .mcpAgents:          return "person.badge.key"
-        case .exportSanta:        return "square.and.arrow.up"
         case .exportClearanceKit: return "doc.richtext"
         }
     }
@@ -134,8 +132,6 @@ struct ContentView: View {
                         }
                         if advancedMode {
                             Section("Export as\u{2026}") {
-                                Label(SidebarItem.exportSanta.rawValue, systemImage: SidebarItem.exportSanta.icon)
-                                    .tag(SidebarItem.exportSanta)
                                 Label(SidebarItem.exportClearanceKit.rawValue, systemImage: SidebarItem.exportClearanceKit.icon)
                                     .tag(SidebarItem.exportClearanceKit)
                             }
@@ -158,7 +154,6 @@ struct ContentView: View {
                 case .celShadow:   CELShadowView()
                 case .setup:       SetupView()
                 case .mcpAgents:   MCPAgentsView()
-                case .exportSanta:        SantaExportView()
                 case .exportClearanceKit: ClearanceKitExportView()
                 }
             }

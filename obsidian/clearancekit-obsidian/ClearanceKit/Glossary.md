@@ -26,7 +26,7 @@ Domain and infrastructure terms used throughout the ClearanceKit codebase and it
 | AccessKind | Enum (read/write) derived from ES open flags; used for write-only rule evaluation. |
 | Preset drift | Condition where an installed preset's rule set differs from the current built-in version. |
 | pidVersion | Kernel-assigned version counter per PID, reset on reuse; part of ProcessIdentity. |
-| Santa | Google's macOS binary allowlisting tool; ClearanceKit can export policy in Santa format. |
+| Santa | Google's macOS binary allowlisting tool; ClearanceKit compares itself with it in the README. |
 | mobileconfig | Apple MDM configuration profile format; ClearanceKit can export rules as mobileconfig. |
 
 See also [[Architecture Overview]] and the component notes under [[Components/opfilter]].

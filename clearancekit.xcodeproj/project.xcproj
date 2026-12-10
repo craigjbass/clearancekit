@@ -80,7 +80,6 @@
             "Export/ClearanceKitExportView.swift",
             "Export/ClearanceKitMobileconfigExporter.swift",
             "Export/ExportStepIndicator.swift",
-            "Export/SantaExportView.swift",
             "MCP/MCPAgentsView.swift",
             "MCP/MCPEventTools.swift",
             "MCP/MCPPresetTools.swift",

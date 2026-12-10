@@ -897,12 +897,6 @@ EQHXZ8M8AV:*                                    # Any Google-signed binary</code
   <li><strong>Review</strong> — summary of the export with warnings if protections reference rules not included in the export.</li>
 </ol>
 
-<h3>Export as Santa FileAccessPolicy</h3>
-<p>Navigate to the <strong>Santa</strong> export tab. This generates a Santa-compatible mobileconfig from your ClearanceKit rules. The wizard warns you about two limitations:</p>
-<ul>
-  <li><strong>Ancestry rules</strong> — Santa has no equivalent of process ancestry. Rules with ancestor criteria are flagged.</li>
-  <li><strong>Jail rules</strong> — Santa does not confine subprocesses. Jail rules are exported as file access rules, but child-process confinement is lost.</li>
-</ul>
 
 <!-- ═══════════════════════════════════════════ -->
 <h2 id="mcp">MCP agents</h2>

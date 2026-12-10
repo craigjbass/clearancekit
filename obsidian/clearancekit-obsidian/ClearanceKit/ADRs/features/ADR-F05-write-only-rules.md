@@ -26,7 +26,9 @@ The evaluator skips write-only rules on `.read` `AccessKind` events and falls th
 
 Write-only rule matches must not be ES-cached. The `bd916e9` commit documents that caching a read-allow for a write-only rule match would poison subsequent write checks for the same `(process, path)` pair via the kernel cache. A regression test pins this property: a write-only rule covering a read event must respond with `cache: false`.
 
-`AccessKind` is threaded from ES event open flags into `FileAuthEvent` and through `FileAuthPipeline` and policy evaluation. `enforceOnWriteOnly` is exported in all three policy formats: ClearanceKit mobileconfig, MDM plist (`EnforceOnWriteOnly` key), and Santa export (`AllowReadAccess`).
+`AccessKind` is threaded from ES event open flags into `FileAuthEvent` and through `FileAuthPipeline` and policy evaluation. `enforceOnWriteOnly` is exported in two policy formats: ClearanceKit mobileconfig and MDM plist (`EnforceOnWriteOnly` key).
+
+The Santa export was removed in #207.
 
 ## Consequences
 

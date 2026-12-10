@@ -29,7 +29,6 @@ The main window is a `NavigationSplitView` defined in `App/ContentView.swift`. T
 - **MCP Agents** (`MCP/MCPAgentsView`) — toggle for the embedded MCP server, plus the session browser backed by `MCPSessionStore`.
 
 ### Export as
-- **Santa** (`Export/SantaExportView`) — wizard that renders current rules as a Santa-compatible policy file.
 - **ClearanceKit (.mobileconfig)** (`Export/ClearanceKitExportView` + `ClearanceKitMobileconfigExporter`) — exports the user policy as an Apple Configuration Profile suitable for MDM deployment.
 
 ## XPC-only communication
@@ -58,9 +57,8 @@ All SwiftUI store types — `PolicyStore`, `AllowlistStore`, `JailStore`, `AppPr
 
 ## Export wizards
 
-The GUI can serialise the active policy into two external formats:
+The GUI can serialise the active policy into an external format:
 
-- **Santa** — `SantaMobileconfigExporter` (in `Shared/`) emits a Santa `.mobileconfig`. `Export/SantaExportView` drives the user through the selection and save.
 - **ClearanceKit mobileconfig** — `ClearanceKitMobileconfigExporter` emits a `uk.craigbass.clearancekit`-domain Configuration Profile that the same opfilter build re-ingests through `ManagedPolicyLoader`. Useful for MDM rollout or sharing a tested rule set between machines.
 
 Both exporters consume `PolicyExportDocument` from `Shared/`, so formatting logic is reusable between the GUI and any future CLI export.
