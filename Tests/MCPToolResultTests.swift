@@ -19,7 +19,7 @@ struct MCPToolResultTests {
 
     @Test("a failure result sets isError and carries the failure text")
     func failureResultSetsIsError() {
-        let failure = MCPToolFailure.missingParameter(.protectedPathPrefix)
+        let failure = MCPToolFailure.missingParameter(.rule)
 
         let result = MCPToolResult.failure(failure)
 

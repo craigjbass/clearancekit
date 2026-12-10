@@ -9,12 +9,19 @@
 import Testing
 import Foundation
 
-private let userRule = FAARule(
+private let userRuleID = UUID(uuidString: "5904ED5D-5F32-4EBD-8420-0F46016E69EE")!
+
+private let userRule = FAARuleTranslator.definition(for: FAARule(
+    id: userRuleID,
     protectedPathPrefix: "/Users/*/Secrets",
     allowedSignatures: [ProcessSignature(teamID: "TEAM1", signingID: "com.example.app")]
-)
+))
 
-private let spotlightIndexer = JSONValue.string("apple:com.apple.mdworker_shared")
+private func ruleJSON(id: UUID, evaluate: String) -> String {
+    "{\"id\": \"\(id.uuidString)\", \"title\": \"Secrets\", \"applies\": {\"path\": \"/Users/*/Secrets\"}, \"evaluate\": \"\(evaluate)\"}"
+}
+
+private let allowsSpotlightIndexer = "process.signature in ['apple:com.apple.mdworker_shared'] ? ALLOW : DENY"
 
 @Suite("MCP-only constraints")
 struct MCPOnlyConstraintsTests {
@@ -23,10 +30,7 @@ struct MCPOnlyConstraintsTests {
 
     @Test("add_rule refuses a risky rule without acknowledge_allow_risk")
     func addRefusesRiskWithoutFlag() {
-        let arguments = MCPArguments([
-            "protected_path_prefix": .string("/Users/*/Secrets"),
-            "allowed_signatures": .array([spotlightIndexer]),
-        ])
+        let arguments = MCPArguments(["rule": .string(ruleJSON(id: UUID(), evaluate: allowsSpotlightIndexer))])
 
         #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer)) {
             try mcpRuleToAdd(arguments)
@@ -36,151 +40,68 @@ struct MCPOnlyConstraintsTests {
     @Test("add_rule accepts a risky rule with acknowledge_allow_risk")
     func addAcceptsRiskWithFlag() throws {
         let arguments = MCPArguments([
-            "protected_path_prefix": .string("/Users/*/Secrets"),
-            "allowed_signatures": .array([spotlightIndexer]),
+            "rule": .string(ruleJSON(id: UUID(), evaluate: allowsSpotlightIndexer)),
             "acknowledge_allow_risk": .bool(true),
         ])
 
-        let rule = try mcpRuleToAdd(arguments)
-
-        #expect(rule.allowedSignatures == [ProcessSignature(teamID: appleTeamID, signingID: "com.apple.mdworker_shared")])
+        #expect(try mcpRuleToAdd(arguments).evaluation == allowsSpotlightIndexer)
     }
 
     @Test("update_rule refuses a risky rule without acknowledge_allow_risk")
     func updateRefusesRiskWithoutFlag() {
-        let arguments = MCPArguments([
-            "id": .string(userRule.id.uuidString),
-            "allowed_signatures": .array([spotlightIndexer]),
-        ])
+        let arguments = MCPArguments(["rule": .string(ruleJSON(id: userRuleID, evaluate: allowsSpotlightIndexer))])
 
         #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer)) {
             try mcpRuleToUpdate(arguments, userRules: [userRule])
         }
     }
 
-    // MARK: - Wildcard responsible process checks are refused
-
-    @Test("add_rule refuses a wildcard responsible_process_checks entry")
-    func addRefusesWildcardCheck() {
+    @Test("update_rule accepts a risky rule with acknowledge_allow_risk")
+    func updateAcceptsRiskWithFlag() throws {
         let arguments = MCPArguments([
-            "protected_path_prefix": .string("/Users/*/Secrets"),
-            "responsible_process_checks": .array([.string("apple:*")]),
+            "rule": .string(ruleJSON(id: userRuleID, evaluate: allowsSpotlightIndexer)),
             "acknowledge_allow_risk": .bool(true),
         ])
 
-        #expect(throws: MCPToolFailure.wildcardResponsibleProcessCheck(ProcessSignature(teamID: appleTeamID, signingID: "*"))) {
-            try mcpRuleToAdd(arguments)
-        }
-    }
-
-    @Test("update_rule refuses a wildcard responsible_process_checks entry")
-    func updateRefusesWildcardCheck() {
-        let arguments = MCPArguments([
-            "id": .string(userRule.id.uuidString),
-            "allowed_signatures": .array([]),
-            "responsible_process_checks": .array([.string("*:*")]),
-            "acknowledge_allow_risk": .bool(true),
-        ])
-
-        #expect(throws: MCPToolFailure.wildcardResponsibleProcessCheck(ProcessSignature(teamID: "*", signingID: "*"))) {
-            try mcpRuleToUpdate(arguments, userRules: [userRule])
-        }
+        #expect(try mcpRuleToUpdate(arguments, userRules: [userRule]).evaluation == allowsSpotlightIndexer)
     }
 
     // MARK: - Update and remove only on user rules
 
-    @Test("update_rule refuses a rule that is not a user rule")
-    func updateRefusesNonUserRule() {
-        let baselineRule = faaPolicy[0]
-        let arguments = MCPArguments([
-            "id": .string(baselineRule.id.uuidString),
-            "allowed_signatures": .array([]),
-        ])
+    @Test("update_rule refuses a built-in rule")
+    func updateRefusesBuiltInRule() {
+        let builtInRule = builtinCELRules[0]
+        let arguments = MCPArguments(["rule": .string(ruleJSON(id: builtInRule.id, evaluate: "DENY"))])
 
-        #expect(throws: MCPToolFailure.userRuleNotFound(baselineRule.id)) {
+        #expect(throws: MCPToolFailure.userRuleNotFound(builtInRule.id)) {
+            try mcpRuleToUpdate(arguments, userRules: [userRule])
+        }
+    }
+
+    @Test("update_rule refuses a managed rule")
+    func updateRefusesManagedRule() {
+        let managedRuleID = UUID(uuidString: "D52E6555-9976-4F10-8459-173131801494")!
+        let arguments = MCPArguments(["rule": .string(ruleJSON(id: managedRuleID, evaluate: "DENY"))])
+
+        #expect(throws: MCPToolFailure.userRuleNotFound(managedRuleID)) {
             try mcpRuleToUpdate(arguments, userRules: [userRule])
         }
     }
 
     @Test("remove_rule refuses a rule that is not a user rule")
     func removeRefusesNonUserRule() {
-        let baselineRule = faaPolicy[0]
-        let arguments = MCPArguments(["id": .string(baselineRule.id.uuidString)])
+        let builtInRule = builtinCELRules[0]
+        let arguments = MCPArguments(["id": .string(builtInRule.id.uuidString)])
 
-        #expect(throws: MCPToolFailure.userRuleNotFound(baselineRule.id)) {
+        #expect(throws: MCPToolFailure.userRuleNotFound(builtInRule.id)) {
             try mcpRuleToRemove(arguments, userRules: [userRule])
         }
     }
 
     @Test("remove_rule returns the user rule with the given id")
     func removeReturnsUserRule() throws {
-        let arguments = MCPArguments(["id": .string(userRule.id.uuidString)])
+        let arguments = MCPArguments(["id": .string(userRuleID.uuidString)])
 
         #expect(try mcpRuleToRemove(arguments, userRules: [userRule]) == userRule)
-    }
-
-    // MARK: - An empty team ID becomes the Apple team ID
-
-    @Test("a signature with an empty team ID gets the Apple team ID")
-    func emptyTeamIDBecomesApple() throws {
-        let arguments = MCPArguments([
-            "protected_path_prefix": .string("/Users/*/Secrets"),
-            "allowed_signatures": .array([.string(":com.apple.finder")]),
-        ])
-
-        let rule = try mcpRuleToAdd(arguments)
-
-        #expect(rule.allowedSignatures == [ProcessSignature(teamID: appleTeamID, signingID: "com.apple.finder")])
-    }
-
-    // MARK: - update_rule replaces the whole signature list
-
-    @Test("update_rule replaces the stored signatures with the given list")
-    func updateReplacesSignatures() throws {
-        let arguments = MCPArguments([
-            "id": .string(userRule.id.uuidString),
-            "allowed_signatures": .array([.string("TEAM2:com.example.other")]),
-        ])
-
-        let updated = try mcpRuleToUpdate(arguments, userRules: [userRule])
-
-        #expect(updated.allowedSignatures == [ProcessSignature(teamID: "TEAM2", signingID: "com.example.other")])
-    }
-
-    @Test("update_rule without allowed_signatures is refused and does not clear the list")
-    func updateWithoutSignaturesIsRefused() {
-        let arguments = MCPArguments([
-            "id": .string(userRule.id.uuidString),
-            "enforce_on_write_only": .bool(true),
-        ])
-
-        #expect(throws: MCPToolFailure.missingParameter(.allowedSignatures)) {
-            try mcpRuleToUpdate(arguments, userRules: [userRule])
-        }
-    }
-
-    // MARK: - add_rule id
-
-    @Test("add_rule refuses an id that is not a UUID")
-    func addRefusesMalformedID() {
-        let arguments = MCPArguments([
-            "protected_path_prefix": .string("/Users/*/Secrets"),
-            "id": .string("1234"),
-        ])
-
-        #expect(throws: MCPToolFailure.malformedUUID(.id, received: "1234")) {
-            try mcpRuleToAdd(arguments)
-        }
-    }
-
-    @Test("add_rule keeps a given id")
-    func addKeepsGivenID() throws {
-        let id = UUID(uuidString: "B0267342-C6B1-4348-8412-C188DF765752")!
-        let arguments = MCPArguments([
-            "protected_path_prefix": .string("/Users/*/Secrets"),
-            "id": .string(id.uuidString),
-        ])
-
-        #expect(try mcpRuleToAdd(arguments).id == id)
     }
 }

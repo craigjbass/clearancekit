@@ -10,16 +10,15 @@ import Foundation
 enum MCPToolFailure: Error, Equatable {
     case missingParameter(MCPParameter)
     case wrongParameterType(MCPParameter, expected: MCPParameterType, received: String)
-    case wrongArrayElementType(MCPParameter, received: String)
-    case arrayStringNotJSON(MCPParameter)
+    case unknownParameter(String, accepted: [MCPParameter])
     case malformedUUID(MCPParameter, received: String)
     case malformedSignature(MCPParameter, entry: String)
-    case unknownDoubleStarParentMatching(received: String)
     case limitOutOfRange(requested: Int)
     case userRuleNotFound(UUID)
-    case fieldUpdateOfCELRule(UUID)
-    case wildcardResponsibleProcessCheck(ProcessSignature)
+    case invalidRuleJSON(CELRuleJSONError)
+    case ruleTestsFailed([String])
     case allowRiskNotAcknowledged(AllowRisk)
+    case ruleNotSaved(CELRuleSaveFailure)
     case quietEntryWithoutTarget
     case quietEntryWithBothTargets
     case wildcardQuietSignature(ProcessSignature)
@@ -36,26 +35,24 @@ enum MCPToolFailure: Error, Equatable {
             return "Missing required parameter: \(parameter.rawValue)."
         case .wrongParameterType(let parameter, let expected, let received):
             return "Invalid parameter \(parameter.rawValue): expected \(expected.rawValue), got \(received)."
-        case .wrongArrayElementType(let parameter, let received):
-            return "Invalid parameter \(parameter.rawValue): each entry must be a string, got \(received)."
-        case .arrayStringNotJSON(let parameter):
-            return "Invalid parameter \(parameter.rawValue): the string is not a JSON array."
+        case .unknownParameter(let name, let accepted):
+            return "Unknown parameter: \(name). This tool takes only: \(accepted.map(\.rawValue).joined(separator: ", "))."
         case .malformedUUID(let parameter, let received):
             return "Invalid parameter \(parameter.rawValue): \"\(received)\" is not a UUID."
         case .malformedSignature(let parameter, let entry):
             return "Invalid parameter \(parameter.rawValue): \"\(entry)\" is not a signature. Expected \"teamID:signingID\"."
-        case .unknownDoubleStarParentMatching(let received):
-            return "Invalid parameter \(MCPParameter.doubleStarParentMatching.rawValue): \"\(received)\". Expected \"\(DoubleStarParentMatching.allNestedDirectories.rawValue)\" or \"\(DoubleStarParentMatching.stopAtDoubleStar.rawValue)\"."
         case .limitOutOfRange(let requested):
             return "Invalid parameter \(MCPParameter.limit.rawValue): must be between \(MCPListLimit.allowedRange.lowerBound) and \(MCPListLimit.allowedRange.upperBound), got \(requested)."
         case .userRuleNotFound(let id):
             return "No user rule with id \(id.uuidString). Only user rules can be changed through MCP."
-        case .fieldUpdateOfCELRule(let id):
-            return "The rule \(id.uuidString) was not changed. User rules are CEL rules, and update_rule cannot change a CEL rule field by field. Change the rule in the ClearanceKit Policy screen."
-        case .wildcardResponsibleProcessCheck(let entry):
-            return "The rule was not saved. The \(MCPParameter.responsibleProcessChecks.rawValue) entry \"\(entry.description)\" contains a wildcard. List each process by team ID and signing ID."
+        case .invalidRuleJSON(let error):
+            return "The rule was not saved. The rule JSON is not valid: \(CELRuleJSONErrorText.message(for: error))"
+        case .ruleTestsFailed(let failedTestLines):
+            return "The rule was not saved. These test cases in the rule failed: \(failedTestLines.joined(separator: " "))"
         case .allowRiskNotAcknowledged(let risk):
             return "The rule was not saved. It allows \(risk.subject). \(AllowRiskCopy.body(for: risk)) To save the rule anyway, call the tool again with \(MCPParameter.acknowledgeAllowRisk.rawValue): true."
+        case .ruleNotSaved(let failure):
+            return Self.ruleNotSavedMessage(failure)
         case .quietEntryWithoutTarget:
             return "The entry was not saved. Pass \(MCPParameter.signature.rawValue) or \(MCPParameter.processPath.rawValue)."
         case .quietEntryWithBothTargets:
@@ -74,6 +71,23 @@ enum MCPToolFailure: Error, Equatable {
             return "The change was not saved. The user did not confirm it with Touch ID or the password."
         case .writeNotSaved(let failure):
             return Self.writeNotSavedMessage(failure)
+        }
+    }
+
+    private static func ruleNotSavedMessage(_ failure: CELRuleSaveFailure) -> String {
+        switch failure {
+        case .duplicateID:
+            return "The rule was not saved. A rule with this ID already exists. Use a new UUID for the id, or call update_rule to change a user rule."
+        case .ruleNotFound:
+            return "The rule was not saved. The rule no longer exists. Call list_rules to see the current rules."
+        case .invalidPayload:
+            return "The rule was not saved. The system extension could not read the rule."
+        case .notConfigured:
+            return "The rule was not saved. The system extension is still starting. Try again in a moment."
+        case .reservedRuleID:
+            return "This ID belongs to a built-in rule."
+        case .rejected(let field, let message):
+            return "The rule was not saved. The system extension could not compile the rule. \(field): \(message)"
         }
     }
 

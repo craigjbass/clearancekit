@@ -20,7 +20,7 @@ extension MCPDispatcher {
         case .listPresets:
             return MCPToolDefinition.json(
                 name: .presets(.listPresets),
-                description: "List all built-in app protection presets with enabled state and per-rule UUIDs.",
+                description: "List all built-in app protection presets with enabled state. Each preset rule is CEL rule JSON, the format that add_rule and update_rule take.",
                 parameters: [:]
             )
         }
@@ -51,6 +51,6 @@ extension MCPDispatcher {
     }
 
     private func presetRuleLines(for rule: CELRuleDefinition) -> [String] {
-        ["  Rule [\(rule.id.uuidString)]: \(rule.appliesPath)\(doubleStarCompatibilityTag(for: rule))", "    Evaluate: \(rule.evaluation)"]
+        ["  Rule:", mcpRuleJSON(rule)]
     }
 }

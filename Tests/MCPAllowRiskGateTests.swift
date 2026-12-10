@@ -6,55 +6,36 @@
 import Testing
 import Foundation
 
-private let riskyRule = FAARule(
-    protectedPathPrefix: "/Users/*/Secrets",
-    allowedSignatures: [ProcessSignature(teamID: appleTeamID, signingID: "com.apple.mdworker_shared")]
-)
+private func secretsRule(evaluation: String) -> CELRuleDefinition {
+    CELRuleDefinition(
+        id: UUID(),
+        title: "Secrets",
+        ruleDescription: "",
+        mitreTechniqueIDs: [],
+        appliesPath: "/Users/*/Secrets",
+        appliesCondition: nil,
+        evaluation: evaluation,
+        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+        tests: []
+    )
+}
 
-private let safeRule = FAARule(
-    protectedPathPrefix: "/Users/*/Secrets",
-    allowedSignatures: [ProcessSignature(teamID: appleTeamID, signingID: "com.apple.finder")]
-)
+private let riskyRule = secretsRule(evaluation: "process.signature in ['apple:com.apple.mdworker_shared'] ? ALLOW : DENY")
 
-private let networkingSignature = ProcessSignature(teamID: appleTeamID, signingID: "com.apple.WebKit.Networking")
+private let safeRule = secretsRule(evaluation: "process.signature in ['apple:com.apple.finder'] ? ALLOW : DENY")
 
-private let webKitRuleWithoutChecks = FAARule(
-    protectedPathPrefix: "/Users/*/Secrets",
-    allowedSignatures: [networkingSignature],
-    responsibleProcessChecks: []
-)
-
-private let webKitRuleWithDefaultChecks = FAARule(
-    protectedPathPrefix: "/Users/*/Secrets",
-    allowedSignatures: [networkingSignature]
-)
+private let webKitRule = secretsRule(evaluation: "process.signature in ['apple:com.apple.WebKit.Networking'] ? ALLOW : DENY")
 
 @Suite("requireAllowRiskAcknowledgement")
 struct MCPAllowRiskGateTests {
-    @Test("rule with a broad responsible process check is refused without the flag")
-    func broadResponsibleProcessCheckIsRefused() {
-        let rule = FAARule(
-            protectedPathPrefix: "/Users/*/Secrets",
-            responsibleProcessChecks: [ProcessSignature(teamID: "TEAM1", signingID: "com.example.helper")]
-        )
+    @Test("the gate uses the CEL allow risk of the definition")
+    func gateUsesCELAllowRisk() {
+        let risk = allowRisk(for: riskyRule)
 
-        #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.broadResponsibleProcessCheck)) {
-            try requireAllowRiskAcknowledgement(for: rule, acknowledgement: .notAcknowledged)
-        }
-    }
-
-    @Test("risky rule without the flag is refused")
-    func riskyRuleWithoutFlagIsRefused() {
-        #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer)) {
+        #expect(risk == .spotlightIndexer)
+        #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(risk)) {
             try requireAllowRiskAcknowledgement(for: riskyRule, acknowledgement: .notAcknowledged)
         }
-    }
-
-    @Test("refusal names the risk, the parameter and that nothing was saved")
-    func refusalTextIsComplete() {
-        let message = MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer).message
-
-        #expect(message == "The rule was not saved. It allows a Spotlight indexer. Spotlight indexers read files for any user on this Mac. If you allow an indexer, any account can read protected files with `mdimport` and search their contents with `mdfind`. To save the rule anyway, call the tool again with acknowledge_allow_risk: true.")
     }
 
     @Test("risky rule with the flag is accepted")
@@ -71,25 +52,25 @@ struct MCPAllowRiskGateTests {
         }
     }
 
-    @Test("rule allowing Networking with no checks is refused without the flag")
-    func webKitRuleWithoutChecksIsRefused() {
+    @Test("rule allowing Networking for any responsible process is refused without the flag")
+    func webKitRuleIsRefused() {
         #expect(throws: MCPToolFailure.allowRiskNotAcknowledged(.webKitService)) {
-            try requireAllowRiskAcknowledgement(for: webKitRuleWithoutChecks, acknowledgement: .notAcknowledged)
+            try requireAllowRiskAcknowledgement(for: webKitRule, acknowledgement: .notAcknowledged)
         }
     }
 
-    @Test("rule allowing Networking with no checks is accepted with the flag")
-    func webKitRuleWithoutChecksIsAcceptedWithFlag() {
+    @Test("rule allowing Networking for any responsible process is accepted with the flag")
+    func webKitRuleIsAcceptedWithFlag() {
         #expect(throws: Never.self) {
-            try requireAllowRiskAcknowledgement(for: webKitRuleWithoutChecks, acknowledgement: .acknowledged)
+            try requireAllowRiskAcknowledgement(for: webKitRule, acknowledgement: .acknowledged)
         }
     }
 
-    @Test("rule allowing Networking with the default checks is accepted without the flag")
-    func webKitRuleWithDefaultChecksIsAccepted() {
-        #expect(throws: Never.self) {
-            try requireAllowRiskAcknowledgement(for: webKitRuleWithDefaultChecks, acknowledgement: .notAcknowledged)
-        }
+    @Test("refusal names the risk, the parameter and that nothing was saved")
+    func refusalTextIsComplete() {
+        let message = MCPToolFailure.allowRiskNotAcknowledged(.spotlightIndexer).message
+
+        #expect(message == "The rule was not saved. It allows a Spotlight indexer. Spotlight indexers read files for any user on this Mac. If you allow an indexer, any account can read protected files with `mdimport` and search their contents with `mdfind`. To save the rule anyway, call the tool again with acknowledge_allow_risk: true.")
     }
 
     @Test("WebKit refusal names the risk and the parameter")

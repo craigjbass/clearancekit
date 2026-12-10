@@ -72,58 +72,21 @@ struct MCPArguments: Equatable {
         return uuid
     }
 
-    func optionalSignatures(_ parameter: MCPParameter) throws -> [ProcessSignature]? {
-        guard let value = values[parameter.rawValue] else { return nil }
-        return try resolveArray(parameter, from: value).map { try signature(parameter, from: $0) }
-    }
-
-    func requiredSignatures(_ parameter: MCPParameter) throws -> [ProcessSignature] {
-        guard let signatures = try optionalSignatures(parameter) else {
-            throw MCPToolFailure.missingParameter(parameter)
-        }
-        return signatures
-    }
-
     func optionalSignature(_ parameter: MCPParameter) throws -> ProcessSignature? {
         guard let entry = try optionalString(parameter) else { return nil }
         return try signature(parameter, from: entry)
     }
 
-    func optionalDoubleStarParentMatching() throws -> DoubleStarParentMatching? {
-        guard let name = try optionalString(.doubleStarParentMatching) else { return nil }
-        guard let matching = DoubleStarParentMatching(rawValue: name) else {
-            throw MCPToolFailure.unknownDoubleStarParentMatching(received: name)
-        }
-        return matching
+    /// A tool that takes a fixed set of parameters refuses any other name,
+    /// so a parameter from an older tool version is not ignored without a word.
+    func requireOnly(_ accepted: [MCPParameter]) throws {
+        let acceptedNames = Set(accepted.map(\.rawValue))
+        guard let unknown = values.keys.sorted().first(where: { !acceptedNames.contains($0) }) else { return }
+        throw MCPToolFailure.unknownParameter(unknown, accepted: accepted)
     }
 
     func allowRiskAcknowledgement() throws -> AllowRiskAcknowledgement {
         try optionalBool(.acknowledgeAllowRisk) == true ? .acknowledged : .notAcknowledged
-    }
-
-    /// Some MCP clients send an array parameter as a JSON-encoded string instead of a native array.
-    private func resolveArray(_ parameter: MCPParameter, from value: JSONValue) throws -> [JSONValue] {
-        if let array = value.arrayValue { return array }
-        guard let encoded = value.stringValue else {
-            throw MCPToolFailure.wrongParameterType(parameter, expected: .array, received: value.typeName)
-        }
-        let decoded: JSONValue
-        do {
-            decoded = try JSONDecoder().decode(JSONValue.self, from: Data(encoded.utf8))
-        } catch is DecodingError {
-            throw MCPToolFailure.arrayStringNotJSON(parameter)
-        }
-        guard let array = decoded.arrayValue else {
-            throw MCPToolFailure.wrongParameterType(parameter, expected: .array, received: decoded.typeName)
-        }
-        return array
-    }
-
-    private func signature(_ parameter: MCPParameter, from item: JSONValue) throws -> ProcessSignature {
-        guard let entry = item.stringValue else {
-            throw MCPToolFailure.wrongArrayElementType(parameter, received: item.typeName)
-        }
-        return try signature(parameter, from: entry)
     }
 
     private func signature(_ parameter: MCPParameter, from entry: String) throws -> ProcessSignature {

@@ -45,10 +45,10 @@ struct MCPArgumentsTests {
 
     @Test("a boolean parameter sent as a string is refused")
     func stringBooleanIsRefused() {
-        let arguments = MCPArguments(["enforce_on_write_only": .string("true")])
+        let arguments = MCPArguments(["acknowledge_allow_risk": .string("true")])
 
-        #expect(throws: MCPToolFailure.wrongParameterType(.enforceOnWriteOnly, expected: .boolean, received: "string")) {
-            try arguments.optionalBool(.enforceOnWriteOnly)
+        #expect(throws: MCPToolFailure.wrongParameterType(.acknowledgeAllowRisk, expected: .boolean, received: "string")) {
+            try arguments.optionalBool(.acknowledgeAllowRisk)
         }
     }
 
@@ -58,56 +58,6 @@ struct MCPArgumentsTests {
 
         #expect(throws: MCPToolFailure.wrongParameterType(.limit, expected: .integer, received: "string")) {
             try arguments.optionalInt(.limit)
-        }
-    }
-
-    @Test("a signature list sent as a JSON string is decoded")
-    func signatureListAsJSONStringIsDecoded() throws {
-        let arguments = MCPArguments(["allowed_signatures": .string("[\"TEAM1:com.example.app\"]")])
-
-        #expect(try arguments.requiredSignatures(.allowedSignatures) == [ProcessSignature(teamID: "TEAM1", signingID: "com.example.app")])
-    }
-
-    @Test("a signature list string that is not JSON is refused")
-    func signatureListStringThatIsNotJSONIsRefused() {
-        let arguments = MCPArguments(["allowed_signatures": .string("TEAM1:com.example.app")])
-
-        #expect(throws: MCPToolFailure.arrayStringNotJSON(.allowedSignatures)) {
-            try arguments.requiredSignatures(.allowedSignatures)
-        }
-    }
-
-    @Test("a signature list string that is JSON but not an array is refused")
-    func signatureListStringThatIsNotAnArrayIsRefused() {
-        let arguments = MCPArguments(["allowed_signatures": .string("{}")])
-
-        #expect(throws: MCPToolFailure.wrongParameterType(.allowedSignatures, expected: .array, received: "object")) {
-            try arguments.requiredSignatures(.allowedSignatures)
-        }
-    }
-
-    @Test("a signature entry that is not a string is refused")
-    func nonStringSignatureEntryIsRefused() {
-        let arguments = MCPArguments(["allowed_signatures": .array([.int(1)])])
-
-        #expect(throws: MCPToolFailure.wrongArrayElementType(.allowedSignatures, received: "int")) {
-            try arguments.requiredSignatures(.allowedSignatures)
-        }
-    }
-
-    @Test("a signature entry without a colon is refused")
-    func signatureWithoutColonIsRefused() {
-        let arguments = MCPArguments(["allowed_signatures": .array([.string("com.example.app")])])
-
-        #expect(throws: MCPToolFailure.malformedSignature(.allowedSignatures, entry: "com.example.app")) {
-            try arguments.requiredSignatures(.allowedSignatures)
-        }
-    }
-
-    @Test("an absent required signature list is a missing parameter")
-    func absentRequiredSignaturesIsMissing() {
-        #expect(throws: MCPToolFailure.missingParameter(.allowedSignatures)) {
-            try MCPArguments([:]).requiredSignatures(.allowedSignatures)
         }
     }
 
@@ -148,12 +98,19 @@ struct MCPArgumentsTests {
         }
     }
 
-    @Test("an unknown double_star_parent_matching value is refused")
-    func unknownDoubleStarParentMatchingIsRefused() {
-        let arguments = MCPArguments(["double_star_parent_matching": .string("sometimes")])
+    @Test("only the accepted parameters are allowed")
+    func onlyAcceptedParametersAreAllowed() {
+        let arguments = MCPArguments(["rule": .string("{}"), "limit": .int(1)])
 
-        #expect(throws: MCPToolFailure.unknownDoubleStarParentMatching(received: "sometimes")) {
-            try arguments.optionalDoubleStarParentMatching()
+        #expect(throws: MCPToolFailure.unknownParameter("limit", accepted: [.rule])) {
+            try arguments.requireOnly([.rule])
+        }
+    }
+
+    @Test("accepted parameters pass the check")
+    func acceptedParametersPass() {
+        #expect(throws: Never.self) {
+            try MCPArguments(["rule": .string("{}")]).requireOnly([.rule, .acknowledgeAllowRisk])
         }
     }
 

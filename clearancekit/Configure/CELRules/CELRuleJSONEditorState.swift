@@ -150,7 +150,7 @@ struct CELRuleJSONEditorState {
         return zip(tests, results).enumerated().map { index, pair in
             CELRuleEditorTestReport(
                 index: index,
-                label: Self.label(of: pair.0, at: index),
+                label: Self.testCaseLabel(of: pair.0, at: index),
                 expected: pair.0.expected,
                 result: pair.1,
                 location: location(of: pair.1, at: index)
@@ -158,7 +158,7 @@ struct CELRuleJSONEditorState {
         }
     }
 
-    private static func label(of testCase: CELRuleTestCase, at index: Int) -> String {
+    static func testCaseLabel(of testCase: CELRuleTestCase, at index: Int) -> String {
         guard let name = testCase.name, !name.isEmpty else { return "tests[\(index)]" }
         return name
     }

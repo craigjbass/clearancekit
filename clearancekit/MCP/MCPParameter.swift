@@ -9,11 +9,7 @@ enum MCPParameter: String {
     case pathPrefix = "path_prefix"
     case limit
     case id
-    case protectedPathPrefix = "protected_path_prefix"
-    case allowedSignatures = "allowed_signatures"
-    case enforceOnWriteOnly = "enforce_on_write_only"
-    case doubleStarParentMatching = "double_star_parent_matching"
-    case responsibleProcessChecks = "responsible_process_checks"
+    case rule
     case acknowledgeAllowRisk = "acknowledge_allow_risk"
     case signature
     case processPath = "process_path"

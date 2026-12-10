@@ -10,8 +10,8 @@ enum AllowRiskAcknowledgement {
     case notAcknowledged
 }
 
-func requireAllowRiskAcknowledgement(for rule: FAARule, acknowledgement: AllowRiskAcknowledgement) throws {
-    let risk = allowRisk(for: rule)
+func requireAllowRiskAcknowledgement(for definition: CELRuleDefinition, acknowledgement: AllowRiskAcknowledgement) throws {
+    let risk = allowRisk(for: definition)
     guard risk != .noKnownRisk else { return }
     guard case .notAcknowledged = acknowledgement else { return }
     throw MCPToolFailure.allowRiskNotAcknowledged(risk)

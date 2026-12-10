@@ -211,6 +211,8 @@ struct MCPDispatcher {
         switch error {
         case let failure as MCPToolFailure:
             return MCPResponse(result: MCPToolResult.failure(failure), id: requestID)
+        case let failure as CELRuleSaveFailure:
+            return MCPResponse(result: MCPToolResult.failure(.ruleNotSaved(failure)), id: requestID)
         case let failure as PolicyServiceError:
             return MCPResponse(result: MCPToolResult.failure(.writeNotSaved(failure)), id: requestID)
         case let authenticationError as LAError:
@@ -234,8 +236,13 @@ struct MCPDispatcher {
 
     // MARK: - Helpers
 
-    func doubleStarCompatibilityTag(for rule: CELRuleDefinition) -> String {
-        rule.usesDoubleStarCompatibilityMode ? " [** compatibility]" : ""
+    func resolvedListLimit(_ arguments: MCPArguments) throws -> Int {
+        switch MCPListLimit.resolve(requested: try arguments.optionalInt(.limit)) {
+        case .valid(let resolved):
+            return resolved
+        case .outOfRange(let requested):
+            throw MCPToolFailure.limitOutOfRange(requested: requested)
+        }
     }
 
     private func unauthorizedResponse(id: JSONValue?) -> MCPResponse {

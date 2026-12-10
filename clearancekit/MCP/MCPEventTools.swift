@@ -63,15 +63,6 @@ extension MCPDispatcher {
 
     // MARK: - Event helpers
 
-    private func resolvedListLimit(_ arguments: MCPArguments) throws -> Int {
-        switch MCPListLimit.resolve(requested: try arguments.optionalInt(.limit)) {
-        case .valid(let resolved):
-            return resolved
-        case .outOfRange(let requested):
-            throw MCPToolFailure.limitOutOfRange(requested: requested)
-        }
-    }
-
     @MainActor
     private func eventsMatching(pathPrefix: String?) -> [FolderOpenEvent] {
         guard let pathPrefix else { return xpcClient.events }

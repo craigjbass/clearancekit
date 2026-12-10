@@ -2,7 +2,7 @@
 //  MCPRuleTools.swift
 //  clearancekit
 //
-//  The MCP tools that read and change FAA rules: list_rules, add_rule,
+//  The MCP tools that read and change CEL rules: list_rules, add_rule,
 //  update_rule and remove_rule.
 //
 
@@ -12,7 +12,7 @@ extension MCPDispatcher {
     @MainActor
     func runRuleTool(_ tool: MCPRuleToolName, arguments: MCPArguments) async throws -> JSONValue {
         switch tool {
-        case .listRules:  return listRules()
+        case .listRules:  return try listRules(arguments)
         case .addRule:    return try await addRule(arguments)
         case .updateRule: return try await updateRule(arguments)
         case .removeRule: return try await removeRule(arguments)
@@ -24,40 +24,33 @@ extension MCPDispatcher {
         case .listRules:
             return MCPToolDefinition.json(
                 name: .rules(.listRules),
-                description: "List all active FAA rules: baseline (built-in), managed (MDM), and user rules.",
-                parameters: [:]
+                description: "List the active rules: built-in, managed (MDM) and user rules. Each rule is CEL rule JSON, the same format that add_rule and update_rule take and the ClearanceKit rule editor shows.",
+                parameters: [
+                    "limit": (type: "integer", description: "Max rules to return (default 200, maximum 1000)", required: false)
+                ]
             )
         case .addRule:
             return MCPToolDefinition.json(
                 name: .rules(.addRule),
-                description: "Add a new user FAA rule. Requires Touch ID. Pass allowed_signatures: [] to create a blank discovery rule — ClearanceKit will deny and log all access, letting you collect signing IDs via list_events.",
+                description: "Add a new user rule. Requires Touch ID. The rule is CEL rule JSON, the format that list_rules returns and the ClearanceKit rule editor shows. Write a new UUID in id. The rule's test cases must pass, or the rule is not saved.",
                 parameters: [
-                    "protected_path_prefix":  (type: "string",  description: "Path to protect (e.g. /Users/*/Library/Mail)", required: true),
-                    "allowed_signatures":     (type: "array",   description: "Allowed signing IDs as [\"teamID:signingID\"]. Apple binaries: \"apple:com.apple.Foo\". Omit for an empty list.", required: false),
-                    "enforce_on_write_only":  (type: "boolean", description: "When true, the rule only enforces on writes (rename/unlink/link/create/truncate/copyfile/exchangedata/clone, plus opens with FWRITE/O_APPEND/O_TRUNC). Reads from any process pass through. Defaults to false.", required: false),
-                    "double_star_parent_matching": (type: "string", description: "Only for patterns with a ** component. \"all_nested_directories\" (default): a rename, clone or copy of any directory that can hold a protected path needs this rule's permission. \"stop_at_double_star\": compatibility mode. Directories below ** can be moved or copied without this rule's permission, so protected files can be moved out of the protected location.", required: false),
-                    "responsible_process_checks": (type: "array", description: responsibleProcessChecksParameterDescription(omittedMeans: "the default list: com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU, com.apple.WebKit.WebContent.CaptivePortal, com.apple.WebKit.WebContent.Development and com.apple.WebKit.WebContent.EnhancedSecurity"), required: false),
-                    "id":                     (type: "string",  description: "Optional deterministic UUID (from APP_PROTECTIONS_PLAN.md allocation)", required: false),
+                    "rule":                   (type: "string",  description: Self.ruleParameterDescription, required: true),
                     "acknowledge_allow_risk": (type: "boolean", description: Self.allowRiskParameterDescription, required: false)
                 ]
             )
         case .updateRule:
             return MCPToolDefinition.json(
                 name: .rules(.updateRule),
-                description: "Replace the allowed_signatures list on an existing user rule. Requires Touch ID. allowed_signatures is required: pass the complete list, including the entries to keep. enforce_on_write_only, double_star_parent_matching and responsible_process_checks are preserved from the existing rule when omitted.",
+                description: "Replace a user rule with the given CEL rule JSON. Requires Touch ID. The id in the JSON selects the user rule; built-in and managed rules cannot be changed. Pass the complete rule: fields that are not in the JSON get their default values. The rule's test cases must pass, or the rule is not saved.",
                 parameters: [
-                    "id":                     (type: "string",  description: "UUID of the user rule to update", required: true),
-                    "allowed_signatures":     (type: "array",   description: "Complete new list of signatures as [\"teamID:signingID\"]", required: true),
-                    "enforce_on_write_only":  (type: "boolean", description: "Optional override of the rule's write-only enforcement flag. Omit to preserve the current value.", required: false),
-                    "double_star_parent_matching": (type: "string", description: "Optional: \"all_nested_directories\" or \"stop_at_double_star\" (compatibility mode, directories below ** can be moved or copied without this rule's permission). Omit to preserve the current value.", required: false),
-                    "responsible_process_checks": (type: "array", description: responsibleProcessChecksParameterDescription(omittedMeans: "the current value of the rule"), required: false),
+                    "rule":                   (type: "string",  description: Self.ruleParameterDescription, required: true),
                     "acknowledge_allow_risk": (type: "boolean", description: Self.allowRiskParameterDescription, required: false)
                 ]
             )
         case .removeRule:
             return MCPToolDefinition.json(
                 name: .rules(.removeRule),
-                description: "Remove a user FAA rule by ID. Requires Touch ID.",
+                description: "Remove a user rule by ID. Requires Touch ID.",
                 parameters: [
                     "id": (type: "string", description: "UUID of the user rule to remove", required: true)
                 ]
@@ -68,92 +61,49 @@ extension MCPDispatcher {
     // MARK: - list_rules
 
     @MainActor
-    private func listRules() -> JSONValue {
+    private func listRules(_ arguments: MCPArguments) throws -> JSONValue {
+        let limit = try resolvedListLimit(arguments)
         let store = policyStore
-        var lines: [String] = []
-        if !store.builtinRules.isEmpty {
-            lines.append("=== Baseline Rules (\(store.builtinRules.count)) ===")
-            store.builtinRules.forEach { lines.append(formatRule($0)) }
-        }
-        if !store.managedRules.isEmpty {
-            lines.append("\n=== Managed Rules (\(store.managedRules.count)) ===")
-            store.managedRules.forEach { lines.append(formatRule($0)) }
-        }
-        if !store.userRules.isEmpty {
-            lines.append("\n=== User Rules (\(store.userRules.count)) ===")
-            store.userRules.forEach { lines.append(formatRule($0)) }
-        }
-        return MCPToolResult.text(lines.isEmpty ? "No rules found." : lines.joined(separator: "\n"))
+        let rules = store.builtinRules.map { MCPListedRule(source: .builtIn, definition: $0) }
+            + store.managedRules.map { MCPListedRule(source: .managed, definition: $0) }
+            + store.userRules.map { MCPListedRule(source: .user, definition: $0) }
+        return MCPToolResult.text(mcpRuleList(rules, limit: limit))
     }
 
     // MARK: - add_rule
 
     @MainActor
     private func addRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let rule = try mcpRuleToAdd(arguments)
-        try await policyStore.add(FAARuleTranslator.definition(for: rule))
-        var lines = ["Rule added:", "  ID: \(rule.id.uuidString)", "  Path: \(rule.protectedPathPrefix)"]
-        if !rule.allowedSignatures.isEmpty { lines.append("  Signatures: \(rule.allowedSignatures.map(\.description).joined(separator: ", "))") }
-        if rule.enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
-        lines.append(contentsOf: doubleStarParentMatchingLines(for: rule))
-        lines.append(contentsOf: responsibleProcessChecksLines(for: rule))
-        return MCPToolResult.text(lines.joined(separator: "\n"))
+        let definition = try mcpRuleToAdd(arguments)
+        try await policyStore.add(definition)
+        return MCPToolResult.text("Rule added: \(definition.id.uuidString) (\(definition.title), \(definition.appliesPath))")
     }
 
     // MARK: - update_rule
 
     @MainActor
     private func updateRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        // The stored user rules are CEL rules, so there is no FAA rule to
-        // change field by field. update_rule takes CEL JSON in #207 Task 5c.
-        let id = try arguments.requiredUUID(.id)
-        guard policyStore.userRules.contains(where: { $0.id == id }) else {
-            throw MCPToolFailure.userRuleNotFound(id)
+        let definition = try mcpRuleToUpdate(arguments, userRules: policyStore.userRules)
+        switch try await policyStore.update(definition) {
+        case .updated:
+            return MCPToolResult.text("Rule updated: \(definition.id.uuidString) (\(definition.title), \(definition.appliesPath))")
+        case .ruleNotFound:
+            throw MCPToolFailure.userRuleNotFound(definition.id)
         }
-        throw MCPToolFailure.fieldUpdateOfCELRule(id)
     }
 
     // MARK: - remove_rule
 
     @MainActor
     private func removeRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let id = try arguments.requiredUUID(.id)
-        guard let rule = policyStore.userRules.first(where: { $0.id == id }) else {
-            throw MCPToolFailure.userRuleNotFound(id)
-        }
+        let rule = try mcpRuleToRemove(arguments, userRules: policyStore.userRules)
         try await policyStore.remove(rule)
         return MCPToolResult.text("Rule removed: \(rule.id.uuidString) (\(rule.appliesPath))")
     }
 
-    // MARK: - Rule helpers
+    // MARK: - Parameter descriptions
 
-    private func doubleStarParentMatchingLines(for rule: FAARule) -> [String] {
-        guard patternContainsDoubleStarComponent(rule.protectedPathPrefix) else { return [] }
-        guard rule.usesDoubleStarCompatibilityMode else { return ["  Parent directories: all nested directories"] }
-        return [
-            "  Parent directories: stop at ** (compatibility mode)",
-            "  Warning: \(DoubleStarCompatibilityCopy.warning)",
-        ]
-    }
+    private static let ruleParameterDescription = "The rule as CEL rule JSON text, for example {\"id\": \"<new UUID>\", \"title\": \"Protect Mail\", \"applies\": {\"path\": \"/Users/*/Library/Mail\"}, \"evaluate\": \"process.signature in ['apple:com.apple.mail'] ? ALLOW : DENY\"}. Send the JSON as a string, not as an object. Call list_rules to see more examples."
 
-    private func responsibleProcessChecksLines(for rule: FAARule) -> [String] {
-        guard rule.responsibleProcessChecks != defaultResponsibleProcessChecks else { return [] }
-        guard !rule.responsibleProcessChecks.isEmpty else { return ["  Responsible process checks: none"] }
-        return ["  Responsible process checks: \(rule.responsibleProcessChecks.map(\.description).joined(separator: ", "))"]
-    }
-
-    private func responsibleProcessChecksParameterDescription(omittedMeans: String) -> String {
-        "Signatures as [\"teamID:signingID\"]. A process that matches an entry is checked against this rule as its responsible process, not as itself. Pass [] to check every process as itself. Wildcard entries (\"*\" as team ID or signing ID) are refused. An entry outside the default list needs acknowledge_allow_risk. Omit for \(omittedMeans)."
-    }
-
-    private static let allowRiskParameterDescription = "Set to true only when the user accepts the risk of this rule. The risk is a Spotlight indexer (com.apple.mdworker, com.apple.mdworker_shared, com.apple.mds, com.apple.mdsync, or a wildcard that covers them), which lets any account read the protected files with mdimport, or a WebKit service (com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU and the com.apple.WebKit.WebContent variants) allowed without a responsible process check, which lets any app that shows web content read the protected files, or a responsible_process_checks entry outside the default list, which lets any process that the responsible app starts use this rule's access. Without this flag such a rule is refused and not saved."
-
-    private func formatRule(_ rule: CELRuleDefinition) -> String {
-        var lines = ["  [\(rule.id.uuidString)] \(rule.title) — \(rule.appliesPath)\(doubleStarCompatibilityTag(for: rule))"]
-        if let appliesCondition = rule.appliesCondition {
-            lines.append("    Applies when: \(appliesCondition)")
-        }
-        lines.append("    Evaluate: \(rule.evaluation)")
-        return lines.joined(separator: "\n")
-    }
+    private static let allowRiskParameterDescription = "Set to true only when the user accepts the risk of this rule. The risk is a Spotlight indexer (com.apple.mdworker, com.apple.mdworker_shared, com.apple.mds, com.apple.mdsync, or a wildcard that covers them), which lets any account read the protected files with mdimport, or a WebKit service (com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU and the com.apple.WebKit.WebContent variants) allowed without a responsible process check, which lets any app that shows web content read the protected files, or a responsible process check outside Apple's WebKit services, which lets any process that the responsible app starts use this rule's access, or a signing ID allowed from any team, or more process identities than the risk check can test. Without this flag such a rule is refused and not saved."
 }
