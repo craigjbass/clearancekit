@@ -13,7 +13,6 @@ private final class FakePolicyService: JailServiceProtocol {
     private(set) var addedJailRules: [JailRule] = []
     private(set) var updatedJailRules: [JailRule] = []
     private(set) var removedJailRuleIDs: [UUID] = []
-    private(set) var jailEnabledCalls: [Bool] = []
 
     /// When set, every write throws this error and records nothing, as opfilter
     /// does when it replies `false`.
@@ -27,7 +26,6 @@ private final class FakePolicyService: JailServiceProtocol {
     func addJailRule(_ rule: JailRule) async throws { try requireAccepted(); addedJailRules.append(rule) }
     func updateJailRule(_ rule: JailRule) async throws { try requireAccepted(); updatedJailRules.append(rule) }
     func removeJailRule(ruleID: UUID) async throws { try requireAccepted(); removedJailRuleIDs.append(ruleID) }
-    func setJailEnabled(_ enabled: Bool) async throws { try requireAccepted(); jailEnabledCalls.append(enabled) }
 }
 
 // MARK: - Auth helpers
@@ -49,53 +47,6 @@ private func makeJailRule(name: String = "Test Jail") -> JailRule {
 @Suite("JailStore")
 @MainActor
 struct JailStoreTests {
-
-    // MARK: - isEnabled
-
-    @Test("isEnabled defaults to false")
-    func isEnabledDefaultsFalse() {
-        let service = FakePolicyService()
-        let store = JailStore(service: service, authenticate: approvedAuth)
-
-        #expect(store.isEnabled == false)
-    }
-
-    @Test("receivedJailEnabled updates isEnabled")
-    func receivedJailEnabledUpdatesState() {
-        let service = FakePolicyService()
-        let store = JailStore(service: service, authenticate: approvedAuth)
-
-        store.receivedJailEnabled(true)
-
-        #expect(store.isEnabled == true)
-    }
-
-    @Test("setEnabled forwards to service and leaves isEnabled unchanged until the push")
-    func setEnabledForwardsAndWaitsForPush() async throws {
-        let service = FakePolicyService()
-        let store = JailStore(service: service, authenticate: approvedAuth)
-
-        try await store.setEnabled(true)
-
-        #expect(store.isEnabled == false)
-        #expect(service.jailEnabledCalls == [true])
-
-        store.receivedJailEnabled(true)
-
-        #expect(store.isEnabled == true)
-    }
-
-    @Test("setEnabled to false forwards to service and leaves isEnabled unchanged until the push")
-    func setEnabledFalseForwards() async throws {
-        let service = FakePolicyService()
-        let store = JailStore(service: service, authenticate: approvedAuth)
-        store.receivedJailEnabled(true)
-
-        try await store.setEnabled(false)
-
-        #expect(store.isEnabled == true)
-        #expect(service.jailEnabledCalls == [false])
-    }
 
     // MARK: - Existing behaviour
 

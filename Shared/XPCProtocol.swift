@@ -505,8 +505,8 @@ public protocol ServiceProtocol {
     // restarts, regardless of broadcast-timing races with the connection setup.
     func fetchPendingSignatureIssue(withReply reply: @escaping (SignatureIssueNotification?) -> Void)
 
-    // Jail feature toggle. When enabled, opfilter creates the jail ES client;
-    // when disabled, it tears it down. Default is disabled.
+    // Retired: jail enforcement follows the jail rules. Opfilter always replies
+    // false. The selector stays for version compatibility (AR-16).
     func setJailEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void)
 
     // MCP server toggle. Persisted in the feature_flags table with tamper-resistant
@@ -567,8 +567,8 @@ public protocol ClientProtocol {
     func quietListUpdated(_ quietListData: NSData)
     func managedJailRulesUpdated(_ rulesData: NSData)
     func userJailRulesUpdated(_ rulesData: NSData)
-    // Opfilter pushes the current jail-enabled state on connect and whenever it
-    // changes. The GUI uses this to show/hide jail UI accordingly.
+    // Retired: jail enforcement follows the jail rules. Opfilter no longer
+    // sends this push. The selector stays for version compatibility (AR-16).
     func jailEnabledUpdated(_ enabled: Bool)
     // Opfilter pushes the current MCP-enabled feature flag on connect and whenever
     // it changes. The GUI starts or stops the MCP server accordingly.

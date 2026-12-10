@@ -310,7 +310,7 @@ server.configure(XPCServer.ServerContext(
 
 tamperResistanceAdapter.start()
 
-server.startJailAdapterIfEnabled()
+jailAdapter.start()
 jailAdapter.startSweepTimer()
 adapter.start(initialPolicy: initialPolicy, onXProtectChanged: { server.handleXProtectChange() })
 xpcServerQueue.sync { server.applyPolicyToFilter() }
@@ -325,7 +325,7 @@ managedAllowlist=\(managedAllowlist.isEmpty ? "absent" : "present", privacy: .pu
 managedQuietList=\(managedQuietList.isEmpty ? "absent" : "present", privacy: .public) \
 managedJailRules=\(managedJailRules.isEmpty ? "absent" : "present", privacy: .public) \
 managedDisabledBaselineSigningIDs=\(managedDisabledBaselineSigningIDs.isEmpty ? "absent" : "present", privacy: .public) \
-jail=\(server.isJailEnabled ? "on" : "off", privacy: .public) \
+jail=\(policyRepository.mergedJailRules().isEmpty ? "off" : "on", privacy: .public) \
 mcp=\(policyRepository.mcpEnabled ? "on" : "off", privacy: .public) \
 bundleProtection=\(policyRepository.bundleProtectionEnabled ? "on" : "off", privacy: .public) \
 advancedMode=\(policyRepository.advancedModeEnabled ? "on" : "off", privacy: .public) \

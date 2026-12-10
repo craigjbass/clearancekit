@@ -60,14 +60,6 @@ struct XPCClientPushDeliveryTests {
         #expect(receivers.mcpQuietListToolsStore.access == .enabled)
     }
 
-    @Test("a jail enabled push reaches the attached jail store")
-    func jailEnabledPushReachesJailStore() async {
-        client.jailEnabledUpdated(true)
-        await yieldUntil { receivers.jailStore.isEnabled }
-
-        #expect(receivers.jailStore.isEnabled)
-    }
-
     @Test("a burst of mismatch pushes publishes once per flush")
     func burstOfMismatchPushesPublishesOnce() async {
         var publishCount = 0

@@ -582,10 +582,6 @@ final class XPCClient: NSObject, ObservableObject {
         try await sendWrite("removeJailRule") { $0.removeJailRule(ruleID as NSUUID, withReply: $1) }
     }
 
-    func setJailEnabled(_ enabled: Bool) async throws {
-        try await sendWrite("setJailEnabled") { $0.setJailEnabled(enabled, withReply: $1) }
-    }
-
     func setMCPEnabled(_ enabled: Bool) async throws {
         try await sendWrite("setMCPEnabled") { $0.setMCPEnabled(enabled, withReply: $1) }
     }
@@ -1184,11 +1180,10 @@ extension XPCClient: ClientProtocol {
         }
     }
 
-    nonisolated func jailEnabledUpdated(_ enabled: Bool) {
-        Task { @MainActor in
-            self.requirePushReceivers().jailStore.receivedJailEnabled(enabled)
-        }
-    }
+    // The selector stays so an opfilter of an earlier version can still send
+    // it (AR-16). Jail enforcement follows the jail rules, so the app has no
+    // jail switch state to show.
+    nonisolated func jailEnabledUpdated(_ enabled: Bool) {}
 
     nonisolated func mcpEnabledUpdated(_ enabled: Bool) {
         Task { @MainActor in

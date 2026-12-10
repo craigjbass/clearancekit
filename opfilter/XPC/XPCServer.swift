@@ -15,8 +15,6 @@ import os
 
 private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "xpc-server")
 
-private let jailEnabledFile = URL(fileURLWithPath: "/Library/Application Support/clearancekit/jail-enabled")
-
 final class XPCServer: NSObject, @unchecked Sendable {
 
     // MARK: - ServerContext
@@ -140,55 +138,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
         )
         serverQueue.async { [self] in
             metricsBroadcaster.broadcast(snapshot)
-        }
-    }
-
-    // MARK: - Jail adapter lifecycle
-
-    var isJailEnabled: Bool {
-        FileManager.default.fileExists(atPath: jailEnabledFile.path)
-    }
-
-    func startJailAdapterIfEnabled() {
-        guard isJailEnabled else { return }
-        guard let context else { return logNotConfigured("startJailAdapterIfEnabled") }
-        let rules = context.policyRepository.mergedJailRules()
-        context.jailAdapter.start(initialRules: rules)
-    }
-
-    fileprivate func setJailEnabled(_ enabled: Bool) -> ServerMutationOutcome {
-        guard let context else { return notConfigured("setJailEnabled") }
-        let flagWrite = enabled ? createJailEnabledFlag() : removeJailEnabledFlag()
-        guard flagWrite == .applied else { return flagWrite }
-        if enabled {
-            context.jailAdapter.start(initialRules: context.policyRepository.mergedJailRules())
-        } else {
-            context.jailAdapter.stop()
-        }
-        broadcaster.broadcastToAllClients { $0.jailEnabledUpdated(enabled) }
-        return .applied
-    }
-
-    private func createJailEnabledFlag() -> ServerMutationOutcome {
-        guard FileManager.default.createFile(atPath: jailEnabledFile.path, contents: nil) else {
-            logger.error("XPCServer: setJailEnabled rejected — failed to create the jail-enabled flag file, so the jail state does not change")
-            return .jailFlagWriteFailed
-        }
-        return .applied
-    }
-
-    private func removeJailEnabledFlag() -> ServerMutationOutcome {
-        do {
-            try FileManager.default.removeItem(at: jailEnabledFile)
-            return .applied
-        } catch CocoaError.fileNoSuchFile {
-            return .applied
-        } catch let error as CocoaError {
-            logger.error("XPCServer: setJailEnabled rejected — failed to remove the jail-enabled flag file, so the jail state does not change: \(String(describing: error), privacy: .private)")
-            return .jailFlagWriteFailed
-        } catch {
-            logger.fault("XPCServer: setJailEnabled rejected — removing the jail-enabled flag file failed with an error that is not a CocoaError, so the jail state does not change: \(String(describing: error), privacy: .private)")
-            return .jailFlagWriteFailed
         }
     }
 
@@ -708,7 +657,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.quietListUpdated(context.policyRepository.encodedUserQuietList())
         proxy.managedJailRulesUpdated(context.policyRepository.encodedManagedJailRules())
         proxy.userJailRulesUpdated(context.policyRepository.encodedUserJailRules())
-        proxy.jailEnabledUpdated(isJailEnabled)
         proxy.mcpEnabledUpdated(context.policyRepository.mcpEnabled)
         proxy.bundleProtectionEnabledUpdated(context.policyRepository.bundleProtectionEnabled)
         proxy.advancedModeEnabledUpdated(context.policyRepository.advancedModeEnabled)
@@ -1223,12 +1171,11 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
     }
 
+    // The selector stays for app versions that still send it (AR-16). Jail
+    // enforcement follows the jail rules, so no caller can turn it off.
     func setJailEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
-        guard let server else { reply(false); return }
-        server.serverQueue.async {
-            let outcome = server.setJailEnabled(enabled)
-            reply(outcome.xpcReply)
-        }
+        logger.error("XPCServer: setJailEnabled rejected — jail enforcement follows the jail rules and has no switch")
+        reply(false)
     }
 
     func setMCPEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {

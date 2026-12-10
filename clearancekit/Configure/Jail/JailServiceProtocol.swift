@@ -13,5 +13,4 @@ protocol JailServiceProtocol: AnyObject {
     func addJailRule(_ rule: JailRule) async throws
     func updateJailRule(_ rule: JailRule) async throws
     func removeJailRule(ruleID: UUID) async throws
-    func setJailEnabled(_ enabled: Bool) async throws
 }

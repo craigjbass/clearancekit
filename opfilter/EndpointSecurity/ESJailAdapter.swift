@@ -11,6 +11,9 @@
 //  auth events are evaluated against jail policy for tracked processes and
 //  immediately allowed for all others.
 //
+//  The client subscribes only while at least one jail rule (managed or user)
+//  exists, so a machine with no jail rules receives no jail events.
+//
 //  Fully isolated from the main ESInboundAdapter client — no audit tokens are
 //  shared between the two ES clients.
 //
@@ -78,6 +81,7 @@ final class ESJailAdapter {
     // Guards cacheable allows for processes that are not jailed against a
     // jail rule update, the same as the FAA client (GHSA-rcr3-g82g-pj64).
     private let jailPolicyGeneration = PolicyGeneration()
+    private let subscriptionLock = OSAllocatedUnfairLock(initialState: JailSubscription())
     private let onJailedProcessSetChanged: @Sendable () -> Void
 
     init(
@@ -98,14 +102,7 @@ final class ESJailAdapter {
 
     // MARK: - Startup
 
-    func start(initialRules: [JailRule]) {
-        guard client == nil else {
-            logger.warning("ESJailAdapter: already started — updating rules only")
-            updateJailRules(initialRules)
-            return
-        }
-        rulesLock.withLock { $0 = initialRules }
-
+    func start() {
         let interactor = self.interactor
         let esJailAdapterQueue = self.esJailAdapterQueue
         let jailedProcessesLock = self.jailedProcessesLock
@@ -256,21 +253,41 @@ final class ESJailAdapter {
             exit(EXIT_FAILURE)
         }
 
-        let eventTypes = ESJailEventKind.subscribedEventTypes
-        guard es_subscribe(client!, eventTypes, UInt32(eventTypes.count)) == ES_RETURN_SUCCESS else {
-            logger.fault("ESJailAdapter: failed to subscribe to ES events")
-            exit(EXIT_FAILURE)
+        followJailRules()
+    }
+
+    // MARK: - Subscription
+
+    private func followJailRules() {
+        guard let client else { return }
+        subscriptionLock.withLock { subscription in
+            let rules = rulesLock.withLock { $0 }
+            switch subscription.change(for: rules) {
+            case .subscribe:
+                subscribe(client)
+            case .unsubscribe:
+                unsubscribe(client)
+            case .unchanged:
+                break
+            }
         }
     }
 
-    // MARK: - Lifecycle
+    private func subscribe(_ client: OpaquePointer) {
+        let eventTypes = ESJailEventKind.subscribedEventTypes
+        guard es_subscribe(client, eventTypes, UInt32(eventTypes.count)) == ES_RETURN_SUCCESS else {
+            logger.fault("ESJailAdapter: failed to subscribe to ES events")
+            exit(EXIT_FAILURE)
+        }
+        logger.notice("ESJailAdapter: subscribed — at least one jail rule exists")
+    }
 
-    func stop() {
-        sweepTimer?.cancel()
-        sweepTimer = nil
-        guard let client else { return }
-        es_delete_client(client)
-        self.client = nil
+    private func unsubscribe(_ client: OpaquePointer) {
+        guard es_unsubscribe_all(client) == ES_RETURN_SUCCESS else {
+            logger.fault("ESJailAdapter: failed to unsubscribe from ES events — the jail client still receives events with no jail rules")
+            return
+        }
+        logger.notice("ESJailAdapter: unsubscribed — no jail rules exist")
         let hadJailedProcesses = jailedProcessesLock.withLock { map -> Bool in
             defer { map.removeAll() }
             return !map.isEmpty
@@ -281,12 +298,14 @@ final class ESJailAdapter {
 
     // MARK: - Rule updates
 
-    /// Sets the rules, then advances the generation, then clears the ES cache.
+    /// Sets the rules, then advances the generation, then subscribes or
+    /// unsubscribes the client to match the rules, then clears the ES cache.
     /// An allow decided with the old rules is then sent before the clear, or
     /// sent without the cache flag.
     func updateJailRules(_ rules: [JailRule]) {
         rulesLock.withLock { $0 = rules }
         jailPolicyGeneration.advance()
+        followJailRules()
         if let client {
             checkCacheClear(es_clear_cache(client), client: .jail)
         }

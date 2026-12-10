@@ -11,7 +11,6 @@ final class JailStore: ObservableObject {
     @Published private(set) var managedRules: [JailRule] = []
     @Published private(set) var userRules: [JailRule] = []
     @Published private(set) var userRulesPushState: PushedListState = .awaitingFirstPush
-    @Published private(set) var isEnabled: Bool = false
 
     private let service: JailServiceProtocol
     private let authenticate: Authenticate
@@ -30,16 +29,6 @@ final class JailStore: ObservableObject {
     func receivedUserRules(_ rules: [JailRule]) {
         userRules = rules
         userRulesPushState = .received
-    }
-
-    func receivedJailEnabled(_ enabled: Bool) {
-        isEnabled = enabled
-    }
-
-    // MARK: - Jail toggle (isEnabled changes only from the opfilter push)
-
-    func setEnabled(_ enabled: Bool) async throws {
-        try await service.setJailEnabled(enabled)
     }
 
     // MARK: - Mutations (userRules changes only from the opfilter push)
