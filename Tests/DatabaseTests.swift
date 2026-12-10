@@ -494,8 +494,10 @@ struct DatabaseTests {
         database.saveUserCELRules([makeCELRule(title: "Existing")])
         let migrated = [makeCELRule(title: "Migrated"), makeCELRule(title: "Existing after")]
 
-        database.saveUserRuleMigration(migrated)
+        let outcome = database.saveUserRuleMigration(migrated)
         let reopened = fixture.openDatabase()
+
+        #expect(outcome == .committed)
 
         let userRules = reopened.loadUserRulesResult()
         let celRules = reopened.loadUserCELRulesResult()
@@ -516,8 +518,9 @@ struct DatabaseTests {
         database.saveUserCELRules(celRules)
 
         fixture.signingKey.failSigning(afterSuccessfulSignatures: 1)
-        database.saveUserRuleMigration([makeCELRule(title: "Migrated")])
+        let outcome = database.saveUserRuleMigration([makeCELRule(title: "Migrated")])
 
+        #expect(outcome == .rolledBack)
         #expect(loadedRows(database.loadUserRulesResult()) == userRules)
         #expect(isOK(database.loadUserRulesResult()))
         #expect(loadedRows(database.loadUserCELRulesResult()) == celRules)

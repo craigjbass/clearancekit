@@ -25,9 +25,10 @@ protocol UserRuleStore: AnyObject {
 }
 
 /// The migration empties `user_rules` and writes `user_cel_rules` in one
-/// transaction, and signs both tables.
+/// transaction, and signs both tables. A rolled back transaction changes
+/// neither table.
 protocol UserRuleMigrationStore: AnyObject {
-    func saveUserRuleMigration(_ celRules: [CELRuleDefinition])
+    func saveUserRuleMigration(_ celRules: [CELRuleDefinition]) -> TransactionOutcome
 }
 
 protocol UserAllowlistStore: AnyObject {
@@ -210,6 +211,7 @@ enum UserRuleMigrationOutcome: Equatable {
     case nothingToMigrate
     case migrated(count: Int)
     case waitingForSignatureResolution
+    case failed
 }
 
 enum CELEngineSettingSaveResult: Equatable {
@@ -462,25 +464,36 @@ final class PolicyRepository: @unchecked Sendable {
     /// the CEL rows. The first rule wins a tie in the CEL policy, so this
     /// order keeps every decision. The migration waits while a user rule
     /// table is suspect, so it never signs rows that the user has not reviewed.
+    /// The state changes only after the database commits, so a failed write
+    /// leaves the rows unmigrated and enforced as before.
     func migrateUserRulesToCEL() -> UserRuleMigrationOutcome {
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
         let step = storage.withLock { state -> UserRuleMigrationStep in
+            guard state.pendingSuspectUserRules == nil else { return .finished(.waitingForSignatureResolution) }
             guard !state.unmigratedUserRules.isEmpty else { return .finished(.nothingToMigrate) }
-            guard state.pendingSuspectUserCELRules == nil, state.pendingSuspectUserRules == nil else {
-                return .finished(.waitingForSignatureResolution)
-            }
-            let migration = UserRuleMigration(migrating: state.unmigratedUserRules, into: state.userCELRules)
-            state.userCELRules = migration.userCELRules
-            state.unmigratedUserRules = []
-            state.unmigratedLegacyUserRules = []
-            return .save(migration)
+            guard state.pendingSuspectUserCELRules == nil else { return .finished(.waitingForSignatureResolution) }
+            return .save(UserRuleMigration(migrating: state.unmigratedUserRules, into: state.userCELRules))
         }
         switch step {
         case .finished(let outcome):
             return outcome
         case .save(let migration):
-            database.saveUserRuleMigration(migration.userCELRules)
+            return save(migration)
+        }
+    }
+
+    private func save(_ migration: UserRuleMigration) -> UserRuleMigrationOutcome {
+        switch database.saveUserRuleMigration(migration.userCELRules) {
+        case .rolledBack:
+            logger.error("PolicyRepository: The user rule migration rolled back — the user rules stay in user_rules")
+            return .failed
+        case .committed:
+            storage.withLock { state in
+                state.userCELRules = migration.userCELRules
+                state.unmigratedUserRules = []
+                state.unmigratedLegacyUserRules = []
+            }
             return .migrated(count: migration.migratedCount)
         }
     }

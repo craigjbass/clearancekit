@@ -46,11 +46,15 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
     func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { featureFlagsResult }
     func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { bundleUpdaterSignaturesResult }
     func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { userQuietListResult }
-    func saveUserRuleMigration(_ celRules: [CELRuleDefinition]) {
+    // A rolled back migration changes no row, like the real transaction.
+    var userRuleMigrationOutcome: TransactionOutcome = .committed
+    func saveUserRuleMigration(_ celRules: [CELRuleDefinition]) -> TransactionOutcome {
         requireUniqueIDs(celRules.map(\.id), table: "user_cel_rules")
+        guard userRuleMigrationOutcome == .committed else { return userRuleMigrationOutcome }
         savedMigration = celRules
         userRuleRows = []
         savedCELRules = celRules
+        return .committed
     }
     func saveUserAllowlist(_ entries: [AllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_allowlist"); savedAllowlist = entries }
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
@@ -2044,6 +2048,40 @@ struct PolicyRepositoryUserRuleMigrationTests {
         #expect(db.userRuleRows == [faaA])
         #expect(repo.policySources().userRules.map(\.id).first == faaA.id)
         #expect(repo.legacyEngineRules() == faaPolicy + [faaA])
+    }
+
+    @Test("suspect user rules table delays the migration")
+    func suspectUserRulesTableDelaysMigration() {
+        let suspect = makeRule(prefix: "/a")
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([suspect])
+        db.userCELRulesResult = .ok([makeCELRule()])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.migrateUserRulesToCEL()
+
+        #expect(outcome == .waitingForSignatureResolution)
+        #expect(db.savedMigration == nil)
+        #expect(db.userRuleRows == [suspect])
+    }
+
+    @Test("a migration that the database rolls back leaves the rules unmigrated")
+    func rolledBackMigrationLeavesRulesUnmigrated() {
+        let faaA = makeRule(prefix: "/a")
+        let celC = makeCELRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .ok([faaA])
+        db.userCELRulesResult = .ok([celC])
+        db.userRuleMigrationOutcome = .rolledBack
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.migrateUserRulesToCEL()
+
+        #expect(outcome == .failed)
+        #expect(repo.policySources().userRules.map(\.id) == [faaA.id, celC.id])
+        #expect(repo.userCELRules() == [celC])
+        #expect(repo.legacyEngineRules() == faaPolicy + [faaA])
+        #expect(db.userRuleRows == [faaA])
     }
 
     @Test("approve after a delayed migration writes both sets")

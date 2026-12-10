@@ -165,6 +165,8 @@ case .migrated(let count):
     compositionLogger.notice("User rule migration: moved \(count, privacy: .public) user_rules row(s) to user_cel_rules")
 case .waitingForSignatureResolution:
     compositionLogger.warning("User rule migration: waiting — a user rule table is suspect, so the rows move when the signature issue is resolved")
+case .failed:
+    compositionLogger.error("User rule migration: failed — the database rolled back the write, so the user rules stay in user_rules and the next start tries again")
 }
 
 let postRespondHandler: PostRespondHandler = PostRespondHandler(
