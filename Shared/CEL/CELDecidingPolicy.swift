@@ -37,9 +37,8 @@ struct CELDecidingPolicy: Sendable {
         responsibleRead.readsResponsible(for: process)
     }
 
-    // Mirrors classifyPaths: the first rule in policy order that applies names
-    // the result, and any applying rule that reads ancestors sends the event to
-    // the slow path.
+    // The first rule in policy order that applies names the result, and any
+    // applying rule that reads ancestors sends the event to the slow path.
     func classify(path: String, secondaryPath: String?, reach: OperationReach) -> CELPathClassification {
         let primaryClassification = classify(path, reach: reach)
         guard let secondaryPath else { return primaryClassification }

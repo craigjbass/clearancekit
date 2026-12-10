@@ -32,30 +32,6 @@ private final class FakePipelineProcessTree: @unchecked Sendable, ProcessTreePro
     func allRecords() -> [ProcessRecord] { [] }
 }
 
-// MARK: - FakeShadowSink
-
-private final class FakeShadowSink: @unchecked Sendable {
-    private static let submissionTimeout: DispatchTimeInterval = .seconds(2)
-
-    private let submissionsStorage = OSAllocatedUnfairLock(initialState: [CELShadowSubmission]())
-    private let submitted = DispatchSemaphore(value: 0)
-
-    var submit: @Sendable (CELShadowSubmission) -> Void {
-        { [self] submission in
-            submissionsStorage.withLock { $0.append(submission) }
-            submitted.signal()
-        }
-    }
-
-    var submissions: [CELShadowSubmission] {
-        submissionsStorage.withLock { $0 }
-    }
-
-    func waitForSubmission() -> DispatchTimeoutResult {
-        submitted.wait(timeout: .now() + Self.submissionTimeout)
-    }
-}
-
 // MARK: - Helpers
 
 private func identity(pid: pid_t = 100, version: UInt32 = 1) -> ProcessIdentity {
@@ -165,13 +141,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { allowlist },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -210,13 +184,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -251,13 +223,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -285,7 +255,7 @@ struct FileAuthPipelineTests {
     func writeOnlyRuleReadResponseDoesNotCache() {
         // A write-only rule covers /protected. A read of /protected/file
         // hits .processLevelOnly because the rule's path prefix matches —
-        // the rule itself is then skipped by checkFAAPolicy because the
+        // the rule itself is then skipped by the CEL policy because the
         // access is a read, but the responder must still use cache=false
         // so that a subsequent write to the same vnode by the same process
         // re-triggers the auth callback. Caching the read-allow would let
@@ -306,13 +276,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([writeOnlyRule]) },
+            policyProvider: { TranslatedRulePolicy.enforced([writeOnlyRule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -351,13 +319,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([rule]) },
+            policyProvider: { TranslatedRulePolicy.enforced([rule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -390,14 +356,12 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             eventBufferCapacity: 1,
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -431,15 +395,13 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([rule]) },
+            policyProvider: { TranslatedRulePolicy.enforced([rule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             slowQueueCapacity: 1,
             slowWorkerSemaphore: DispatchSemaphore(value: 0),
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -519,15 +481,13 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([rule]) },
+            policyProvider: { TranslatedRulePolicy.enforced([rule]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             slowQueueCapacity: 1,
             slowWorkerSemaphore: DispatchSemaphore(value: 0),
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -558,7 +518,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine(rules) },
+            policyProvider: { TranslatedRulePolicy.enforced(rules) },
             allowlistProvider: { allowlist },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -567,8 +527,6 @@ struct FileAuthPipelineTests {
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             eventBufferCapacity: 1,
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: bundleProtectionEvaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -594,14 +552,12 @@ struct FileAuthPipelineTests {
             processTree: FakePipelineProcessTree(),
             policyProvider: {
                 policyGeneration.advance()
-                return .currentEngine([])
+                return TranslatedRulePolicy.enforced([])
             },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted },
             policyGeneration: policyGeneration
@@ -625,13 +581,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted },
             policyGeneration: PolicyGeneration()
@@ -657,7 +611,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [AllowlistEntry(processPath: "/usr/bin/test")] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in
@@ -668,8 +622,6 @@ struct FileAuthPipelineTests {
                 if done { allDone.signal() }
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -701,13 +653,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -779,7 +729,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -787,8 +737,6 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -829,13 +777,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -871,7 +817,7 @@ struct FileAuthPipelineTests {
         let evaluator = makeBundleEvaluator(allowExternalUpdater: true)
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -879,8 +825,6 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -918,7 +862,7 @@ struct FileAuthPipelineTests {
 
     @Test("a read open inside a protected bundle that no rule covers is not cached")
     func uncoveredReadInsideBundleIsNotCached() {
-        let outcome = bundleScopeReadOutcome(policy: .currentEngine([]))
+        let outcome = bundleScopeReadOutcome(policy: TranslatedRulePolicy.enforced([]))
 
         #expect(outcome.allowed == true)
         #expect(outcome.cache == false)
@@ -926,7 +870,7 @@ struct FileAuthPipelineTests {
 
     @Test("a globally allowed read open inside a protected bundle is not cached")
     func globallyAllowedReadInsideBundleIsNotCached() {
-        let outcome = bundleScopeReadOutcome(policy: .currentEngine([]), allowlist: [AllowlistEntry(processPath: "/usr/bin/test")])
+        let outcome = bundleScopeReadOutcome(policy: TranslatedRulePolicy.enforced([]), allowlist: [AllowlistEntry(processPath: "/usr/bin/test")])
 
         #expect(outcome.allowed == true)
         #expect(outcome.cache == false)
@@ -949,7 +893,7 @@ struct FileAuthPipelineTests {
             authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
             tests: []
         )
-        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [bundleRule])), legacyRules: [])
+        let policy = EnforcedPolicy(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [bundleRule])))
 
         let outcome = bundleScopeReadOutcome(policy: policy)
 
@@ -975,7 +919,7 @@ struct FileAuthPipelineTests {
             authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
             tests: []
         )
-        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [bundleRule])), legacyRules: [])
+        let policy = EnforcedPolicy(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [bundleRule])))
         let processTree = FakePipelineProcessTree()
         processTree.ancestorsByIdentity = [identity(): []]
 
@@ -1009,13 +953,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1052,13 +994,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", requiresAuthorization: true)]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", requiresAuthorization: true)]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in authorizationRequestCount.withLock { $0 += 1 } },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1096,7 +1036,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -1104,8 +1044,6 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1145,13 +1083,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: evaluator,
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1203,13 +1139,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: makeBundleEvaluator(allowExternalUpdater: false),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1242,13 +1176,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1276,13 +1208,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorProcessPaths: ["/usr/bin/parent"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorProcessPaths: ["/usr/bin/parent"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1309,13 +1239,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1343,7 +1271,7 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, decision, _, _ in
@@ -1351,8 +1279,6 @@ struct FileAuthPipelineTests {
                 postRespondCalled.signal()
             },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1382,13 +1308,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1414,13 +1338,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1447,13 +1369,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [AllowlistEntry(processPath: "/tmp/poc")] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1480,13 +1400,11 @@ struct FileAuthPipelineTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
+            policyProvider: { TranslatedRulePolicy.enforced([FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedProcessPaths: ["/allowed"])]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1505,163 +1423,6 @@ struct FileAuthPipelineTests {
         #expect(result.withLock { $0.cache } == false)
     }
 
-    // MARK: - CEL shadow submission
-
-    private func shadowPipeline(
-        processTree: FakePipelineProcessTree = FakePipelineProcessTree(),
-        rules: [FAARule],
-        allowlist: [AllowlistEntry] = [],
-        ancestorAllowlist: [AncestorAllowlistEntry] = [],
-        shadowEnabled: @escaping @Sendable () -> Bool = { true },
-        sink: FakeShadowSink,
-        postRespond: @escaping @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void = { _, _, _, _ in },
-        authorizationHandler: @escaping @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void = { _, _, _ in Issue.record("unexpected authorization request") },
-        eventBufferCapacity: Int = 1024
-    ) -> FileAuthPipeline {
-        FileAuthPipeline(
-            processTree: processTree,
-            policyProvider: { .currentEngine(rules) },
-            allowlistProvider: { allowlist },
-            ancestorAllowlistProvider: { ancestorAllowlist },
-            postRespond: postRespond,
-            authorizationHandler: authorizationHandler,
-            eventBufferCapacity: eventBufferCapacity,
-            shadowEnabled: shadowEnabled,
-            shadowSubmit: sink.submit,
-            bundleProtectionEvaluator: disabledBundleProtection(),
-            auditLogAllowDecisionsProvider: { .omitted }
-        )
-    }
-
-    @Test("a hot-path rule event submits to shadow after respond")
-    func hotPathRuleEventSubmitsToShadowAfterRespond() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]
-        let sink = FakeShadowSink()
-        let respondedBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
-        let pipeline = shadowPipeline(rules: rules, sink: sink)
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        let event = fileAuthEvent(path: "/protected/file") { _, _ in
-            respondedBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
-        }
-        pipeline.submit(event)
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(respondedBeforeSubmission.withLock { $0 } == true)
-        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.policy.rules) == [rules])
-    }
-
-    @Test("a slow-path rule event submits to shadow after respond")
-    func slowPathRuleEventSubmitsToShadowAfterRespond() {
-        let processTree = FakePipelineProcessTree()
-        processTree.ancestorsByIdentity = [identity(): [AncestorInfo(path: "/usr/bin/parent", teamID: "", signingID: "")]]
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/usr/bin/parent"])]
-        let sink = FakeShadowSink()
-        let respondedBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
-        let pipeline = shadowPipeline(processTree: processTree, rules: rules, sink: sink)
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        let event = fileAuthEvent(path: "/protected/file") { _, _ in
-            respondedBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
-        }
-        pipeline.submit(event)
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(respondedBeforeSubmission.withLock { $0 } == true)
-        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.policy.rules) == [rules])
-        #expect(pipeline.metrics().slowPathProcessedCount == 1)
-    }
-
-    @Test("a requiresAuthorization event submits to shadow")
-    func requiresAuthorizationEventSubmitsToShadow() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", requiresAuthorization: true)]
-        let sink = FakeShadowSink()
-        let handedToAuthorizationBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
-        let pipeline = shadowPipeline(rules: rules, sink: sink, authorizationHandler: { _, _, _ in
-            handedToAuthorizationBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
-        })
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        let event = fileAuthEvent(path: "/protected/file", teamID: "ABCDE12345", signingID: "com.example.app") { _, _ in
-            Issue.record("the pipeline responded instead of asking for authorization")
-        }
-        pipeline.submit(event)
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(handedToAuthorizationBeforeSubmission.withLock { $0 } == true)
-        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.policy.rules) == [rules])
-    }
-
-    @Test("a noRuleApplies event does not submit")
-    func noRuleAppliesEventDoesNotSubmit() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]
-        let sink = FakeShadowSink()
-        let pipeline = shadowPipeline(rules: rules, sink: sink)
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        pipeline.submit(fileAuthEvent(path: "/unprotected/file") { _, _ in })
-        let ruleEvent = fileAuthEvent(path: "/protected/file") { _, _ in }
-        pipeline.submit(ruleEvent)
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(sink.submissions.map(\.event.correlationID) == [ruleEvent.correlationID])
-    }
-
-    @Test("a dropped event does not submit")
-    func droppedEventDoesNotSubmit() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/test"])]
-        let sink = FakeShadowSink()
-        let pipeline = shadowPipeline(rules: rules, sink: sink, eventBufferCapacity: 1)
-
-        let queuedEvent = fileAuthEvent(path: "/protected/first") { _, _ in }
-        pipeline.submit(queuedEvent)
-        pipeline.submit(fileAuthEvent(path: "/protected/second") { _, _ in })
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(sink.submissions.map(\.event.correlationID) == [queuedEvent.correlationID])
-        #expect(pipeline.metrics().eventBufferDropCount == 1)
-    }
-
-    @Test("a globally allowed event whose path matches a rule submits")
-    func globallyAllowedRuleEventSubmits() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
-        let sink = FakeShadowSink()
-        let pipeline = shadowPipeline(rules: rules, allowlist: [AllowlistEntry(processPath: "/usr/bin/test")], sink: sink)
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        let event = fileAuthEvent(path: "/protected/file") { _, _ in }
-        pipeline.submit(event)
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.policy.rules) == [rules])
-    }
-
-    @Test("a globally allowed event whose path matches no rule submits without a path classification")
-    func globallyAllowedNoRuleEventSubmits() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
-        let sink = FakeShadowSink()
-        let pipeline = shadowPipeline(rules: rules, allowlist: [AllowlistEntry(processPath: "/usr/bin/test")], sink: sink)
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        let event = fileAuthEvent(path: "/unprotected/file") { _, _ in }
-        pipeline.submit(event)
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-    }
-
     private let stopLoopsReturnTimeoutSeconds = 5
 
     @Test("after stop, the loops return and a submitted event is not processed")
@@ -1671,15 +1432,13 @@ struct FileAuthPipelineTests {
         let responded = OSAllocatedUnfairLock(initialState: false)
         let pipeline = FileAuthPipeline(
             processTree: FakePipelineProcessTree(),
-            policyProvider: { .currentEngine([]) },
+            policyProvider: { TranslatedRulePolicy.enforced([]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
             hotPathQueue: hotPathQueue,
             slowDispatchQueue: slowDispatchQueue,
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -1703,85 +1462,6 @@ struct FileAuthPipelineTests {
         #expect(pipeline.metrics().hotPathProcessedCount == 0)
     }
 
-    @Test("a slow-path requiresAuthorization event submits to shadow")
-    func slowPathRequiresAuthorizationEventSubmitsToShadow() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", requiresAuthorization: true)]
-        let sink = FakeShadowSink()
-        let handedToAuthorizationBeforeSubmission = OSAllocatedUnfairLock(initialState: false)
-        let pipeline = shadowPipeline(
-            rules: rules,
-            ancestorAllowlist: [AncestorAllowlistEntry(processPath: "/usr/bin/unrelated")],
-            sink: sink,
-            authorizationHandler: { _, _, _ in
-                handedToAuthorizationBeforeSubmission.withLock { $0 = sink.submissions.isEmpty }
-            }
-        )
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        let event = fileAuthEvent(path: "/protected/file", teamID: "ABCDE12345", signingID: "com.example.app") { _, _ in
-            Issue.record("the pipeline responded instead of asking for authorization")
-        }
-        pipeline.submit(event)
-
-        #expect(sink.waitForSubmission() == .success)
-        #expect(handedToAuthorizationBeforeSubmission.withLock { $0 } == true)
-        #expect(sink.submissions.map(\.event.correlationID) == [event.correlationID])
-        #expect(sink.submissions.map(\.policy.rules) == [rules])
-        #expect(pipeline.metrics().slowPathProcessedCount == 1)
-    }
-
-    @Test("with the shadow flag off, a globally allowed rule event does not submit")
-    func shadowFlagOffGloballyAllowedRuleEventDoesNotSubmit() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
-        let sink = FakeShadowSink()
-        let postRespondCalled = DispatchSemaphore(value: 0)
-        let pipeline = shadowPipeline(
-            rules: rules,
-            allowlist: [AllowlistEntry(processPath: "/usr/bin/test")],
-            shadowEnabled: { false },
-            sink: sink,
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
-        )
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        pipeline.submit(fileAuthEvent(path: "/protected/file") { _, _ in })
-        #expect(postRespondCalled.wait(timeout: .now() + .seconds(2)) == .success)
-        pipeline.submit(fileAuthEvent(path: "/protected/other") { _, _ in })
-        #expect(postRespondCalled.wait(timeout: .now() + .seconds(2)) == .success)
-
-        #expect(sink.submissions.isEmpty)
-    }
-
-    @Test("with the shadow flag off, hot-path and slow-path rule events do not submit")
-    func shadowFlagOffRuleEventsDoNotSubmit() {
-        let processTree = FakePipelineProcessTree()
-        processTree.ancestorsByIdentity = [identity(): [AncestorInfo(path: "/usr/bin/parent", teamID: "", signingID: "")]]
-        let rules = [
-            FAARule(protectedPathPrefix: "/hot", allowedProcessPaths: ["/usr/bin/test"]),
-            FAARule(protectedPathPrefix: "/slow", allowedAncestorProcessPaths: ["/usr/bin/parent"]),
-        ]
-        let sink = FakeShadowSink()
-        let postRespondCalled = DispatchSemaphore(value: 0)
-        let pipeline = shadowPipeline(
-            processTree: processTree,
-            rules: rules,
-            shadowEnabled: { false },
-            sink: sink,
-            postRespond: { _, _, _, _ in postRespondCalled.signal() }
-        )
-        pipeline.start()
-        defer { pipeline.stop() }
-
-        pipeline.submit(fileAuthEvent(path: "/hot/file") { _, _ in })
-        #expect(postRespondCalled.wait(timeout: .now() + .seconds(2)) == .success)
-        pipeline.submit(fileAuthEvent(path: "/slow/file") { _, _ in })
-        #expect(postRespondCalled.wait(timeout: .now() + .seconds(2)) == .success)
-
-        #expect(sink.waitForSubmission() == .timedOut)
-        #expect(sink.submissions.isEmpty)
-    }
 }
 
 // MARK: - Responsible process
@@ -1823,7 +1503,7 @@ private func runPipeline(
 ) -> PipelineOutcome {
     runPipeline(
         processTree: processTree,
-        policy: .currentEngine(rules),
+        policy: TranslatedRulePolicy.enforced(rules),
         allowlist: allowlist,
         bundleProtectionEvaluator: disabledBundleProtection(),
         event: makeEvent
@@ -1852,8 +1532,6 @@ private func runPipeline(
             postRespondCalled.signal()
         },
         authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-        shadowEnabled: { true },
-        shadowSubmit: { _ in },
         bundleProtectionEvaluator: bundleProtectionEvaluator,
         auditLogAllowDecisionsProvider: { .omitted }
     )

@@ -33,8 +33,8 @@ extension PolicyQuery {
 }
 
 enum PolicyDecider {
-    // The global allowlist and the ancestor allowlist apply before either
-    // engine, the same as evaluateAccess.
+    // The global allowlist and the ancestor allowlist apply before the CEL
+    // policy, the same as evaluateAccess.
     static func decide(
         _ query: PolicyQuery,
         policy: EnforcedPolicy,
@@ -48,23 +48,10 @@ enum PolicyDecider {
         if !ancestorAllowlist.isEmpty, isGloballyAllowedByAncestry(ancestorAllowlist: ancestorAllowlist, ancestors: query.subject.ancestors) {
             return PolicyOutcome(decision: .globallyAllowed, ruleAllowCacheability: .notCacheable)
         }
-        switch policy {
-        case .currentEngine(let rules):
-            let decision = checkFAAPolicy(
-                rules: rules,
-                path: query.path,
-                secondaryPath: query.secondaryPath,
-                reach: query.reach,
-                subject: query.subject,
-                accessKind: query.accessKind
-            )
-            return PolicyOutcome(decision: decision, ruleAllowCacheability: .notCacheable)
-        case .cel(let deciding, _):
-            let cacheableDecision = deciding.policy.decide(CELEventBinding.request(for: query), cacheScope: query.allowCacheScope)
-            return PolicyOutcome(
-                decision: CELPolicyDecisionMapping.policyDecision(cacheableDecision.decision),
-                ruleAllowCacheability: cacheableDecision.cacheability
-            )
-        }
+        let cacheableDecision = policy.deciding.policy.decide(CELEventBinding.request(for: query), cacheScope: query.allowCacheScope)
+        return PolicyOutcome(
+            decision: CELPolicyDecisionMapping.policyDecision(cacheableDecision.decision),
+            ruleAllowCacheability: cacheableDecision.cacheability
+        )
     }
 }

@@ -64,8 +64,9 @@ public enum CELRuleListReadiness: String {
     case serviceNotConfigured
 }
 
-/// Says whether a configuration profile locks the CEL engine on. With
-/// `lockedOnByProfile`, opfilter refuses to turn the engine off.
+/// The CEL engine management value of the CEL rule list state. CEL is the
+/// only engine, so opfilter always sends `userSetting`. The type stays because
+/// the coder key stays for apps of an earlier version (AR-16).
 public enum CELEngineManagement: String, Sendable {
     case userSetting
     case lockedOnByProfile

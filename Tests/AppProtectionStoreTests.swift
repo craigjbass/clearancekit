@@ -13,7 +13,6 @@ private final class FakeCELRuleService: CELRuleServiceProtocol {
     func addCELRule(_ definition: CELRuleDefinition) async throws { Issue.record("turning a protection off adds no rule") }
     func updateCELRule(_ definition: CELRuleDefinition) async throws { Issue.record("turning a protection off updates no rule") }
     func removeCELRule(ruleID: UUID) async throws { removedRuleIDs.append(ruleID) }
-    func setCELEngineDecides(_ enabled: Bool) async throws { Issue.record("AppProtectionStore does not change the CEL engine") }
 }
 
 @Suite("App protection store")

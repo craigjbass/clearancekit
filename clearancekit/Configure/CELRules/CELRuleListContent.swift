@@ -5,15 +5,6 @@
 
 import Foundation
 
-enum CELEngineMode: Equatable {
-    case celDecides
-    case currentEngineDecides
-
-    init(celEngineDecides: Bool) {
-        self = celEngineDecides ? .celDecides : .currentEngineDecides
-    }
-}
-
 enum CELRuleEnforcementBadge: Equatable {
     case enforced
     case deniesAllAccess
@@ -62,7 +53,6 @@ struct CELRuleListContent: Equatable {
         userRules: [CELRuleDefinition],
         managedRules: [CELRuleDefinition],
         compileFailures: [CELRuleCompileFailure],
-        engineMode: CELEngineMode,
         presetRules: [CELRuleDefinition]
     ) {
         let listedRules = builtinRules.map { (definition: $0, source: RuleSource.builtin) }
@@ -73,7 +63,7 @@ struct CELRuleListContent: Equatable {
             return CELRuleListEntry(
                 definition: rule.definition,
                 source: rule.source,
-                badge: Self.badge(for: failure, engineMode: engineMode),
+                badge: Self.badge(for: failure),
                 compileErrorText: failure?.errorText,
                 presetCopyState: Self.presetCopyState(of: rule.definition, source: rule.source, presetRules: presetRules)
             )
@@ -90,16 +80,11 @@ struct CELRuleListContent: Equatable {
         return shipped == definition ? .matchesPreset : .outOfDateOrEdited
     }
 
-    private static func badge(for failure: CELRuleCompileFailure?, engineMode: CELEngineMode) -> CELRuleEnforcementBadge {
-        switch engineMode {
-        case .currentEngineDecides:
-            return .notEnforced
-        case .celDecides:
-            guard let failure else { return .enforced }
-            switch failure.enforcement {
-            case .deniesAllAccess: return .deniesAllAccess
-            case .notEnforced: return .notEnforced
-            }
+    private static func badge(for failure: CELRuleCompileFailure?) -> CELRuleEnforcementBadge {
+        guard let failure else { return .enforced }
+        switch failure.enforcement {
+        case .deniesAllAccess: return .deniesAllAccess
+        case .notEnforced: return .notEnforced
         }
     }
 }

@@ -134,17 +134,6 @@ private extension PolicyRepository.State {
         isFeatureFlagEnabled(FeatureFlagID.advancedModeEnabled, whenMissing: .off)
     }
 
-    var celShadowModeEnabled: Bool {
-        isFeatureFlagEnabled(FeatureFlagID.celShadowModeEnabled, whenMissing: .off)
-    }
-
-    var celEngineDecides: Bool {
-        switch managedCELEngineManagement {
-        case .lockedOnByProfile: return true
-        case .userSetting: return isFeatureFlagEnabled(FeatureFlagID.celEngineDecides, whenMissing: .on)
-        }
-    }
-
     var userAuditLogSensitiveFields: AuditLogSensitiveFields {
         isFeatureFlagEnabled(FeatureFlagID.auditLogSensitiveFieldsPublic, whenMissing: .off) ? .visible : .redacted
     }
@@ -176,10 +165,9 @@ private extension PolicyRepository.State {
         }
         if pendingSuspectFeatureFlags != nil {
             // Disable MCP (safe default), keep bundle protection ON (the
-            // kill-switch defaults to maximum protection), turn advanced
-            // mode and CEL shadow mode OFF (matches first-launch default), and
-            // keep the CEL engine deciding (the owner chose CEL as the
-            // default). The audit log flags are left out, so the audit log redacts the
+            // kill-switch defaults to maximum protection) and turn advanced
+            // mode OFF (matches first-launch default). The audit log flags
+            // are left out, so the audit log redacts the
             // sensitive fields and writes denied accesses only. The MCP quiet
             // list tools flag is left out, so the quiet list tools stay
             // disabled.
@@ -187,8 +175,6 @@ private extension PolicyRepository.State {
                 FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: PolicyRepository.mcpServerFlagName, enabled: false),
                 FeatureFlag(id: FeatureFlagID.bundleProtectionEnabled, name: PolicyRepository.bundleProtectionFlagName, enabled: true),
                 FeatureFlag(id: FeatureFlagID.advancedModeEnabled, name: PolicyRepository.advancedModeFlagName, enabled: false),
-                FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: PolicyRepository.celShadowModeFlagName, enabled: false),
-                FeatureFlag(id: FeatureFlagID.celEngineDecides, name: PolicyRepository.celEngineDecidesFlagName, enabled: true),
             ]
             logger.warning("PolicyRepository: Using the protective feature flags while the feature flag table is suspect")
         }
@@ -214,11 +200,6 @@ enum UserRuleMigrationOutcome: Equatable {
     case failed
 }
 
-enum CELEngineSettingSaveResult: Equatable {
-    case saved
-    case refusedByManagedSetting
-}
-
 enum CELRuleSaveResult: Equatable {
     case saved
     case duplicateID
@@ -230,14 +211,12 @@ enum CELRuleSaveResult: Equatable {
 
 final class PolicyRepository: @unchecked Sendable {
     fileprivate struct State {
-        // The FAAPolicy rules as parsed. Only the old engine and the app's
-        // managed FAARule list read them, until the old engine is removed (#207).
+        // The FAAPolicy rules as parsed. A resync that cannot read the
+        // profile keeps them, and the policy sources translate them to CEL.
         var managedFAARules: [FAARule] = []
         // The verified `user_rules` rows that have not moved to
-        // `user_cel_rules` yet. The FAARule form is for the old engine only,
-        // until the old engine is removed (#207).
+        // `user_cel_rules` yet, translated to CEL.
         var unmigratedUserRules: [CELRuleDefinition] = []
-        var unmigratedLegacyUserRules: [FAARule] = []
         var managedCELRules: [CELRuleDefinition] = []
         var userCELRules: [CELRuleDefinition] = []
         var xprotectEntries: [AllowlistEntry] = []
@@ -263,7 +242,6 @@ final class PolicyRepository: @unchecked Sendable {
         var featureFlags: [FeatureFlag] = []
         var managedAuditLogSensitiveFields: AuditLogSensitiveFields?
         var managedAuditLogAllowDecisions: AuditLogAllowDecisions?
-        var managedCELEngineManagement: CELEngineManagement = .userSetting
         var bundleUpdaterSignatures: [BundleUpdaterSignature] = []
     }
 
@@ -285,8 +263,7 @@ final class PolicyRepository: @unchecked Sendable {
         xprotectEntries: [AllowlistEntry] = [],
         managedDisabledBaselineSigningIDs: Set<String> = [],
         managedAuditLogSensitiveFields: AuditLogSensitiveFields? = nil,
-        managedAuditLogAllowDecisions: AuditLogAllowDecisions? = nil,
-        managedCELEngineManagement: CELEngineManagement = .userSetting
+        managedAuditLogAllowDecisions: AuditLogAllowDecisions? = nil
     ) {
         var initialState = State()
         initialState.managedFAARules = managedFAARules
@@ -298,13 +275,11 @@ final class PolicyRepository: @unchecked Sendable {
         initialState.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
         initialState.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
         initialState.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
-        initialState.managedCELEngineManagement = managedCELEngineManagement
 
         // A suspect table stays out of the filter until the GUI resolves the
         // signature issue. Ancestor allowlist entries bypass all policy rules,
         // so they never become active without that approval.
-        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.unmigratedLegacyUserRules, activeValue: { $0 }, suspect: \.pendingSuspectUserRules, into: &initialState)
-        initialState.unmigratedUserRules = initialState.unmigratedLegacyUserRules.map(FAARuleTranslator.definition(for:))
+        Self.loadSignedTable(database.loadUserRulesResult(), table: "user_rules", active: \.unmigratedUserRules, activeValue: { $0.map(FAARuleTranslator.definition(for:)) }, suspect: \.pendingSuspectUserRules, into: &initialState)
         Self.loadSignedTable(database.loadUserAllowlistResult(), table: "user_allowlist", active: \.userAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAllowlist, into: &initialState)
         Self.loadSignedTable(database.loadUserAncestorAllowlistResult(), table: "user_ancestor_allowlist", active: \.userAncestorAllowlist, activeValue: { $0 }, suspect: \.pendingSuspectUserAncestorAllowlist, into: &initialState)
         Self.loadSignedTable(database.loadUserQuietListResult(), table: "user_quiet_list", active: \.userQuietList, activeValue: { $0 }, suspect: \.pendingSuspectUserQuietList, into: &initialState)
@@ -347,8 +322,7 @@ final class PolicyRepository: @unchecked Sendable {
         xprotectEntries: [AllowlistEntry],
         managedDisabledBaselineSigningIDs: Set<String>,
         managedAuditLogSensitiveFields: AuditLogSensitiveFields?,
-        managedAuditLogAllowDecisions: AuditLogAllowDecisions?,
-        managedCELEngineManagement: CELEngineManagement
+        managedAuditLogAllowDecisions: AuditLogAllowDecisions?
     ) {
         storage.withLock {
             $0.managedFAARules = managedFAARules
@@ -360,7 +334,6 @@ final class PolicyRepository: @unchecked Sendable {
             $0.managedDisabledBaselineSigningIDs = managedDisabledBaselineSigningIDs
             $0.managedAuditLogSensitiveFields = managedAuditLogSensitiveFields
             $0.managedAuditLogAllowDecisions = managedAuditLogAllowDecisions
-            $0.managedCELEngineManagement = managedCELEngineManagement
         }
     }
 
@@ -377,9 +350,9 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Merged views
 
-    /// The managed rules keep the order of the old engine: the `FAAPolicy`
-    /// rules come before the `CELRules` rules. The user rules that have not
-    /// migrated come before the user CEL rules for the same reason.
+    /// The managed rules keep the order that the FAARule engine used: the
+    /// `FAAPolicy` rules come before the `CELRules` rules. The user rules that
+    /// have not migrated come before the user CEL rules for the same reason.
     func policySources() -> CELPolicySources {
         storage.withLock { state in
             CELPolicySources(
@@ -390,16 +363,6 @@ final class PolicyRepository: @unchecked Sendable {
                     + state.userCELRules
                     + (state.pendingSuspectUserCELRules ?? []).map(\.lockedDown)
             )
-        }
-    }
-
-    /// The FAARules of the old engine, in the order of the old engine. Only
-    /// `EnforcedPolicy` and the CEL shadow evaluator read them, until the old
-    /// engine is removed (#207). A migrated user rule is a CEL rule, so only
-    /// the CEL engine enforces it.
-    func legacyEngineRules() -> [FAARule] {
-        storage.withLock { state in
-            faaPolicy + state.managedFAARules + state.unmigratedLegacyUserRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown)
         }
     }
 
@@ -492,7 +455,6 @@ final class PolicyRepository: @unchecked Sendable {
             storage.withLock { state in
                 state.userCELRules = migration.userCELRules
                 state.unmigratedUserRules = []
-                state.unmigratedLegacyUserRules = []
             }
             return .migrated(count: migration.migratedCount)
         }
@@ -722,33 +684,6 @@ final class PolicyRepository: @unchecked Sendable {
         saveFeatureFlag(flag)
     }
 
-    var celShadowModeEnabled: Bool {
-        storage.withLock { $0.celShadowModeEnabled }
-    }
-
-    func setCELShadowModeEnabled(_ enabled: Bool) {
-        let flag = FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: Self.celShadowModeFlagName, enabled: enabled)
-        saveFeatureFlag(flag)
-    }
-
-    var celEngineDecides: Bool {
-        storage.withLock { $0.celEngineDecides }
-    }
-
-    var celEngineManagement: CELEngineManagement {
-        storage.withLock { $0.managedCELEngineManagement }
-    }
-
-    func setCELEngineDecides(_ enabled: Bool) -> CELEngineSettingSaveResult {
-        if !enabled && celEngineManagement == .lockedOnByProfile {
-            logger.warning("PolicyRepository: Refusing to turn the CEL engine off — a configuration profile locks it on")
-            return .refusedByManagedSetting
-        }
-        let flag = FeatureFlag(id: FeatureFlagID.celEngineDecides, name: Self.celEngineDecidesFlagName, enabled: enabled)
-        saveFeatureFlag(flag)
-        return .saved
-    }
-
     var advancedModeEnabled: Bool {
         storage.withLock { $0.advancedModeEnabled }
     }
@@ -761,8 +696,6 @@ final class PolicyRepository: @unchecked Sendable {
     fileprivate static let mcpServerFlagName = "mcp_server_enabled"
     fileprivate static let bundleProtectionFlagName = "bundle_protection_enabled"
     fileprivate static let advancedModeFlagName = "advanced_mode_enabled"
-    fileprivate static let celShadowModeFlagName = "cel_shadow_mode_enabled"
-    fileprivate static let celEngineDecidesFlagName = "cel_engine_decides"
 
     private func saveFeatureFlag(_ flag: FeatureFlag) {
         persistenceLock.lock()
@@ -954,19 +887,20 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Encoded views for broadcasting
 
+    /// The managed and user rules are CEL rules, so the FAARule lists are
+    /// always empty. The selectors that send them stay for apps of an earlier
+    /// version (AR-16).
     func encodedManagedRules() -> NSData {
-        let rules = storage.withLock { $0.managedFAARules }
-        guard let data = try? JSONEncoder().encode(rules) else {
-            fatalError("PolicyRepository: Failed to encode managed rules — this is a bug")
-        }
-        return data as NSData
+        encodedEmptyFAARuleList()
     }
 
-    /// The user rules are CEL rules, so the FAARule list is always empty. The
-    /// selector that sends it stays for apps of an earlier version (AR-16).
     func encodedUserRules() -> NSData {
+        encodedEmptyFAARuleList()
+    }
+
+    private func encodedEmptyFAARuleList() -> NSData {
         guard let data = try? JSONEncoder().encode([FAARule]()) else {
-            fatalError("PolicyRepository: Failed to encode an empty user rule list — this is a bug")
+            fatalError("PolicyRepository: Failed to encode an empty FAARule list — this is a bug")
         }
         return data as NSData
     }
@@ -1103,7 +1037,6 @@ private extension PolicyRepository.State {
 
     mutating func apply(_ resolution: SignatureIssueResolution) {
         if case .replace(let rules) = resolution.userRules {
-            unmigratedLegacyUserRules = rules
             unmigratedUserRules = rules.map(FAARuleTranslator.definition(for:))
         }
         if case .replace(let entries) = resolution.userAllowlist { userAllowlist = entries }

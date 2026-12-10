@@ -53,7 +53,6 @@ let serverHolder = MetricsServerHolder()
 struct MetricsSources: Sendable {
     let pipeline: FileAuthPipeline
     let jailInteractor: JailFilterInteractor
-    let celShadowEvaluator: CELShadowEvaluator
 }
 let metricsSources = OSAllocatedUnfairLock<MetricsSources?>(initialState: nil)
 
@@ -65,9 +64,8 @@ let metricsTimer = DispatchSourceMetricsTimer(queue: metricsQueue) {
     }
     let m = sources.pipeline.metrics()
     let jm = sources.jailInteractor.jailMetrics()
-    let shadowMetrics = sources.celShadowEvaluator.shadowMetrics()
     if let server = serverHolder.server {
-        server.pushMetrics(m, jail: jm, shadow: shadowMetrics, timestamp: sampleDate)
+        server.pushMetrics(m, jail: jm, timestamp: sampleDate)
     } else {
         metricsLogger.error("pipeline_metrics sample not sent — the XPC server is not set in the holder yet")
     }
@@ -87,16 +85,6 @@ let metricsTimer = DispatchSourceMetricsTimer(queue: metricsQueue) {
 }
 let metricsBroadcaster = MetricsBroadcaster(timerController: metricsTimer)
 
-// The shadow evaluator is built after the server, and a GUI client can begin the
-// shadow stream while start-up runs. The stream reads the compile failures through
-// this lock and sees none until the evaluator is set.
-let celShadowEvaluatorReference = OSAllocatedUnfairLock<CELShadowEvaluator?>(initialState: nil)
-let celShadowMismatchBuffer = CELShadowMismatchBuffer()
-let celShadowBroadcaster = CELShadowMismatchBroadcaster(
-    mismatchSnapshot: { celShadowMismatchBuffer.snapshot() },
-    compileFailureSnapshot: { celShadowEvaluatorReference.withLock { $0 }?.compileFailures() ?? [] }
-)
-
 // The repository and the deciding policy are built after the server, and a GUI
 // client can begin the CEL rule stream while start-up runs. The stream reads the
 // repository through this lock and the deciding policy through the server;
@@ -113,7 +101,6 @@ let celRuleBroadcaster = CELRuleBroadcaster(stateSnapshot: {
 let server = XPCServer(
     broadcaster: broadcaster,
     metricsBroadcaster: metricsBroadcaster,
-    celShadowBroadcaster: celShadowBroadcaster,
     celRuleBroadcaster: celRuleBroadcaster,
     serverQueue: xpcServerQueue
 )
@@ -140,7 +127,6 @@ let managedAuditLogSensitiveFieldsLoader = ManagedAuditLogSensitiveFieldsLoader(
 let managedAuditLogSensitiveFields = managedAuditLogSensitiveFieldsLoader.load().profileSensitiveFields
 let managedAuditLogAllowDecisionsLoader = ManagedAuditLogAllowDecisionsLoader(preferencesDomain: XPCConstants.managedPreferencesDomain)
 let managedAuditLogAllowDecisions = managedAuditLogAllowDecisionsLoader.load().profileAllowDecisions
-let managedCELEngineManagement = ManagedCELEngineDecidesLoader.load().profileManagement
 let policyRepository = PolicyRepository(
     database: database,
     managedFAARules: managedFAARules,
@@ -151,8 +137,7 @@ let policyRepository = PolicyRepository(
     xprotectEntries: xprotectEntries,
     managedDisabledBaselineSigningIDs: managedDisabledBaselineSigningIDs,
     managedAuditLogSensitiveFields: managedAuditLogSensitiveFields,
-    managedAuditLogAllowDecisions: managedAuditLogAllowDecisions,
-    managedCELEngineManagement: managedCELEngineManagement
+    managedAuditLogAllowDecisions: managedAuditLogAllowDecisions
 )
 policyRepositoryReference.withLock { $0 = policyRepository }
 
@@ -193,31 +178,10 @@ let bundleProtectionEvaluator = BundleProtectionEvaluator(
     enabledProvider: { policyRepository.bundleProtectionEnabled }
 )
 
-func reportCELShadowMismatch(_ mismatch: CELShadowMismatch) {
-    celShadowBroadcaster.broadcast(mismatch)
-}
-
-func reportCELShadowCompileFailures(_ failures: [CELShadowCompileFailure]) {
-    celShadowBroadcaster.broadcast(compileFailures: failures)
-}
-
-let celShadowEvaluator = CELShadowEvaluator(
-    processTree: processTree,
-    enabledProvider: { policyRepository.celShadowModeEnabled },
-    buffer: celShadowMismatchBuffer,
-    onMismatch: { reportCELShadowMismatch($0) },
-    onCompileFailures: { reportCELShadowCompileFailures($0) }
-)
-celShadowEvaluatorReference.withLock { $0 = celShadowEvaluator }
-
 // The interactor and the ES mute set start from this one policy, so the first
 // event is decided by the same rules that selected it.
 let initialDecidingPolicy = CELDecidingPolicy(policyRepository.policySources())
-let initialPolicy = EnforcedPolicy.make(
-    initialDecidingPolicy,
-    legacyRules: policyRepository.legacyEngineRules(),
-    setting: CELEngineSetting(celEngineDecides: policyRepository.celEngineDecides)
-)
+let initialPolicy = EnforcedPolicy(initialDecidingPolicy)
 
 let faaInteractorRef = WeakBox<FAAFilterInteractor>()
 let policyGeneration = PolicyGeneration()
@@ -226,7 +190,7 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     policyProvider: {
         guard let interactor = faaInteractorRef.value else {
             compositionLogger.fault("FileAuthPipeline asked for the policy before the FAAFilterInteractor was set; the event is evaluated with no rules")
-            return .currentEngine([])
+            return .noRules
         }
         return interactor.currentPolicy()
     },
@@ -254,8 +218,6 @@ let pipeline: FileAuthPipeline = FileAuthPipeline(
     slowWorkerSemaphore: slowWorkerSemaphore,
     eventSignal: eventSignal,
     slowSignal: slowSignal,
-    shadowEnabled: { policyRepository.celShadowModeEnabled },
-    shadowSubmit: { celShadowEvaluator.submit($0) },
     bundleProtectionEvaluator: bundleProtectionEvaluator,
     auditLogAllowDecisionsProvider: { policyRepository.auditLogAllowDecisionsSetting().effectiveAllowDecisions },
     policyGeneration: policyGeneration
@@ -277,7 +239,7 @@ let jailInteractor = JailFilterInteractor(
     processTree: processTree,
     postRespondHandler: postRespondHandler
 )
-metricsSources.withLock { $0 = MetricsSources(pipeline: pipeline, jailInteractor: jailInteractor, celShadowEvaluator: celShadowEvaluator) }
+metricsSources.withLock { $0 = MetricsSources(pipeline: pipeline, jailInteractor: jailInteractor) }
 
 let tamperResistanceAdapter = ESTamperResistanceAdapter(
     esAPI: LiveEndpointSecurityAPI(),
@@ -315,7 +277,6 @@ server.configure(XPCServer.ServerContext(
     policyRepository: policyRepository,
     faaInteractor: faaInteractor,
     jailInteractor: jailInteractor,
-    celShadowEvaluator: celShadowEvaluator,
     adapter: adapter,
     jailAdapter: jailAdapter,
     managedAuditLogSensitiveFieldsLoader: managedAuditLogSensitiveFieldsLoader,

@@ -15,7 +15,7 @@ struct PolicyDecisionAuthorizationTests {
             authorizedSignatures: [ProcessSignature(teamID: "ABCDE12345", signingID: "com.example.app")],
             authorizationSessionDuration: 600
         )
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
                 ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
@@ -25,7 +25,7 @@ struct PolicyDecisionAuthorizationTests {
         guard case .requiresAuthorization(_, _, _, let criterion, let duration, _, _) = decision else {
             Issue.record("expected requiresAuthorization, got \(decision)"); return
         }
-        #expect(criterion == "authorizedSignature")
+        #expect(criterion == "CEL: /Secrets")
         #expect(duration == 600)
         #expect(decision.isAllowed == false)
     }
@@ -36,7 +36,7 @@ struct PolicyDecisionAuthorizationTests {
             protectedPathPrefix: "/Secrets",
             requiresAuthorization: true
         )
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
                 ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
@@ -46,7 +46,7 @@ struct PolicyDecisionAuthorizationTests {
         guard case .requiresAuthorization(_, _, _, let criterion, _, _, _) = decision else {
             Issue.record("expected requiresAuthorization, got \(decision)"); return
         }
-        #expect(criterion == "requiresAuthorization")
+        #expect(criterion == "CEL: /Secrets")
     }
 
     @Test("requiresAuthorization with empty team ID falls through to denied")
@@ -55,7 +55,7 @@ struct PolicyDecisionAuthorizationTests {
             protectedPathPrefix: "/Secrets",
             requiresAuthorization: true
         )
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "", signingID: ""),
                 ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
@@ -77,7 +77,7 @@ struct PolicyDecisionAuthorizationTests {
             authorizedSignatures: [signature],
             requiresAuthorization: true
         )
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
                 ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
@@ -96,7 +96,7 @@ struct PolicyDecisionAuthorizationTests {
             enforceOnWriteOnly: true,
             requiresAuthorization: true
         )
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
                 ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
@@ -113,7 +113,7 @@ struct PolicyDecisionAuthorizationTests {
         let first = FAARule(protectedPathPrefix: "/Users/me/Project/First", requiresAuthorization: true, authorizationSessionDuration: 300)
         let second = FAARule(protectedPathPrefix: "/Users/me/Project/Second", requiresAuthorization: true, authorizationSessionDuration: 600)
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [first, second],
             path: "/Users/me/Project",
             secondaryPath: "/private/tmp/Project",
@@ -134,7 +134,7 @@ struct PolicyDecisionAuthorizationTests {
     @Test("a decision for one rule that needs Touch ID requires one session")
     func singleAuthorizationRuleRequiresOneSession() {
         let rule = FAARule(protectedPathPrefix: "/Secrets", requiresAuthorization: true, authorizationSessionDuration: 300)
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
                 ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []

@@ -17,7 +17,6 @@ final class CELRuleStore: ObservableObject {
         static let add = "Add a CEL rule"
         static let update = "Update a CEL rule"
         static let remove = "Remove a CEL rule"
-        static let turnOffEngine = "Turn off the CEL engine"
     }
 
     private let service: CELRuleServiceProtocol
@@ -42,17 +41,4 @@ final class CELRuleStore: ObservableObject {
     func remove(_ definition: CELRuleDefinition) async throws {
         try await authenticate(Reason.remove)
         try await service.removeCELRule(ruleID: definition.id)
-    }
-
-    // Turning the engine off stops enforcement of every CEL rule, so it needs
-    // Touch ID. Turning it on adds enforcement, so it does not.
-    func setEngineMode(_ mode: CELEngineMode) async throws {
-        switch mode {
-        case .celDecides:
-            try await service.setCELEngineDecides(true)
-        case .currentEngineDecides:
-            try await authenticate(Reason.turnOffEngine)
-            try await service.setCELEngineDecides(false)
-        }
-    }
-}
+    }}

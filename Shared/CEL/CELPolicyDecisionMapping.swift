@@ -32,7 +32,7 @@ enum CELPolicyDecisionMapping {
     }
 
     // Touch ID needs a known process to name in the prompt, so an unknown
-    // responsible process cannot be authorized and is denied, as in checkFAAPolicy.
+    // responsible process cannot be authorized and is denied.
     private static func authorizationDecision(_ verdict: CELRuleVerdict, criterion: String) -> PolicyDecision {
         let rule = verdict.rule
         let identifiedProcess: IdentifiedProcess

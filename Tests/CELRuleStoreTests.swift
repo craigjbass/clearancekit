@@ -14,7 +14,6 @@ struct CELRuleStoreTests {
         case add(UUID)
         case update(UUID)
         case remove(UUID)
-        case setCELEngineDecides(Bool)
     }
 
     @MainActor
@@ -34,7 +33,6 @@ struct CELRuleStoreTests {
         func addCELRule(_ definition: CELRuleDefinition) async throws { log.record(.add(definition.id)) }
         func updateCELRule(_ definition: CELRuleDefinition) async throws { log.record(.update(definition.id)) }
         func removeCELRule(ruleID: UUID) async throws { log.record(.remove(ruleID)) }
-        func setCELEngineDecides(_ enabled: Bool) async throws { log.record(.setCELEngineDecides(enabled)) }
     }
 
     private struct FakeAuthenticationFailure: Error {}
@@ -94,38 +92,6 @@ struct CELRuleStoreTests {
         try await store.save(definition, mode: .update)
 
         #expect(log.steps == [.authenticate("Update a CEL rule"), .update(definition.id)])
-    }
-
-    @Test("turning the CEL engine off authenticates before it sends")
-    func turningEngineOffAuthenticatesFirst() async throws {
-        let log = FakeStepLog()
-        let store = CELRuleStore(service: FakeCELRuleService(log: log), authenticate: Self.fakeAuthenticate(recordingInto: log))
-
-        try await store.setEngineMode(.currentEngineDecides)
-
-        #expect(log.steps == [.authenticate("Turn off the CEL engine"), .setCELEngineDecides(false)])
-    }
-
-    @Test("a cancelled authentication leaves the CEL engine on and sends nothing")
-    func cancelledAuthenticationSendsNothing() async {
-        let log = FakeStepLog()
-        let store = CELRuleStore(service: FakeCELRuleService(log: log), authenticate: Self.failingAuthenticate)
-
-        await #expect(throws: FakeAuthenticationFailure.self) {
-            try await store.setEngineMode(.currentEngineDecides)
-        }
-
-        #expect(log.steps.isEmpty)
-    }
-
-    @Test("turning the CEL engine on sends without authentication")
-    func turningEngineOnSendsWithoutAuthentication() async throws {
-        let log = FakeStepLog()
-        let store = CELRuleStore(service: FakeCELRuleService(log: log), authenticate: Self.failingAuthenticate)
-
-        try await store.setEngineMode(.celDecides)
-
-        #expect(log.steps == [.setCELEngineDecides(true)])
     }
 
     @Test("remove authenticates before it sends the rule ID")

@@ -67,19 +67,17 @@ private func makeFAAInteractor(
     let ref = WeakBox<FAAFilterInteractor>()
     let pipeline = FileAuthPipeline(
         processTree: processTree,
-        policyProvider: { ref.value?.currentPolicy() ?? .currentEngine([]) },
+        policyProvider: { ref.value?.currentPolicy() ?? TranslatedRulePolicy.enforced([]) },
         allowlistProvider: { allowlistState.currentAllowlist() },
         ancestorAllowlistProvider: { allowlistState.currentAncestorAllowlist() },
         postRespond: { _, _, _, _ in },
         authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-        shadowEnabled: { true },
-        shadowSubmit: { _ in },
         bundleProtectionEvaluator: disabledBundleProtection(),
         auditLogAllowDecisionsProvider: { .omitted },
         policyGeneration: policyGeneration
     )
     let interactor = FAAFilterInteractor(
-        initialPolicy: .currentEngine(rules),
+        initialPolicy: TranslatedRulePolicy.enforced(rules),
         allowlistState: allowlistState,
         processTree: processTree,
         pipeline: pipeline,
@@ -507,7 +505,7 @@ struct FAAFilterInteractorPolicyGenerationTests {
         let interactor = harness.interactor
         let before = policyGeneration.snapshot()
 
-        interactor.updatePolicy(.currentEngine([]))
+        interactor.updatePolicy(TranslatedRulePolicy.enforced([]))
 
         #expect(policyGeneration.snapshot() != before)
     }
@@ -519,14 +517,9 @@ struct FAAFilterInteractorPolicyGenerationTests {
         let rule = FAARule(protectedPathPrefix: "/updated")
         let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [rule].map(FAARuleTranslator.definition(for:))))
 
-        harness.interactor.updatePolicy(.cel(deciding, legacyRules: [rule]))
+        harness.interactor.updatePolicy(EnforcedPolicy(deciding))
 
-        guard case .cel(let stored, let legacyRules) = harness.interactor.currentPolicy() else {
-            Issue.record("expected the CEL policy")
-            return
-        }
-        #expect(stored.policy.rules.map(\.id) == [rule.id])
-        #expect(legacyRules == [rule])
+        #expect(harness.interactor.currentPolicy().deciding.policy.rules.map(\.id) == [rule.id])
     }
 
     @Test("an allowlist update changes the policy generation")

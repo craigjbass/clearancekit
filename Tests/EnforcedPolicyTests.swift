@@ -3,45 +3,6 @@ import Testing
 
 @Suite("Enforced policy")
 struct EnforcedPolicyTests {
-    private static let maximumReportedMismatches = 20
-
-    private struct ComparedClassification: Equatable, CustomStringConvertible {
-        let kind: String
-        let ruleID: UUID?
-
-        init(_ classification: PathRuleClassification) {
-            switch classification {
-            case .noRuleApplies:
-                kind = "noRuleApplies"
-                ruleID = nil
-            case .processLevelOnly(let matchingRule):
-                kind = "processLevelOnly"
-                ruleID = matchingRule.id
-            case .ancestryRequired(let matchingRule):
-                kind = "ancestryRequired"
-                ruleID = matchingRule.id
-            }
-        }
-
-        init(_ classification: CELPathClassification) {
-            switch classification {
-            case .noRuleApplies:
-                kind = "noRuleApplies"
-                ruleID = nil
-            case .processLevelOnly(let identity):
-                kind = "processLevelOnly"
-                ruleID = identity.id
-            case .ancestryRequired(let identity):
-                kind = "ancestryRequired"
-                ruleID = identity.id
-            }
-        }
-
-        var description: String {
-            "\(kind) rule \(ruleID?.uuidString ?? "none")"
-        }
-    }
-
     private func definition(_ appliesPath: String, evaluation: String = "DENY") -> CELRuleDefinition {
         CELRuleDefinition(
             id: UUID(),
@@ -56,110 +17,109 @@ struct EnforcedPolicyTests {
         )
     }
 
-    private func deciding(userRules: [FAARule] = [], userCELRules: [CELRuleDefinition] = []) -> CELDecidingPolicy {
-        CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: userRules.map(FAARuleTranslator.definition(for:)) + userCELRules))
+    private func deciding(managedRules: [FAARule] = [], userRules: [FAARule] = [], userCELRules: [CELRuleDefinition] = []) -> CELDecidingPolicy {
+        CELDecidingPolicy(CELPolicySources(
+            builtinRules: [],
+            managedRules: managedRules.map(FAARuleTranslator.definition(for:)),
+            userRules: userRules.map(FAARuleTranslator.definition(for:)) + userCELRules
+        ))
     }
 
-    @Test("doesNotDecide gives the current engine with the legacy FAARules")
-    func doesNotDecideGivesCurrentEngine() {
+    @Test("the mute patterns are the applies paths of the CEL rules")
+    func mutePatternsAreCELAppliesPaths() {
         let rule = FAARule(protectedPathPrefix: "/protected")
-        let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
+        let policy = EnforcedPolicy(deciding(userRules: [rule], userCELRules: [definition("/cel-only")]))
 
-        let policy = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .doesNotDecide)
-
-        guard case .currentEngine(let rules) = policy else {
-            Issue.record("expected the current engine, got \(policy)")
-            return
-        }
-        #expect(rules == [rule])
-        #expect(policy.rules == [rule])
+        #expect(policy.mutePatterns == ["/protected", "/cel-only"])
     }
 
-    @Test("decides gives the CEL policy with the legacy FAARules for the shadow evaluator")
-    func decidesGivesCELPolicy() {
-        let rule = FAARule(protectedPathPrefix: "/protected")
-        let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
-
-        let policy = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .decides)
-
-        guard case .cel(let enforced, _) = policy else {
-            Issue.record("expected the CEL policy, got \(policy)")
-            return
-        }
-        #expect(enforced.policy.rules.map(\.id) == decidingPolicy.policy.rules.map(\.id))
-        #expect(policy.rules == [rule])
+    @Test("the policy with no rules has no mute patterns and the built-in policy mutes the built-in paths")
+    func namedPoliciesHaveTheirMutePatterns() {
+        #expect(EnforcedPolicy.noRules.mutePatterns == [])
+        #expect(EnforcedPolicy.builtinRulesOnly.mutePatterns == ["/Library/Application Support/clearancekit", "/etc/pam.d"])
     }
 
-    @Test("make with decides gives the CEL policy, with doesNotDecide the FAARules of the same build")
-    func makeFollowsTheEngineFlagForOneBuild() {
-        let rule = FAARule(protectedPathPrefix: "/protected")
-        let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
-
-        let flagOn = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: CELEngineSetting(celEngineDecides: true))
-        let flagOff = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: CELEngineSetting(celEngineDecides: false))
-
-        guard case .cel(let enforced, _) = flagOn else {
-            Issue.record("expected the CEL policy, got \(flagOn)")
-            return
-        }
-        guard case .currentEngine(let rules) = flagOff else {
-            Issue.record("expected the current engine, got \(flagOff)")
-            return
-        }
-        #expect(enforced.policy.rules.map(\.id) == decidingPolicy.policy.rules.map(\.id))
-        #expect(rules == [rule])
-    }
-
-    @Test("mute patterns include CEL applies paths only when CEL decides")
-    func mutePatternsIncludeCELAppliesPathsOnlyWhenCELDecides() {
-        let rule = FAARule(protectedPathPrefix: "/protected")
-        let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
-
-        #expect(EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .decides).mutePatterns == ["/protected", "/cel-only"])
-        #expect(EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .doesNotDecide).mutePatterns == ["/protected"])
-    }
-
-    @Test("the CEL engine names a CEL-only rule for a CEL-only path and the current engine names none")
-    func celEngineNamesCELOnlyRule() {
+    @Test("a CEL-only rule is named for a dropped event on its path")
+    func celOnlyRuleIsNamed() {
         let celOnly = definition("/cel-only")
-        let decidingPolicy = deciding(userCELRules: [celOnly])
-        let expectedRule = DroppedEventRule(id: celOnly.id, name: "/cel-only", source: .user)
+        let policy = EnforcedPolicy(deciding(userCELRules: [celOnly]))
 
-        let celClassification = EnforcedPolicy.make(decidingPolicy, legacyRules: [], setting: .decides)
-            .classify(path: "/cel-only/file", secondaryPath: nil, reach: .singlePath)
-        let currentClassification = EnforcedPolicy.make(decidingPolicy, legacyRules: [], setting: .doesNotDecide)
-            .classify(path: "/cel-only/file", secondaryPath: nil, reach: .singlePath)
+        let classification = policy.classify(path: "/cel-only/file", secondaryPath: nil, reach: .singlePath)
 
-        #expect(celClassification == .processLevelOnly(expectedRule))
-        #expect(currentClassification == .noRuleApplies)
+        #expect(classification == .processLevelOnly(DroppedEventRule(id: celOnly.id, name: "/cel-only", source: .user)))
     }
 
-    @Test("the current engine names the FAARule path for a dropped event")
-    func currentEngineNamesFAARule() {
+    @Test("a translated managed rule that reads ancestors names its path and source for a dropped event")
+    func translatedManagedRuleIsNamed() {
         let rule = FAARule(protectedPathPrefix: "/protected", source: .mdm, allowedAncestorProcessPaths: ["/usr/bin/parent"])
-        let policy = EnforcedPolicy.currentEngine([rule])
+        let policy = EnforcedPolicy(deciding(managedRules: [rule]))
 
         let classification = policy.classify(path: "/protected/file", secondaryPath: nil, reach: .singlePath)
 
         #expect(classification == .ancestryRequired(DroppedEventRule(id: rule.id, name: "/protected", source: .mdm)))
     }
 
-    @Test("with FAARules only, CEL classification gives the same ancestry case and rule ID as classifyPaths for every scenario")
-    func celClassificationEqualsClassifyPaths() {
-        let rules = faaPolicy + FAARuleTranslationEquivalenceTests.handBuiltRules
-        let decidingPolicy = CELDecidingPolicy(CELPolicySources(builtinRules: builtinCELRules, managedRules: [], userRules: FAARuleTranslationEquivalenceTests.handBuiltRules.map(FAARuleTranslator.definition(for:))))
-        var mismatches: [String] = []
-        var observedKinds: Set<String> = []
+    @Test("a path outside every rule needs no rule")
+    func pathOutsideEveryRuleNeedsNoRule() {
+        let policy = EnforcedPolicy(deciding(userRules: [FAARule(protectedPathPrefix: "/protected")]))
 
-        for scenario in FAARuleTranslationEquivalenceTests.scenarios {
-            let expected = ComparedClassification(classifyPaths(scenario.path, secondaryPath: scenario.secondaryPath, reach: scenario.reach, rules: rules))
-            let actual = ComparedClassification(decidingPolicy.classify(path: scenario.path, secondaryPath: scenario.secondaryPath, reach: scenario.reach))
-            observedKinds.insert(expected.kind)
-            guard actual != expected else { continue }
-            mismatches.append("\(scenario): expected \(expected), got \(actual)")
+        #expect(policy.classify(path: "/elsewhere/file", secondaryPath: nil, reach: .singlePath) == .noRuleApplies)
+    }
+
+    // The classifications are pinned as literals: the count of each kind and a
+    // SHA-256 digest of every classification. The literals were recorded on
+    // the commit that removed classifyPaths (#207), from the CEL classification
+    // that the earlier comparison test had shown to equal classifyPaths for
+    // every scenario.
+    private static func line(_ classification: EnforcedClassification, rules: [CELRule]) -> String {
+        switch classification {
+        case .noRuleApplies:
+            return "noRuleApplies"
+        case .processLevelOnly(let rule):
+            return "processLevelOnly \(ruleName(rule, rules: rules))"
+        case .ancestryRequired(let rule):
+            return "ancestryRequired \(ruleName(rule, rules: rules))"
+        }
+    }
+
+    private static func ruleName(_ rule: DroppedEventRule, rules: [CELRule]) -> String {
+        let index = rules.firstIndex { $0.id == rule.id }
+        return "\(index.map(String.init) ?? "none"):\(rule.name):\(rule.source.rawValue)"
+    }
+
+    private static func kind(of classification: EnforcedClassification) -> String {
+        switch classification {
+        case .noRuleApplies: return "noRuleApplies"
+        case .processLevelOnly: return "processLevelOnly"
+        case .ancestryRequired: return "ancestryRequired"
+        }
+    }
+
+    private static func scenarioClassifications() -> [EnforcedClassification] {
+        let policy = EnforcedPolicy(FAARuleTranslationDecisionTests.deciding)
+        return FAARuleTranslationDecisionTests.scenarios.map { scenario in
+            policy.classify(path: scenario.path, secondaryPath: scenario.secondaryPath, reach: scenario.reach)
+        }
+    }
+
+    @Test("the scenarios give the pinned count of each classification kind")
+    func scenarioClassificationKindsArePinned() {
+        var counts: [String: Int] = [:]
+        for classification in Self.scenarioClassifications() {
+            counts[Self.kind(of: classification), default: 0] += 1
         }
 
-        #expect(mismatches.isEmpty, "\(mismatches.count) mismatches, first: \(mismatches.prefix(Self.maximumReportedMismatches).joined(separator: "\n"))")
-        #expect(observedKinds == ["noRuleApplies", "processLevelOnly", "ancestryRequired"])
+        #expect(counts == Self.pinnedClassificationKindCounts)
     }
+
+    @Test("the scenarios give the pinned classification and rule")
+    func scenarioClassificationsArePinned() {
+        let rules = FAARuleTranslationDecisionTests.deciding.policy.rules
+        let lines = Self.scenarioClassifications().map { Self.line($0, rules: rules) }
+
+        #expect(FAARuleTranslationDecisionTests.digest(of: lines) == Self.pinnedClassificationDigest)
+    }
+
+    private static let pinnedClassificationKindCounts = ["noRuleApplies": 12_480, "processLevelOnly": 76_960, "ancestryRequired": 22_880]
+    private static let pinnedClassificationDigest = "ad071b35d336bc7a849cf7d92a5dbd4d5473bc8ab336a0db1a5b8224c918f909"
 }

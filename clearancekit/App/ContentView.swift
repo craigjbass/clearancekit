@@ -19,7 +19,6 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     case processes   = "Processes"
     case processTree = "Process Tree"
     case metrics     = "Metrics"
-    case celShadow   = "CEL Differences"
     case setup       = "Setup"
     case mcpAgents   = "MCP Agents"
     case exportClearanceKit  = "ClearanceKit (.mobileconfig)"
@@ -38,7 +37,6 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .processes:   return "cpu"
         case .processTree: return "list.bullet.indent"
         case .metrics:     return "chart.xyaxis.line"
-        case .celShadow:   return "arrow.left.arrow.right"
         case .setup:              return "gearshape"
         case .mcpAgents:          return "person.badge.key"
         case .exportClearanceKit: return "doc.richtext"
@@ -52,7 +50,6 @@ struct ContentView: View {
     @EnvironmentObject private var nav: NavigationState
     @EnvironmentObject private var protectionStore: AppProtectionStore
     @EnvironmentObject private var policyStore: PolicyStore
-    @EnvironmentObject private var celRuleStore: CELRuleStore
     @State private var signatureIssue: PendingSignatureIssue? = nil
     @StateObject private var settingGate = WriteInProgressGate()
     @State private var settingError: Error? = nil
@@ -102,10 +99,6 @@ struct ContentView: View {
                                     .tag(SidebarItem.processTree)
                                 Label(SidebarItem.metrics.rawValue, systemImage: SidebarItem.metrics.icon)
                                     .tag(SidebarItem.metrics)
-                                if xpcClient.celShadowModeEnabled {
-                                    Label(SidebarItem.celShadow.rawValue, systemImage: SidebarItem.celShadow.icon)
-                                        .tag(SidebarItem.celShadow)
-                                }
                             }
                         }
                         Section("Configure") {
@@ -151,7 +144,6 @@ struct ContentView: View {
                 case .processes:   ProcessesView()
                 case .processTree: ProcessTreeView()
                 case .metrics:     MetricsView()
-                case .celShadow:   CELShadowView()
                 case .setup:       SetupView()
                 case .mcpAgents:   MCPAgentsView()
                 case .exportClearanceKit: ClearanceKitExportView()
@@ -164,10 +156,6 @@ struct ContentView: View {
         }
         .onChange(of: advancedMode) { _, _ in
             ensureSelectionVisible()
-        }
-        .onChange(of: xpcClient.celShadowModeEnabled) { _, enabled in
-            guard !enabled, nav.selection == .celShadow else { return }
-            nav.selection = .events
         }
         .onChange(of: xpcClient.pendingSignatureIssue) { _, issue in
             signatureIssue = issue
@@ -206,98 +194,6 @@ struct ContentView: View {
         }
     }
 
-    private func changeCELShadowMode(to enabled: Bool) {
-        Task {
-            await settingGate.run {
-                do {
-                    try await xpcClient.setCELShadowModeEnabled(enabled)
-                } catch {
-                    settingError = error
-                }
-            }
-        }
-    }
-
-    private var celShadowModeBinding: Binding<Bool> {
-        Binding(
-            get: { xpcClient.celShadowModeEnabled },
-            set: { changeCELShadowMode(to: $0) }
-        )
-    }
-
-    private func changeCELEngineDecides(to enabled: Bool) {
-        Task {
-            await settingGate.run {
-                do {
-                    try await celRuleStore.setEngineMode(CELEngineMode(celEngineDecides: enabled))
-                } catch {
-                    if !BiometricAuth.isUserCancellation(error) { settingError = error }
-                }
-            }
-        }
-    }
-
-    private var celEngineDecidesBinding: Binding<Bool> {
-        Binding(
-            get: { xpcClient.celEngineDecides },
-            set: { changeCELEngineDecides(to: $0) }
-        )
-    }
-
-    private var celEngineIsLockedByProfile: Bool {
-        switch xpcClient.celEngineManagement {
-        case .lockedOnByProfile: return true
-        case .userSetting: return false
-        }
-    }
-
-    private var celEngineToggleHelp: String {
-        switch xpcClient.celEngineManagement {
-        case .lockedOnByProfile:
-            return "Your organization manages this setting and keeps the CEL rule engine on."
-        case .userSetting:
-            return "Decide file access with the CEL rule engine. CEL rules are enforced only while this is on. Turning it off needs Touch ID."
-        }
-    }
-
-    @ViewBuilder
-    private var celEngineToggles: some View {
-        switch xpcClient.serviceBuildCompatibility {
-        case .sameBuild:
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Toggle(isOn: celShadowModeBinding) {
-                        Text("Compare CEL engine")
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(settingGate.isWriting)
-                    .help("Run the new CEL rule engine next to the current one and list every event where they decide differently. It never changes what ClearanceKit allows or denies.")
-                    Spacer()
-                }
-                HStack {
-                    Toggle(isOn: celEngineDecidesBinding) {
-                        Text("CEL engine decides")
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(settingGate.isWriting || xpcClient.celRuleListAvailability != .received || celEngineIsLockedByProfile)
-                    .help(celEngineToggleHelp)
-                    Spacer()
-                }
-                if celEngineIsLockedByProfile {
-                    Text("This setting is managed by your organization. The CEL engine always decides.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        case .unknown, .differentBuild:
-            Text("CEL engine settings are available when the system extension is the same version as this app.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     private var advancedModeToggle: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -309,9 +205,6 @@ struct ContentView: View {
                 .controlSize(.large)
                 .disabled(settingGate.isWriting)
                 Spacer()
-            }
-            if advancedMode {
-                celEngineToggles
             }
         }
         .padding(.horizontal, 12)

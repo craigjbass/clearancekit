@@ -384,7 +384,7 @@ public class TamperAttemptEvent: NSObject, NSSecureCoding, @unchecked Sendable {
 // MARK: - Service Protocol (exposed by opfilter)
 //
 // Called by the GUI app:  registerClient / unregisterClient /
-//                          fetchRecentEvents / addRule / updateRule / removeRule / requestResync
+//                          fetchRecentEvents / addCELRule / updateCELRule / removeCELRule / requestResync
 
 @objc(ServiceProtocol)
 public protocol ServiceProtocol {
@@ -396,8 +396,8 @@ public protocol ServiceProtocol {
     // Version query — GUI asks for opfilter build version to detect stale components.
     func fetchVersionInfo(withReply reply: @escaping (_ serviceVersion: NSString) -> Void)
 
-    // User-rule mutations (GUI → opfilter). Opfilter stores, then applies merged
-    // policy directly and pushes updated user rules to all GUI clients.
+    // Retired FAARule mutations. User rules are CEL rules, so opfilter always
+    // replies false. The selectors stay for version compatibility (AR-16).
     func addRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void)
     func updateRule(_ ruleData: NSData, withReply reply: @escaping (Bool) -> Void)
     func removeRule(_ ruleID: NSUUID, withReply reply: @escaping (Bool) -> Void)
@@ -463,28 +463,25 @@ public protocol ServiceProtocol {
     func beginMetricsEventStream(withReply reply: @escaping (Bool) -> Void)
     func endMetricsEventStream(withReply reply: @escaping (Bool) -> Void)
 
-    // CEL shadow stream: the GUI subscribes when the differences screen is visible
-    // and replies with the buffered mismatches and the current compile failures.
-    // The app calls this only when opfilter has the same build as the app (ADR-A11),
-    // because an older opfilter invalidates the connection on a selector that it
-    // does not know. The counters reach the GUI in the metrics snapshot.
+    // Retired: CEL shadow mode is removed. beginCELShadowStream always replies
+    // with an empty state and endCELShadowStream replies true. The selectors
+    // stay for version compatibility (AR-16).
     func beginCELShadowStream(withReply reply: @escaping (CELShadowStreamState) -> Void)
     func endCELShadowStream(withReply reply: @escaping (Bool) -> Void)
 
     // CEL rule mutations (GUI → opfilter). The NSData holds the Codable encoding
     // of a CELRuleDefinition. opfilter compiles the rule before it stores it and
-    // replies with the outcome. The app calls these, beginCELRuleStream and
-    // setCELEngineDecides only when opfilter has the same build as the app
-    // (ADR-A11).
+    // replies with the outcome. The app calls these and beginCELRuleStream only
+    // when opfilter has the same build as the app (ADR-A11).
     func addCELRule(_ definition: NSData, withReply reply: @escaping (CELRuleSaveOutcome) -> Void)
     func updateCELRule(_ definition: NSData, withReply reply: @escaping (CELRuleSaveOutcome) -> Void)
     func removeCELRule(_ ruleID: NSUUID, withReply reply: @escaping (Bool) -> Void)
-    // CEL rule stream: replies with the current user and MDM CEL rules, their
-    // compile failures and the engine flag, then opfilter pushes
+    // CEL rule stream: replies with the current user and MDM CEL rules and
+    // their compile failures, then opfilter pushes
     // celRulesUpdated to this client until the connection closes.
     func beginCELRuleStream(withReply reply: @escaping (CELRuleListState) -> Void)
-    // Sets the cel_engine_decides feature flag. The new value reaches the GUI
-    // in celRulesUpdated.
+    // Retired: CEL is the only engine. Opfilter always replies false. The
+    // selector stays for version compatibility (AR-16).
     func setCELEngineDecides(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void)
 
     // Database signature issue resolution. The GUI calls one of these after it
@@ -522,9 +519,8 @@ public protocol ServiceProtocol {
     // the GUI hides power-user sidebar entries. Defaults to disabled.
     func setAdvancedModeEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void)
 
-    // CEL shadow-mode toggle. Persisted in the feature_flags table. When on,
-    // opfilter evaluates CEL policy alongside the existing policy for comparison.
-    // Defaults to disabled, including when the feature_flags signature check fails.
+    // Retired: CEL shadow mode is removed. Opfilter always replies false. The
+    // selector stays for version compatibility (AR-16).
     func setCELShadowModeEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void)
 
     // Returns a snapshot of recent tamper attempt events.
@@ -555,10 +551,12 @@ public protocol ServiceProtocol {
 @objc(ClientProtocol)
 public protocol ClientProtocol {
     func folderOpened(_ event: FolderOpenEvent)
-    // Opfilter pushes the authoritative rule snapshots on connect (via requestResync)
-    // and whenever the respective tier changes.
+    // Retired FAARule pushes: the rules are CEL rules, so opfilter always sends
+    // an empty list. The selectors stay for version compatibility (AR-16).
     func managedRulesUpdated(_ rulesData: NSData)
     func userRulesUpdated(_ rulesData: NSData)
+    // Opfilter pushes the authoritative snapshots on connect (via requestResync)
+    // and whenever the respective tier changes.
     func managedAllowlistUpdated(_ allowlistData: NSData)
     func userAllowlistUpdated(_ allowlistData: NSData)
     func managedAncestorAllowlistUpdated(_ allowlistData: NSData)
@@ -579,8 +577,8 @@ public protocol ClientProtocol {
     // Opfilter pushes the current advanced-mode feature flag on connect and
     // whenever it changes. The GUI uses this to show/hide power-user sidebar items.
     func advancedModeEnabledUpdated(_ enabled: Bool)
-    // Opfilter pushes the current CEL shadow-mode feature flag on connect and
-    // whenever it changes.
+    // Retired: CEL shadow mode is removed. Opfilter always pushes false on
+    // connect. The selector stays for version compatibility (AR-16).
     func celShadowModeEnabledUpdated(_ enabled: Bool)
     // Opfilter calls this when it loads data that cannot be verified. The GUI
     // must present the issue to the user and call approveSignatureIssue or
@@ -589,9 +587,8 @@ public protocol ClientProtocol {
     // Opfilter pushes a cumulative metrics snapshot once per second so the GUI
     // can compute per-second rates and render a live throughput graph.
     func metricsUpdated(_ snapshot: PipelineMetricsSnapshot)
-    // Opfilter pushes each new CEL shadow mismatch, and the current list of CEL
-    // compile failures when it changes, only to clients that called
-    // beginCELShadowStream (ADR-A11).
+    // Retired: CEL shadow mode is removed, so opfilter no longer sends these
+    // pushes. The selectors stay for version compatibility (AR-16).
     func celShadowMismatchRecorded(_ mismatch: CELShadowMismatch)
     func celShadowCompileFailuresUpdated(_ failures: [CELShadowCompileFailure])
     // Opfilter pushes the CEL rule list state when it changes, only to clients

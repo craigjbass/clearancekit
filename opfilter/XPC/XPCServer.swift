@@ -26,7 +26,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
         let policyRepository: PolicyRepository
         let faaInteractor: FAAFilterInteractor
         let jailInteractor: JailFilterInteractor
-        let celShadowEvaluator: CELShadowEvaluator
         let adapter: ESInboundAdapter
         let jailAdapter: ESJailAdapter
         let managedAuditLogSensitiveFieldsLoader: ManagedAuditLogSensitiveFieldsLoader
@@ -38,7 +37,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
     private var listener: NSXPCListener?
     private let broadcaster: EventBroadcaster
     private let metricsBroadcaster: MetricsBroadcaster
-    private let celShadowBroadcaster: CELShadowMismatchBroadcaster
     private let celRuleBroadcaster: CELRuleBroadcaster
     fileprivate let serverQueue: DispatchQueue
     /// Protected by contextLock so it can be read from main.swift after configure()
@@ -55,13 +53,11 @@ final class XPCServer: NSObject, @unchecked Sendable {
     init(
         broadcaster: EventBroadcaster,
         metricsBroadcaster: MetricsBroadcaster,
-        celShadowBroadcaster: CELShadowMismatchBroadcaster,
         celRuleBroadcaster: CELRuleBroadcaster,
         serverQueue: DispatchQueue = DispatchQueue(label: "uk.craigbass.clearancekit.xpc-server", qos: .userInitiated)
     ) {
         self.broadcaster = broadcaster
         self.metricsBroadcaster = metricsBroadcaster
-        self.celShadowBroadcaster = celShadowBroadcaster
         self.celRuleBroadcaster = celRuleBroadcaster
         self.serverQueue = serverQueue
         super.init()
@@ -112,7 +108,9 @@ final class XPCServer: NSObject, @unchecked Sendable {
         }
     }
 
-    func pushMetrics(_ metrics: PipelineMetrics, jail: JailMetrics, shadow: CELShadowMetrics, timestamp: Date) {
+    // The shadow fields and their coder keys stay for apps of an earlier
+    // version (AR-16). CEL shadow mode is removed, so they are always zero.
+    func pushMetrics(_ metrics: PipelineMetrics, jail: JailMetrics, timestamp: Date) {
         let snapshot = PipelineMetricsSnapshot(
             eventBufferEnqueueCount: metrics.eventBufferEnqueueCount,
             eventBufferDropCount:    metrics.eventBufferDropCount,
@@ -123,15 +121,15 @@ final class XPCServer: NSObject, @unchecked Sendable {
             slowPathProcessedCount:  metrics.slowPathProcessedCount,
             jailEvaluatedCount:      jail.jailEvaluatedCount,
             jailDenyCount:           jail.jailDenyCount,
-            shadowEvaluatedCount: shadow.shadowEvaluatedCount,
-            shadowMismatchCount: shadow.shadowMismatchCount,
-            shadowErrorCount: shadow.shadowErrorCount,
-            shadowDropCount: shadow.shadowDropCount,
-            shadowCompileFailureCount: shadow.shadowCompileFailureCount,
-            shadowCELOnlyCount: shadow.shadowCELOnlyCount,
-            shadowEvaluationNanoseconds: shadow.shadowEvaluationNanoseconds,
-            currentEngineEvaluationNanoseconds: shadow.currentEngineEvaluationNanoseconds,
-            activeRuleCount: shadow.activeRuleCount,
+            shadowEvaluatedCount: 0,
+            shadowMismatchCount: 0,
+            shadowErrorCount: 0,
+            shadowDropCount: 0,
+            shadowCompileFailureCount: 0,
+            shadowCELOnlyCount: 0,
+            shadowEvaluationNanoseconds: 0,
+            currentEngineEvaluationNanoseconds: 0,
+            activeRuleCount: 0,
             ruleAllowsCached: metrics.ruleAllowsCached,
             ruleAllowsUncached: metrics.ruleAllowsUncached,
             timestamp:               timestamp
@@ -157,28 +155,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
         return .applied
     }
 
-    fileprivate func setCELShadowModeEnabled(_ enabled: Bool) -> ServerMutationOutcome {
-        guard let context else { return notConfigured("setCELShadowModeEnabled") }
-        context.policyRepository.setCELShadowModeEnabled(enabled)
-        context.celShadowEvaluator.policyChanged(context.faaInteractor.currentPolicy().rules)
-        broadcaster.broadcastToAllClients { $0.celShadowModeEnabledUpdated(enabled) }
-        return .applied
-    }
-
-    fileprivate func setCELEngineDecides(_ enabled: Bool) -> ServerMutationOutcome {
-        guard let context else { return notConfigured("setCELEngineDecides") }
-        switch context.policyRepository.setCELEngineDecides(enabled) {
-        case .saved:
-            break
-        case .refusedByManagedSetting:
-            celRuleBroadcaster.broadcastCurrentState()
-            return .refusedByManagedSetting
-        }
-        applyPolicyToFilter()
-        celRuleBroadcaster.broadcastCurrentState()
-        return .applied
-    }
-
     fileprivate func setAdvancedModeEnabled(_ enabled: Bool) -> ServerMutationOutcome {
         guard let context else { return notConfigured("setAdvancedModeEnabled") }
         context.policyRepository.setAdvancedModeEnabled(enabled)
@@ -193,8 +169,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
     }
 
     /// Compiles the deciding policy from the stored rules, stores it, then gives
-    /// the filter the policy of the engine that `cel_engine_decides` selects.
-    /// Runs only on serverQueue, so each apply reads the newest sources and no
+    /// it to the filter. Runs only on serverQueue, so each apply reads the newest sources and no
     /// older policy replaces a newer one.
     func applyPolicyToFilter() {
         dispatchPrecondition(condition: .onQueue(serverQueue))
@@ -202,10 +177,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         let decidingPolicy = CELDecidingPolicy(context.policyRepository.policySources())
         decidingPolicyLock.withLock { $0 = decidingPolicy }
         logCompileFailures(decidingPolicy.compileFailures)
-        let setting = CELEngineSetting(celEngineDecides: context.policyRepository.celEngineDecides)
-        let policy = EnforcedPolicy.make(decidingPolicy, legacyRules: context.policyRepository.legacyEngineRules(), setting: setting)
-        context.adapter.updatePolicy(policy)
-        context.celShadowEvaluator.policyChanged(policy.rules)
+        context.adapter.updatePolicy(EnforcedPolicy(decidingPolicy))
     }
 
     private func logCompileFailures(_ failures: [CELRuleCompileFailure]) {
@@ -234,7 +206,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
     fileprivate func addGUIClient(_ connection: NSXPCConnection) {
         _ = broadcaster.addClient(connection)
         _ = metricsBroadcaster.addClient(connection)
-        celShadowBroadcaster.addClient(connection)
         celRuleBroadcaster.addClient(connection)
         guard let context else {
             connection.clientProxy(for: "serviceReady")?.serviceReady(false)
@@ -251,7 +222,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
     fileprivate func removeClient(_ connection: NSXPCConnection) {
         _ = broadcaster.removeClient(connection)
         _ = metricsBroadcaster.removeClient(connection)
-        celShadowBroadcaster.removeClient(connection)
         celRuleBroadcaster.removeClient(connection)
     }
 
@@ -277,14 +247,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func endMetricsStream(for connection: NSXPCConnection) {
         metricsBroadcaster.endStream(for: connection)
-    }
-
-    fileprivate func beginCELShadowStream(for connection: NSXPCConnection) -> CELShadowStreamState {
-        celShadowBroadcaster.beginStream(for: connection)
-    }
-
-    fileprivate func endCELShadowStream(for connection: NSXPCConnection) {
-        celShadowBroadcaster.endStream(for: connection)
     }
 
     fileprivate func beginCELRuleStream(for connection: NSXPCConnection) -> CELRuleListState {
@@ -591,7 +553,6 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 .resolved(keeping: context.policyRepository.managedDisabledBaselineSigningIDs())
             let reloadedAuditLogSensitiveFields = context.managedAuditLogSensitiveFieldsLoader.loadWithSync().profileSensitiveFields
             let reloadedAuditLogAllowDecisions = context.managedAuditLogAllowDecisionsLoader.loadWithSync().profileAllowDecisions
-            let reloadedCELEngineManagement = ManagedCELEngineDecidesLoader.loadWithSync().profileManagement
 
             context.policyRepository.resync(
                 managedFAARules: reloadedFAARules,
@@ -602,8 +563,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 xprotectEntries: reloadedXProtect,
                 managedDisabledBaselineSigningIDs: reloadedDisabledBaseline,
                 managedAuditLogSensitiveFields: reloadedAuditLogSensitiveFields,
-                managedAuditLogAllowDecisions: reloadedAuditLogAllowDecisions,
-                managedCELEngineManagement: reloadedCELEngineManagement
+                managedAuditLogAllowDecisions: reloadedAuditLogAllowDecisions
             )
 
             applyPolicyToFilter()
@@ -632,7 +592,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         proxy.mcpEnabledUpdated(context.policyRepository.mcpEnabled)
         proxy.bundleProtectionEnabledUpdated(context.policyRepository.bundleProtectionEnabled)
         proxy.advancedModeEnabledUpdated(context.policyRepository.advancedModeEnabled)
-        proxy.celShadowModeEnabledUpdated(context.policyRepository.celShadowModeEnabled)
+        proxy.celShadowModeEnabledUpdated(false)
         proxy.bundleUpdaterSignaturesUpdated(context.policyRepository.encodedBundleUpdaterSignatures())
         proxy.disabledBaselineAllowlistUpdated(context.policyRepository.encodedDisabledBaselineAllowlist())
         proxy.auditLogPrivacyUpdated(context.policyRepository.encodedAuditLogPrivacySetting())
@@ -1042,22 +1002,15 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
     }
 
+    // The CEL shadow selectors stay for app versions that still send them
+    // (AR-16). CEL shadow mode is removed, so the stream is always empty.
     func beginCELShadowStream(withReply reply: @escaping (CELShadowStreamState) -> Void) {
-        guard let conn = connection, let server else {
-            reply(CELShadowStreamState(mismatches: [], compileFailures: []))
-            return
-        }
-        server.serverQueue.async {
-            reply(server.beginCELShadowStream(for: conn))
-        }
+        logger.error("XPCServer: beginCELShadowStream rejected — CEL shadow mode is removed")
+        reply(CELShadowStreamState(mismatches: [], compileFailures: []))
     }
 
     func endCELShadowStream(withReply reply: @escaping (Bool) -> Void) {
-        guard let conn = connection, let server else { reply(false); return }
-        server.serverQueue.async {
-            server.endCELShadowStream(for: conn)
-            reply(true)
-        }
+        reply(true)
     }
 
     func beginCELRuleStream(withReply reply: @escaping (CELRuleListState) -> Void) {
@@ -1161,20 +1114,16 @@ private final class ConnectionHandler: NSObject, ServiceProtocol {
         }
     }
 
+    // The selectors stay for app versions that still send them (AR-16). CEL
+    // is the only engine and CEL shadow mode is removed, so neither has a switch.
     func setCELShadowModeEnabled(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
-        guard let server else { reply(false); return }
-        server.serverQueue.async {
-            let outcome = server.setCELShadowModeEnabled(enabled)
-            reply(outcome.xpcReply)
-        }
+        logger.error("XPCServer: setCELShadowModeEnabled rejected — CEL shadow mode is removed")
+        reply(false)
     }
 
     func setCELEngineDecides(_ enabled: Bool, withReply reply: @escaping (Bool) -> Void) {
-        guard let server else { reply(false); return }
-        server.serverQueue.async {
-            let outcome = server.setCELEngineDecides(enabled)
-            reply(outcome.xpcReply)
-        }
+        logger.error("XPCServer: setCELEngineDecides rejected — CEL is the only engine")
+        reply(false)
     }
 
     func saveBundleUpdaterSignatures(_ signaturesData: NSData, withReply reply: @escaping (Bool) -> Void) {

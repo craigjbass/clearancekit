@@ -165,8 +165,6 @@ private func makeLeastProtectiveFeatureFlags() -> [FeatureFlag] {
         FeatureFlag(id: FeatureFlagID.auditLogSensitiveFieldsPublic, name: "audit_log_sensitive_fields_public", enabled: true),
         FeatureFlag(id: FeatureFlagID.auditLogAllowDecisionsLogged, name: "audit_log_allow_decisions_logged", enabled: true),
         FeatureFlag(id: FeatureFlagID.mcpQuietListToolsEnabled, name: "mcp_quiet_list_tools_enabled", enabled: true),
-        FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: true),
-        FeatureFlag(id: FeatureFlagID.celEngineDecides, name: "cel_engine_decides", enabled: false),
     ]
 }
 
@@ -190,8 +188,6 @@ private struct FeatureFlagValues: Equatable {
     let sensitiveFields: AuditLogSensitiveFields
     let allowDecisions: AuditLogAllowDecisions
     let quietListToolsAccess: MCPQuietListToolsAccess
-    let celShadowModeEnabled: Bool
-    let celEngineDecides: Bool
 
     static let protective = FeatureFlagValues(
         mcpEnabled: false,
@@ -199,9 +195,7 @@ private struct FeatureFlagValues: Equatable {
         advancedModeEnabled: false,
         sensitiveFields: .redacted,
         allowDecisions: .omitted,
-        quietListToolsAccess: .disabled,
-        celShadowModeEnabled: false,
-        celEngineDecides: true
+        quietListToolsAccess: .disabled
     )
 
     static let leastProtective = FeatureFlagValues(
@@ -210,9 +204,7 @@ private struct FeatureFlagValues: Equatable {
         advancedModeEnabled: true,
         sensitiveFields: .visible,
         allowDecisions: .logged,
-        quietListToolsAccess: .enabled,
-        celShadowModeEnabled: true,
-        celEngineDecides: false
+        quietListToolsAccess: .enabled
     )
 }
 
@@ -224,9 +216,7 @@ private extension FeatureFlagValues {
             advancedModeEnabled: repository.advancedModeEnabled,
             sensitiveFields: repository.auditLogPrivacySetting().userSensitiveFields,
             allowDecisions: repository.auditLogAllowDecisionsSetting().userAllowDecisions,
-            quietListToolsAccess: repository.mcpQuietListToolsAccess,
-            celShadowModeEnabled: repository.celShadowModeEnabled,
-            celEngineDecides: repository.celEngineDecides
+            quietListToolsAccess: repository.mcpQuietListToolsAccess
         )
     }
 }
@@ -246,7 +236,7 @@ struct PolicyRepositoryTests {
 
         let repo = PolicyRepository(database: db)
 
-        #expect(enforcedFAARules(of: repo).contains { $0.id == rule.id })
+        #expect(enforcedRules(of: repo).contains { $0.id == rule.id })
     }
 
     @Test("loads user allowlist from database on init")
@@ -308,7 +298,7 @@ struct PolicyRepositoryTests {
             source: .user,
             requireValidSigning: true
         )
-        #expect(enforcedFAARules(of: repo).filter { $0.id == suspect.id } == [expected])
+        #expect(enforcedRules(of: repo).filter { $0.id == suspect.id } == [FAARuleTranslator.definition(for: expected)])
     }
 
     @Test("suspect user allowlist sets pending issue flag and clear active entries")
@@ -353,9 +343,9 @@ struct PolicyRepositoryTests {
         db.userRulesResult = .ok([user])
         let repo = PolicyRepository(database: db, managedFAARules: [managed])
 
-        let merged = enforcedFAARules(of: repo)
+        let merged = enforcedRules(of: repo)
 
-        let builtinCount = faaPolicy.count
+        let builtinCount = builtinCELRules.count
         #expect(merged.count == builtinCount + 2)
         #expect(merged[builtinCount].id == managed.id)
         #expect(merged[builtinCount + 1].id == user.id)
@@ -387,8 +377,7 @@ struct PolicyRepositoryTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: ["com.apple.lsd"],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil,
-            managedCELEngineManagement: .userSetting
+            managedAuditLogAllowDecisions: nil
         )
 
         let signingIDs = repo.mergedAllowlist().map(\.signingID)
@@ -705,9 +694,9 @@ struct PolicyRepositoryTests {
         let repo = PolicyRepository(database: FakeDatabase(), managedFAARules: [initial])
         let replacement = makeRule(prefix: "/after", source: .mdm)
 
-        repo.resync(managedFAARules: [replacement], managedCELRules: [], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
+        repo.resync(managedFAARules: [replacement], managedCELRules: [], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil)
 
-        let merged = enforcedFAARules(of: repo)
+        let merged = enforcedRules(of: repo)
         #expect(!merged.contains { $0.id == initial.id })
         #expect(merged.contains { $0.id == replacement.id })
     }
@@ -718,7 +707,7 @@ struct PolicyRepositoryTests {
         let replacement = makeQuietEntry(signingID: "after.noisy")
         let repo = PolicyRepository(database: FakeDatabase(), managedQuietList: [initial])
 
-        repo.resync(managedFAARules: [], managedCELRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
+        repo.resync(managedFAARules: [], managedCELRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil)
 
         #expect(repo.managedQuietList() == [replacement])
     }
@@ -808,7 +797,7 @@ struct PolicyRepositoryTests {
         repo.resolveSignatureIssue(.approve)
 
         #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: suspect)])
-        #expect(enforcedFAARules(of: repo) == faaPolicy)
+        #expect(repo.policySources().userRules == [FAARuleTranslator.definition(for: suspect)])
         #expect(!repo.hasPendingSignatureIssue)
         #expect(db.userRuleRows == [])
         #expect(db.savedCELRules == [FAARuleTranslator.definition(for: suspect)])
@@ -823,7 +812,7 @@ struct PolicyRepositoryTests {
 
         repo.resolveSignatureIssue(.reject)
 
-        #expect(!enforcedFAARules(of: repo).contains { $0.id == suspect.id })
+        #expect(!enforcedRules(of: repo).contains { $0.id == suspect.id })
         #expect(!repo.hasPendingSignatureIssue)
         #expect(db.userRuleRows == [])
     }
@@ -1143,15 +1132,16 @@ struct PolicyRepositoryTests {
         #expect(decoded == [])
     }
 
-    @Test("encodedManagedRules round-trips through JSON")
-    func encodedManagedRulesRoundTrips() throws {
+    @Test("encodedManagedRules is an empty list because managed rules are CEL rules")
+    func encodedManagedRulesIsEmpty() throws {
         let managed = makeRule(source: .mdm)
         let repo = PolicyRepository(database: FakeDatabase(), managedFAARules: [managed])
 
         let data = repo.encodedManagedRules() as Data
         let decoded = try JSONDecoder().decode([FAARule].self, from: data)
 
-        #expect(decoded.contains { $0.id == managed.id })
+        #expect(decoded == [])
+        #expect(repo.managedRules() == [FAARuleTranslator.definition(for: managed)])
     }
 }
 
@@ -1248,8 +1238,22 @@ struct PolicyRepositoryFeatureFlagTests {
             FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true),
             bundleProtectionOn,
             advancedModeOff,
-            FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: false),
-            FeatureFlag(id: FeatureFlagID.celEngineDecides, name: "cel_engine_decides", enabled: true),
+        ])
+    }
+
+    // CEL is the only engine and CEL shadow mode is removed (#207). The rows of
+    // the removed flags stay in feature_flags, and a later save keeps them.
+    @Test("a stored row of a removed flag stays in the saved flags")
+    func storedRowOfRemovedFlagStays() {
+        let engineOff = FeatureFlag(id: UUID(uuidString: "7E6F0FF7-2B6C-456D-884C-B791C37B8B7A")!, name: "cel_engine_decides", enabled: false)
+        let shadowOn = FeatureFlag(id: UUID(uuidString: "73E31711-416F-469C-A01E-C0A663179AD6")!, name: "cel_shadow_mode_enabled", enabled: true)
+
+        let change = changeFeatureFlag(from: .ok([engineOff, shadowOn])) { $0.setMCPEnabled(true) }
+
+        #expect(change.savedFlags == [
+            engineOff,
+            shadowOn,
+            FeatureFlag(id: FeatureFlagID.mcpServerEnabled, name: "mcp_server_enabled", enabled: true),
         ])
     }
 }
@@ -1312,8 +1316,7 @@ struct PolicyRepositoryAuditLogPrivacyTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil,
-            managedCELEngineManagement: .userSetting
+            managedAuditLogAllowDecisions: nil
         )
 
         #expect(repo.auditLogPrivacySetting().managedSensitiveFields == nil)
@@ -1391,150 +1394,10 @@ struct PolicyRepositoryAuditLogAllowDecisionsTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil,
-            managedCELEngineManagement: .userSetting
+            managedAuditLogAllowDecisions: nil
         )
 
         #expect(repo.auditLogAllowDecisionsSetting().managedAllowDecisions == nil)
-    }
-}
-
-// MARK: - CEL shadow mode
-
-@Suite("PolicyRepository CEL shadow mode")
-struct PolicyRepositoryCELShadowModeTests {
-    @Test("shadow mode is disabled when the database has no flag")
-    func disabledWithoutFlag() {
-        let repo = PolicyRepository(database: FakeDatabase())
-
-        #expect(repo.celShadowModeEnabled == false)
-    }
-
-    @Test("shadow mode reads the stored flag")
-    func readsStoredFlag() {
-        let db = FakeDatabase()
-        db.featureFlagsResult = .ok([FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: true)])
-
-        #expect(PolicyRepository(database: db).celShadowModeEnabled)
-    }
-
-    @Test("shadow mode is disabled when the flags table is suspect")
-    func disabledWhenSuspect() {
-        let fixture = SuspectFeatureFlagsFixture()
-
-        #expect(fixture.repository.celShadowModeEnabled == false)
-    }
-
-    @Test("setting shadow mode updates the value and saves the flag with the other flags")
-    func setterSavesFlag() {
-        let change = changeFeatureFlag { $0.setCELShadowModeEnabled(true) }
-
-        #expect(change.savedFlags == [
-            existingAdvancedModeFlag,
-            FeatureFlag(id: FeatureFlagID.celShadowModeEnabled, name: "cel_shadow_mode_enabled", enabled: true),
-        ])
-        #expect(change.repository.celShadowModeEnabled)
-    }
-
-    @Test("shadow mode set to true is read back after a reload")
-    func setValueSurvivesReload() {
-        let db = FakeDatabase()
-        PolicyRepository(database: db).setCELShadowModeEnabled(true)
-        db.featureFlagsResult = .ok(db.savedFeatureFlags)
-
-        #expect(PolicyRepository(database: db).celShadowModeEnabled)
-    }
-}
-
-// MARK: - CEL engine flag
-
-@Suite("PolicyRepository CEL engine flag")
-struct PolicyRepositoryCELEngineFlagTests {
-    @Test("celEngineDecides reads true when the row is missing")
-    func readsTrueWhenRowIsMissing() {
-        let repo = PolicyRepository(database: FakeDatabase())
-
-        #expect(repo.celEngineDecides)
-    }
-
-    @Test("setCELEngineDecides(false) writes the row and reads false")
-    func setterWritesRowAndReadsFalse() {
-        let change = changeFeatureFlag { #expect($0.setCELEngineDecides(false) == .saved) }
-
-        #expect(change.savedFlags == [
-            existingAdvancedModeFlag,
-            FeatureFlag(id: FeatureFlagID.celEngineDecides, name: "cel_engine_decides", enabled: false),
-        ])
-        #expect(change.repository.celEngineDecides == false)
-    }
-
-    @Test("a suspect feature flag table gives celEngineDecides true")
-    func suspectTableGivesTrue() {
-        let fixture = SuspectFeatureFlagsFixture()
-
-        #expect(fixture.repository.celEngineDecides)
-    }
-
-    private static let storedEngineOff = FeatureFlag(id: FeatureFlagID.celEngineDecides, name: "cel_engine_decides", enabled: false)
-
-    private func repository(storedFlags: [FeatureFlag], management: CELEngineManagement) -> (repository: PolicyRepository, database: FakeDatabase) {
-        let db = FakeDatabase()
-        db.featureFlagsResult = .ok(storedFlags)
-        return (PolicyRepository(database: db, managedCELEngineManagement: management), db)
-    }
-
-    private func resync(_ repository: PolicyRepository, management: CELEngineManagement) {
-        repository.resync(
-            managedFAARules: [],
-            managedCELRules: [],
-            managedAllowlist: [],
-            managedQuietList: [],
-            managedJailRules: [],
-            xprotectEntries: [],
-            managedDisabledBaselineSigningIDs: [],
-            managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil,
-            managedCELEngineManagement: management
-        )
-    }
-
-    @Test("a profile lock gives celEngineDecides true when the stored flag is false")
-    func profileLockOverridesStoredFalse() {
-        let locked = repository(storedFlags: [Self.storedEngineOff], management: .lockedOnByProfile)
-
-        #expect(locked.repository.celEngineDecides)
-        #expect(locked.repository.celEngineManagement == .lockedOnByProfile)
-    }
-
-    @Test("a profile lock refuses setCELEngineDecides(false) and saves nothing")
-    func profileLockRefusesTurningOff() {
-        let locked = repository(storedFlags: [], management: .lockedOnByProfile)
-
-        let saveResult = locked.repository.setCELEngineDecides(false)
-
-        #expect(saveResult == .refusedByManagedSetting)
-        #expect(locked.database.savedFeatureFlags.isEmpty)
-        #expect(locked.repository.celEngineDecides)
-    }
-
-    @Test("without a profile lock the stored flag decides")
-    func noProfileLockUsesStoredFlag() {
-        let unmanaged = repository(storedFlags: [Self.storedEngineOff], management: .userSetting)
-
-        #expect(unmanaged.repository.celEngineDecides == false)
-        #expect(unmanaged.repository.celEngineManagement == .userSetting)
-    }
-
-    @Test("resync picks up a profile lock that is added and then removed")
-    func resyncPicksUpChangedLock() {
-        let fixture = repository(storedFlags: [Self.storedEngineOff], management: .userSetting)
-
-        resync(fixture.repository, management: .lockedOnByProfile)
-        let decidesWhileLocked = fixture.repository.celEngineDecides
-        resync(fixture.repository, management: .userSetting)
-
-        #expect(decidesWhileLocked)
-        #expect(fixture.repository.celEngineDecides == false)
     }
 }
 
@@ -1542,8 +1405,9 @@ struct PolicyRepositoryCELEngineFlagTests {
 
 private let celRuleSessionDuration: TimeInterval = 300
 
-private func enforcedFAARules(of repository: PolicyRepository) -> [FAARule] {
-    repository.legacyEngineRules()
+private func enforcedRules(of repository: PolicyRepository) -> [CELRuleDefinition] {
+    let sources = repository.policySources()
+    return sources.builtinRules + sources.managedRules + sources.userRules
 }
 
 private func makeCELRule(
@@ -1729,8 +1593,7 @@ struct PolicyRepositoryCELRuleTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil,
-            managedCELEngineManagement: .userSetting
+            managedAuditLogAllowDecisions: nil
         )
 
         #expect(repo.managedCELRules() == [fromResync])
@@ -1926,28 +1789,6 @@ struct PolicyRepositoryCELRuleTests {
         #expect(repo.policySources().userRules == [FAARuleTranslator.definition(for: suspectRule.lockedDown), suspectCELRule.lockedDown])
     }
 
-    @Test("legacy engine rules put faaPolicy before managed and unmigrated user FAARules")
-    func legacyEngineRulesOrder() {
-        let managedRule = makeRule(source: .mdm)
-        let userRule = makeRule()
-        let db = FakeDatabase()
-        db.userRulesResult = .ok([userRule])
-        let repo = PolicyRepository(database: db, managedFAARules: [managedRule])
-
-        #expect(repo.legacyEngineRules() == faaPolicy + [managedRule, userRule])
-    }
-
-    @Test("legacy engine rules put faaPolicy before managed and locked-down suspect FAARules")
-    func legacyEngineRulesOrderWithSuspectUserRules() {
-        let managedRule = makeRule(source: .mdm)
-        let suspectRule = makeRule(prefix: "/suspect")
-        let db = FakeDatabase()
-        db.userRulesResult = .suspect([suspectRule])
-        let repo = PolicyRepository(database: db, managedFAARules: [managedRule])
-
-        #expect(repo.legacyEngineRules() == faaPolicy + [managedRule, suspectRule.lockedDown])
-    }
-
     @Test("addCELRule with a built-in ID returns reservedRuleID", arguments: builtinCELRules.map(\.id))
     func addCELRuleWithBuiltinIDIsReserved(builtinID: UUID) {
         let db = FakeDatabase()
@@ -2012,7 +1853,7 @@ struct PolicyRepositoryUserRuleMigrationTests {
         #expect(db.savedMigration == [FAARuleTranslator.definition(for: faaA), FAARuleTranslator.definition(for: faaB), celC])
         #expect(db.userRuleRows == [])
         #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: faaA), FAARuleTranslator.definition(for: faaB), celC])
-        #expect(repo.legacyEngineRules() == faaPolicy)
+        #expect(repo.policySources().userRules == [FAARuleTranslator.definition(for: faaA), FAARuleTranslator.definition(for: faaB), celC])
     }
 
     @Test("a rule in both tables keeps the CEL row")
@@ -2047,7 +1888,6 @@ struct PolicyRepositoryUserRuleMigrationTests {
         #expect(db.savedMigration == nil)
         #expect(db.userRuleRows == [faaA])
         #expect(repo.policySources().userRules.map(\.id).first == faaA.id)
-        #expect(repo.legacyEngineRules() == faaPolicy + [faaA])
     }
 
     @Test("suspect user rules table delays the migration")
@@ -2080,7 +1920,6 @@ struct PolicyRepositoryUserRuleMigrationTests {
         #expect(outcome == .failed)
         #expect(repo.policySources().userRules.map(\.id) == [faaA.id, celC.id])
         #expect(repo.userCELRules() == [celC])
-        #expect(repo.legacyEngineRules() == faaPolicy + [faaA])
         #expect(db.userRuleRows == [faaA])
     }
 
@@ -2100,7 +1939,7 @@ struct PolicyRepositoryUserRuleMigrationTests {
         #expect(db.savedResolutions.first?.userCELRules == .replace([FAARuleTranslator.definition(for: faaA), celC]))
         #expect(db.savedResolutions.first?.userRules == .replace([]))
         #expect(repo.userCELRules() == [FAARuleTranslator.definition(for: faaA), celC])
-        #expect(repo.legacyEngineRules() == faaPolicy)
+        #expect(repo.policySources().userRules == [FAARuleTranslator.definition(for: faaA), celC])
         #expect(repo.migrateUserRulesToCEL() == .nothingToMigrate)
     }
 

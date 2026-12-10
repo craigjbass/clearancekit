@@ -151,9 +151,8 @@ struct CELPolicy: Sendable {
         )
     }
 
-    // Touch ID needs a known process to name in the prompt. checkFAAPolicy
-    // denies when the responsible process is unknown, so REQUIRE_AUTHORIZATION
-    // reached after responsible was found null is a deny.
+    // Touch ID needs a known process to name in the prompt, so
+    // REQUIRE_AUTHORIZATION reached after responsible was found null is a deny.
     private func enforcedDecision(_ decision: CELDecision, checkedProcess: CELCheckedProcess) -> CELDecision {
         switch (decision, checkedProcess) {
         case (.requireAuthorization, .unknownResponsible): return .deny

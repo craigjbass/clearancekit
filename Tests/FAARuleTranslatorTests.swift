@@ -89,8 +89,19 @@ struct FAARuleTranslatorTests {
     }
 
     @Test("pam.d rule translates to the source in the design doc")
-    func pamRuleTranslatesToDesignSource() throws {
-        let pamRule = try #require(faaPolicy.first { $0.id == Self.pamRuleID })
+    func pamRuleTranslatesToDesignSource() {
+        let pamRule = FAARule(
+            id: Self.pamRuleID,
+            protectedPathPrefix: "/etc/pam.d",
+            source: .builtin,
+            allowedSignatures: [
+                ProcessSignature(teamID: appleTeamID, signingID: "com.apple.installer"),
+                ProcessSignature(teamID: appleTeamID, signingID: "com.apple.SoftwareUpdateAgent"),
+                ProcessSignature(teamID: appleTeamID, signingID: "com.apple.mdmclient"),
+                ProcessSignature(teamID: appleTeamID, signingID: "com.apple.packagekit"),
+            ],
+            enforceOnWriteOnly: true
+        )
 
         let translation = FAARuleTranslator.translate(pamRule)
 
@@ -183,14 +194,6 @@ struct FAARuleTranslatorTests {
             #expect(matches == .bool(true), "source: \(source)")
         }
         #expect(CELStringLiteral.quoted("a\"b\\c\td\ne\u{07}ë") == "\"a\\\"b\\\\c\\td\\ne\\u0007ë\"")
-    }
-
-    @Test("every translated built-in rule compiles")
-    func everyBuiltInRuleCompiles() {
-        for rule in faaPolicy {
-            let compiled = FAARuleTranslator.compile(rule)
-            #expect(throws: Never.self, "rule \(rule.id)") { try compiled.get() }
-        }
     }
 
     @Test("compile keeps the rule path, matching mode, source and session duration")

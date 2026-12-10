@@ -607,34 +607,6 @@ struct ManagedAuditLogAllowDecisionsParserTests {
     }
 }
 
-@Suite("parseManagedCELEngineDecides")
-struct ManagedCELEngineDecidesParserTests {
-    @Test("a missing preference is absent and leaves the user setting in force")
-    func missingPreferenceIsAbsent() {
-        #expect(parseManagedCELEngineDecides(nil) == .absent)
-        #expect(ManagedCELEngineDecidesPreference.absent.profileManagement == .userSetting)
-    }
-
-    @Test("true locks the CEL engine on")
-    func trueLocksOn() {
-        #expect(parseManagedCELEngineDecides(true) == .lockedOn)
-        #expect(ManagedCELEngineDecidesPreference.lockedOn.profileManagement == .lockedOnByProfile)
-    }
-
-    @Test("false is ignored, so the user setting stays in force")
-    func falseIsIgnored() {
-        #expect(parseManagedCELEngineDecides(false) == .falseIgnored)
-        #expect(ManagedCELEngineDecidesPreference.falseIgnored.profileManagement == .userSetting)
-    }
-
-    @Test("a value that is not a plist boolean is malformed and leaves the user setting in force")
-    func nonBooleanIsMalformed() {
-        #expect(parseManagedCELEngineDecides("true") == .malformed)
-        #expect(parseManagedCELEngineDecides(NSNumber(value: 1)) == .malformed)
-        #expect(ManagedCELEngineDecidesPreference.malformed.profileManagement == .userSetting)
-    }
-}
-
 @Suite("ManagedAuditLogAllowDecisionsPreference.profileAllowDecisions")
 struct ManagedAuditLogAllowDecisionsPreferenceTests {
     @Test("absent resolves to no profile value")
@@ -866,8 +838,7 @@ struct ManagedFAAPolicyAsCELTests {
             xprotectEntries: [],
             managedDisabledBaselineSigningIDs: [],
             managedAuditLogSensitiveFields: nil,
-            managedAuditLogAllowDecisions: nil,
-            managedCELEngineManagement: .userSetting
+            managedAuditLogAllowDecisions: nil
         )
 
         #expect(repository.usesDeprecatedFAAPolicyKey == false)

@@ -56,13 +56,13 @@ struct CELBenchmarkTests {
         return sorted[index]
     }
 
-    private static func requestSample() -> [FAARuleTranslationEquivalenceTests.Scenario] {
-        let all = FAARuleTranslationEquivalenceTests.scenarios
+    private static func requestSample() -> [FAARuleTranslationDecisionTests.Scenario] {
+        let all = FAARuleTranslationDecisionTests.scenarios
         let stride = all.count / requestCount
         return (0..<requestCount).map { all[$0 * stride] }
     }
 
-    private static func matchedRuleCount(_ scenario: FAARuleTranslationEquivalenceTests.Scenario, rules: [CELRule]) -> Int {
+    private static func matchedRuleCount(_ scenario: FAARuleTranslationDecisionTests.Scenario, rules: [CELRule]) -> Int {
         let paths = [scenario.path] + (scenario.secondaryPath.map { [$0] } ?? [])
         return paths.reduce(0) { total, path in
             total + rules.filter { pathIsProtected(path, by: $0.appliesPath) }.count
@@ -178,31 +178,18 @@ struct CELBenchmarkTests {
         )
     }
 
-    @Test("times CELPolicy.decide and checkFAAPolicy on generated requests")
-    func timesDecideAgainstCheckFAAPolicy() throws {
-        let faaRules = FAARuleTranslationEquivalenceTests.rules
-        let compiled = try faaRules.map { try FAARuleTranslator.compile($0).get() }
-        let policy = CELPolicy(rules: compiled)
+    @Test("times CELPolicy.decide on generated requests")
+    func timesDecide() throws {
+        let policy = FAARuleTranslationDecisionTests.deciding.policy
+        let compiled = policy.rules
         let scenarios = Self.requestSample()
-        let requests = scenarios.map { FAARuleTranslationEquivalenceTests.request(for: $0) }
+        let requests = scenarios.map { FAARuleTranslationDecisionTests.request(for: $0) }
         let matchedRuleCounts = scenarios.map { Self.matchedRuleCount($0, rules: compiled) }
         var sink = 0
 
         let celSummary = Self.time(name: "CELPolicy.decide", matchedRuleCounts: matchedRuleCounts) { index in
             if case .noRuleApplies = policy.decide(requests[index]) { sink += 1 }
         }
-        let faaSummary = Self.time(name: "checkFAAPolicy", matchedRuleCounts: matchedRuleCounts) { index in
-            let scenario = scenarios[index]
-            if case .noRuleApplies = checkFAAPolicy(
-                rules: faaRules,
-                path: scenario.path,
-                secondaryPath: scenario.secondaryPath,
-                reach: scenario.reach,
-                subject: scenario.subject,
-                accessKind: scenario.accessKind
-            ) { sink += 1 }
-        }
-
         let pathMatchingSummary = Self.time(name: "path matching only", matchedRuleCounts: matchedRuleCounts) { index in
             sink += Self.matchedRuleCount(scenarios[index], rules: compiled)
         }
@@ -210,7 +197,6 @@ struct CELBenchmarkTests {
         let largestCost = compiled.flatMap { [$0.evaluation.cost] + ($0.appliesCondition.map { [$0.cost] } ?? []) }.max { ($0.fixed, $0.perAncestor) < ($1.fixed, $1.perAncestor) }
         print("BENCHMARK \(compiled.count) rules, \(requests.count) requests, sink \(sink)")
         print("BENCHMARK \(celSummary.report)")
-        print("BENCHMARK \(faaSummary.report)")
         print("BENCHMARK \(pathMatchingSummary.report)")
         for line in Self.breakdownReports(rules: compiled, requests: requests) { print("BENCHMARK \(line)") }
         let stressRule = try FAARuleTranslator.compile(Self.stressRule()).get()
@@ -219,12 +205,10 @@ struct CELBenchmarkTests {
         #expect(celSummary.samples.count == Self.requestCount)
     }
 
-    // The cache gate runs for every allowed event. Both sides run over the
-    // same translated rules and the same sampled processes.
-    @Test("times the CEL responsible read gate against the FAARule responsible check")
+    // The cache gate runs for every allowed event.
+    @Test("times the CEL responsible read gate")
     func timesResponsibleReadGate() {
-        let faaRules = FAARuleTranslationEquivalenceTests.rules
-        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: faaRules.map(FAARuleTranslator.definition(for:))))
+        let deciding = FAARuleTranslationDecisionTests.deciding
         let processes = Self.requestSample().map(\.subject.process)
         let celProcesses = processes.map { CELProcessFacts(path: $0.processPath, teamID: $0.teamID, signingID: $0.signingID) }
         var sink = 0
@@ -232,16 +216,11 @@ struct CELBenchmarkTests {
         let baselineTimes = Self.timeBatched(caseCount: processes.count) { index in
             sink &+= index
         }
-        let faaTimes = Self.timeBatched(caseCount: processes.count) { index in
-            let process = processes[index]
-            if faaRules.contains(where: { $0.checksResponsibleProcess(of: process) }) { sink += 1 }
-        }
         let celTimes = Self.timeBatched(caseCount: celProcesses.count) { index in
             if deciding.readsResponsible(for: celProcesses[index]) { sink += 1 }
         }
 
-        print("BENCHMARK responsible gate over \(faaRules.count) rules, sink \(sink)")
-        print("BENCHMARK \(Self.describeBatched("FAARule checksResponsibleProcess gate (batch minus baseline)", faaTimes, subtracting: baselineTimes))")
+        print("BENCHMARK responsible gate over \(deciding.policy.rules.count) rules, sink \(sink)")
         print("BENCHMARK \(Self.describeBatched("CELDecidingPolicy.readsResponsible gate (batch minus baseline)", celTimes, subtracting: baselineTimes))")
         #expect(celTimes.count == Self.batchSampleCount)
     }

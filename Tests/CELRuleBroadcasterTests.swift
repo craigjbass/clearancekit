@@ -11,10 +11,10 @@ import os
 struct CELRuleBroadcasterTests {
 
     private final class FakeDeliveryRecorder: @unchecked Sendable {
-        private let deliveries = OSAllocatedUnfairLock(initialState: [(connection: ObjectIdentifier, celEngineDecides: Bool)]())
+        private let deliveries = OSAllocatedUnfairLock(initialState: [(connection: ObjectIdentifier, usesDeprecatedFAAPolicyKey: Bool)]())
 
         func deliver(_ connection: NSXPCConnection, _ state: CELRuleListState) {
-            deliveries.withLock { $0.append((ObjectIdentifier(connection), state.celEngineDecides)) }
+            deliveries.withLock { $0.append((ObjectIdentifier(connection), state.usesDeprecatedFAAPolicyKey)) }
         }
 
         func deliveryCount(to connection: NSXPCConnection) -> Int {
@@ -24,21 +24,21 @@ struct CELRuleBroadcasterTests {
 
     private final class FakeStateSource: @unchecked Sendable {
         private static let emptyList = Data("[]".utf8)
-        private let celEngineDecides = OSAllocatedUnfairLock(initialState: true)
+        private let usesDeprecatedFAAPolicyKey = OSAllocatedUnfairLock(initialState: false)
 
-        func setCELEngineDecides(_ enabled: Bool) {
-            celEngineDecides.withLock { $0 = enabled }
+        func setUsesDeprecatedFAAPolicyKey(_ uses: Bool) {
+            usesDeprecatedFAAPolicyKey.withLock { $0 = uses }
         }
 
         func snapshot() -> CELRuleListState {
-            let enabled = celEngineDecides.withLock { $0 }
+            let uses = usesDeprecatedFAAPolicyKey.withLock { $0 }
             return CELRuleListState(
                 userRulesData: Self.emptyList,
                 managedRulesData: Self.emptyList,
                 compileFailuresData: Self.emptyList,
-                celEngineDecides: enabled,
+                celEngineDecides: true,
                 celEngineManagement: .userSetting,
-                usesDeprecatedFAAPolicyKey: false,
+                usesDeprecatedFAAPolicyKey: uses,
                 readiness: .configured
             )
         }
@@ -100,11 +100,11 @@ struct CELRuleBroadcasterTests {
         let broadcaster = makeBroadcaster(recorder: recorder, source: source)
         let connection = NSXPCConnection()
         broadcaster.addClient(connection)
-        source.setCELEngineDecides(false)
+        source.setUsesDeprecatedFAAPolicyKey(true)
 
         let state = broadcaster.beginStream(for: connection)
 
-        #expect(state.celEngineDecides == false)
+        #expect(state.usesDeprecatedFAAPolicyKey == true)
         #expect(recorder.deliveryCount(to: connection) == 0)
     }
 

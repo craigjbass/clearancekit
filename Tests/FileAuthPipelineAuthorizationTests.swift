@@ -92,7 +92,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakeAuthPipelineProcessTree(),
-            policyProvider: { .currentEngine(directoryMoveRules()) },
+            policyProvider: { TranslatedRulePolicy.enforced(directoryMoveRules()) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -101,8 +101,6 @@ struct FileAuthPipelineAuthorizationTests {
                 requested.withLock { $0 = sessions }
                 handlerCalled.signal()
             },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -127,14 +125,12 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: FakeAuthPipelineProcessTree(),
-            policyProvider: { .currentEngine(directoryMoveRules()) },
+            policyProvider: { TranslatedRulePolicy.enforced(directoryMoveRules()) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
             authorizationHandler: { _, _, _ in handlerCalled.withLock { $0 = true } },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -164,7 +160,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([authorizationRule()]) },
+            policyProvider: { TranslatedRulePolicy.enforced([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -172,8 +168,6 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
             },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -209,7 +203,7 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationSessionDuration: 300,
             tests: []
         )
-        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [authorizationRule])), legacyRules: [])
+        let policy = EnforcedPolicy(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [authorizationRule])))
         let responded = DispatchSemaphore(value: 0)
         let response = OSAllocatedUnfairLock(initialState: (allowed: false, cache: true))
 
@@ -221,8 +215,6 @@ struct FileAuthPipelineAuthorizationTests {
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
             authorizationHandler: { _, _, _ in Issue.record("unexpected authorization request") },
-            shadowEnabled: { false },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -249,7 +241,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([authorizationRule()]) },
+            policyProvider: { TranslatedRulePolicy.enforced([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -258,8 +250,6 @@ struct FileAuthPipelineAuthorizationTests {
                 capturedDuration.withLock { $0 = sessions.first?.sessionDuration ?? 0 }
                 handlerCalled.signal()
             },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -285,7 +275,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([authorizationRule()]) },
+            policyProvider: { TranslatedRulePolicy.enforced([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
@@ -294,8 +284,6 @@ struct FileAuthPipelineAuthorizationTests {
                 capturedSubject.withLock { $0 = subject }
                 handlerCalled.signal()
             },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -329,7 +317,7 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([authorizationRule()]) },
+            policyProvider: { TranslatedRulePolicy.enforced([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in postRespondCalled.signal() },
@@ -337,8 +325,6 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationHandler: { _, _, _ in
                 handlerCalledLock.withLock { $0 = true }
             },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )
@@ -368,14 +354,12 @@ struct FileAuthPipelineAuthorizationTests {
 
         let pipeline = FileAuthPipeline(
             processTree: processTree,
-            policyProvider: { .currentEngine([authorizationRule()]) },
+            policyProvider: { TranslatedRulePolicy.enforced([authorizationRule()]) },
             allowlistProvider: { [] },
             ancestorAllowlistProvider: { [] },
             postRespond: { _, _, _, _ in },
             authorizationGate: gate,
             authorizationHandler: { _, _, _ in handlerCalled.signal() },
-            shadowEnabled: { true },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { .omitted }
         )

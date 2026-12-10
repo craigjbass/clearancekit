@@ -392,9 +392,9 @@ struct AllowlistEntryTests {
     }
 }
 
-// MARK: - evaluateAccess
+// MARK: - Translated FAARule access decisions
 
-@Suite("evaluateAccess")
+@Suite("translated FAARule access decisions")
 struct AccessEvaluationTests {
     let ruleID = UUID()
 
@@ -425,7 +425,7 @@ struct AccessEvaluationTests {
         accessKind: AccessKind = .write,
         ancestors: [AncestorInfo] = []
     ) async -> PolicyDecision {
-        await evaluateAccess(
+        await decideTranslatedRules(
             rules: rules,
             allowlist: allowlist,
             path: path,
@@ -771,12 +771,12 @@ struct AccessEvaluationTests {
 
     // MARK: Policy evaluation — deny reason
 
-    @Test("deny reason includes rule and criteria")
+    @Test("deny reason names the rule and the CEL rule path")
     func denyReasonContent() async {
         let sig = ProcessSignature(teamID: "TEAM1", signingID: "com.allowed")
         let rules = [ruleProtecting("/secret", allowedSignatures: [sig])]
         let decision = await decide(rules: rules, path: "/secret/file", processPath: "/evil", teamID: "BAD", signingID: "com.evil")
-        #expect(decision.reason == "Denied by rule \"/secret\" — allowed: signatures: TEAM1:com.allowed")
+        #expect(decision.reason == "Denied by rule \"/secret\" — allowed: CEL: /secret")
     }
 
     // MARK: Policy evaluation — wildcard path rules
@@ -804,13 +804,13 @@ struct AccessEvaluationTests {
 
     // MARK: Policy evaluation — multiple criteria
 
-    @Test("process path checked before signature")
+    @Test("a process that matches the process path and the signature is allowed by the rule")
     func processPathCheckedFirst() async {
         let sig = ProcessSignature(teamID: "TEAM1", signingID: "*")
         let rules = [ruleProtecting("/protected", allowedProcessPaths: ["/usr/bin/safe"], allowedSignatures: [sig])]
         let decision = await decide(rules: rules, path: "/protected/file", processPath: "/usr/bin/safe", teamID: "TEAM1", signingID: "com.x")
         #expect(decision.isAllowed)
-        #expect(decision.reason == "Allowed: matched process path /usr/bin/safe")
+        #expect(decision.reason == "Allowed: matched CEL: /protected")
     }
 
     // MARK: Policy evaluation — write-only rules
@@ -996,7 +996,7 @@ struct AccessEvaluationTests {
         accessKind: AccessKind = .write,
         ancestors: [AncestorInfo]
     ) async -> PolicyDecision {
-        await evaluateAccess(
+        await decideTranslatedRules(
             rules: rules,
             allowlist: allowlist,
             ancestorAllowlist: ancestorAllowlist,
@@ -1154,143 +1154,14 @@ struct AccessEvaluationTests {
 
 // MARK: - FAARule.requiresAncestry
 
-@Suite("FAARule.requiresAncestry")
-struct RequiresAncestryTests {
-    @Test("rule with only process criteria does not require ancestry")
-    func processOnlyRule() {
-        let rule = FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/safe"])
-        #expect(!rule.requiresAncestry)
-    }
+// MARK: - Translated FAARule dual-path decisions
 
-    @Test("rule with only signature criteria does not require ancestry")
-    func signatureOnlyRule() {
-        let rule = FAARule(protectedPathPrefix: "/protected", allowedSignatures: [ProcessSignature(teamID: "T", signingID: "*")])
-        #expect(!rule.requiresAncestry)
-    }
-
-    @Test("rule with ancestor process paths requires ancestry")
-    func ancestorPathsRule() {
-        let rule = FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/usr/bin/parent"])
-        #expect(rule.requiresAncestry)
-    }
-
-    @Test("rule with ancestor signatures requires ancestry")
-    func ancestorSignaturesRule() {
-        let rule = FAARule(protectedPathPrefix: "/protected", allowedAncestorSignatures: [ProcessSignature(teamID: "T", signingID: "*")])
-        #expect(rule.requiresAncestry)
-    }
-
-    @Test("empty rule does not require ancestry")
-    func emptyRule() {
-        let rule = FAARule(protectedPathPrefix: "/protected")
-        #expect(!rule.requiresAncestry)
-    }
-}
-
-// MARK: - classifyPath
-
-@Suite("classifyPath")
-struct ClassifyPathTests {
-    @Test("unprotected path returns noRuleApplies")
-    func unprotectedPath() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/safe"])]
-        guard case .noRuleApplies = classifyPath("/unrelated/file", rules: rules) else {
-            Issue.record("Expected .noRuleApplies")
-            return
-        }
-    }
-
-    @Test("path matching process-only rule returns processLevelOnly")
-    func processOnlyRuleClassification() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedSignatures: [ProcessSignature(teamID: "T", signingID: "*")])]
-        guard case .processLevelOnly = classifyPath("/protected/file", rules: rules) else {
-            Issue.record("Expected .processLevelOnly")
-            return
-        }
-    }
-
-    @Test("path matching ancestry rule returns ancestryRequired")
-    func ancestryRuleClassification() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/usr/bin/parent"])]
-        guard case .ancestryRequired = classifyPath("/protected/file", rules: rules) else {
-            Issue.record("Expected .ancestryRequired")
-            return
-        }
-    }
-
-    @Test("any matching rule requiring ancestry promotes to ancestryRequired")
-    func anyMatchingAncestryPromotes() {
-        let rules = [
-            FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/safe"]),
-            FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/parent"]),
-        ]
-        guard case .ancestryRequired = classifyPath("/protected/file", rules: rules) else {
-            Issue.record("Expected .ancestryRequired because one matching rule requires ancestry")
-            return
-        }
-    }
-
-    @Test("empty rules returns noRuleApplies")
-    func emptyRules() {
-        guard case .noRuleApplies = classifyPath("/anything", rules: []) else {
-            Issue.record("Expected .noRuleApplies")
-            return
-        }
-    }
-}
-
-// MARK: - classifyPaths (dual-path)
-
-@Suite("classifyPaths")
-struct ClassifyPathsTests {
-    @Test("nil secondary path delegates to single-path classifyPath")
-    func nilSecondaryPath() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/safe"])]
-        guard case .noRuleApplies = classifyPaths("/unrelated/file", secondaryPath: nil, reach: .singlePath, rules: rules) else {
-            Issue.record("Expected .noRuleApplies")
-            return
-        }
-    }
-
-    @Test("returns ancestryRequired when only secondary path is protected by ancestry rule")
-    func secondaryPathProtectedByAncestryRule() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedAncestorProcessPaths: ["/usr/bin/parent"])]
-        guard case .ancestryRequired = classifyPaths("/unrelated/file", secondaryPath: "/protected/dest", reach: .singlePath, rules: rules) else {
-            Issue.record("Expected .ancestryRequired")
-            return
-        }
-    }
-
-    @Test("returns most restrictive classification when both paths are protected")
-    func mostRestrictiveClassification() {
-        let rules = [
-            FAARule(protectedPathPrefix: "/simple", allowedProcessPaths: ["/safe"]),
-            FAARule(protectedPathPrefix: "/complex", allowedAncestorProcessPaths: ["/usr/bin/parent"]),
-        ]
-        guard case .ancestryRequired = classifyPaths("/simple/file", secondaryPath: "/complex/dest", reach: .singlePath, rules: rules) else {
-            Issue.record("Expected .ancestryRequired from more restrictive secondary path")
-            return
-        }
-    }
-
-    @Test("returns processLevelOnly when secondary path is protected by process-level rule")
-    func secondaryPathProcessLevelOnly() {
-        let rules = [FAARule(protectedPathPrefix: "/protected", allowedSignatures: [ProcessSignature(teamID: "T", signingID: "*")])]
-        guard case .processLevelOnly = classifyPaths("/unrelated/file", secondaryPath: "/protected/dest", reach: .singlePath, rules: rules) else {
-            Issue.record("Expected .processLevelOnly")
-            return
-        }
-    }
-}
-
-// MARK: - checkFAAPolicy (dual-path)
-
-@Suite("checkFAAPolicy dual-path")
-struct CheckFAAPolicyDualPathTests {
+@Suite("translated FAARule dual-path decisions")
+struct TranslatedRuleDualPathTests {
     @Test("denies when only secondary path is protected and process is not allowed")
     func deniesWhenSecondaryPathProtected() {
         let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: rules,
             path: "/unprotected/source",
             secondaryPath: "/protected/dest",
@@ -1309,7 +1180,7 @@ struct CheckFAAPolicyDualPathTests {
     @Test("allows when secondary path is protected and process is allowed")
     func allowsWhenProcessAllowed() {
         let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: rules,
             path: "/unprotected/source",
             secondaryPath: "/protected/dest",
@@ -1331,7 +1202,7 @@ struct CheckFAAPolicyDualPathTests {
             FAARule(protectedPathPrefix: "/src", allowedProcessPaths: ["/allowed"]),
             FAARule(protectedPathPrefix: "/dst", allowedProcessPaths: ["/allowed"]),
         ]
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: rules,
             path: "/src/file",
             secondaryPath: "/dst/file",
@@ -1350,7 +1221,7 @@ struct CheckFAAPolicyDualPathTests {
     @Test("nil secondary path behaves like single-path check")
     func nilSecondaryPath() {
         let rules = [FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/allowed"])]
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: rules,
             path: "/unprotected/file",
             secondaryPath: nil,
@@ -1391,7 +1262,7 @@ struct RequireValidSigningTests {
         teamID: String,
         accessKind: AccessKind = .write
     ) async -> PolicyDecision {
-        await evaluateAccess(
+        await decideTranslatedRules(
             rules: rules,
             allowlist: [],
             path: "/protected/file",
@@ -1462,9 +1333,9 @@ struct SubtreeOperationTests {
         #expect(!decision.isAllowed)
     }
 
-    @Test("classifyPaths ignores a directory below the double-star for a compatibility rule")
+    @Test("the deciding policy classify ignores a directory below the double-star for a compatibility rule")
     func classifyPathsIgnoresDirectoryBelowDoubleStarForCompatibilityRule() {
-        guard case .noRuleApplies = classifyPaths("/private/var/folders/zz/abc", secondaryPath: nil, reach: .subtree, rules: [inMemoryCompatibilityRule]) else {
+        guard case .noRuleApplies = TranslatedRulePolicy.deciding([inMemoryCompatibilityRule]).classify(path: "/private/var/folders/zz/abc", secondaryPath: nil, reach: .subtree) else {
             Issue.record("Expected .noRuleApplies")
             return
         }
@@ -1483,7 +1354,7 @@ struct SubtreeOperationTests {
         signingID: String = "",
         accessKind: AccessKind = .write
     ) -> PolicyDecision {
-        evaluateAccess(
+        decideTranslatedRules(
             rules: rules,
             allowlist: allowlist,
             path: path,
@@ -1578,26 +1449,26 @@ struct SubtreeOperationTests {
         }
     }
 
-    @Test("classifyPaths reports a rule for a subtree operation on a parent")
+    @Test("the deciding policy classify reports a rule for a subtree operation on a parent")
     func classifyPathsReportsRuleForParent() {
-        guard case .processLevelOnly = classifyPaths("/Users/develop/goal", secondaryPath: "/private/tmp/out", reach: .subtree, rules: [goalRule]) else {
+        guard case .processLevelOnly = TranslatedRulePolicy.deciding([goalRule]).classify(path: "/Users/develop/goal", secondaryPath: "/private/tmp/out", reach: .subtree) else {
             Issue.record("Expected .processLevelOnly")
             return
         }
     }
 
-    @Test("classifyPaths requires ancestry when a rule beneath needs it")
+    @Test("the deciding policy classify requires ancestry when a rule beneath needs it")
     func classifyPathsRequiresAncestryForRuleBeneath() {
         let ancestryRule = FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorProcessPaths: ["/usr/bin/parent"])
-        guard case .ancestryRequired = classifyPaths("/Users/develop", secondaryPath: nil, reach: .subtree, rules: [ancestryRule]) else {
+        guard case .ancestryRequired = TranslatedRulePolicy.deciding([ancestryRule]).classify(path: "/Users/develop", secondaryPath: nil, reach: .subtree) else {
             Issue.record("Expected .ancestryRequired")
             return
         }
     }
 
-    @Test("classifyPaths ignores parents for a single-path operation")
+    @Test("the deciding policy classify ignores parents for a single-path operation")
     func classifyPathsIgnoresParentsForSinglePath() {
-        guard case .noRuleApplies = classifyPaths("/Users/develop/goal", secondaryPath: nil, reach: .singlePath, rules: [goalRule]) else {
+        guard case .noRuleApplies = TranslatedRulePolicy.deciding([goalRule]).classify(path: "/Users/develop/goal", secondaryPath: nil, reach: .singlePath) else {
             Issue.record("Expected .noRuleApplies")
             return
         }
@@ -1649,7 +1520,7 @@ struct BaselineAllowlistSpotlightTests {
     func indexerReadingProtectedFileIsDenied(signingID: String) async {
         let rules = [FAARule(protectedPathPrefix: "/Users/develop/goal/*")]
 
-        let decision = await evaluateAccess(
+        let decision = await decideTranslatedRules(
             rules: rules,
             allowlist: baselineAllowlist,
             path: "/Users/develop/goal/gold",
@@ -1670,7 +1541,7 @@ struct BaselineAllowlistSpotlightTests {
     func indexerReadingUnprotectedFileIsAllowed() async {
         let rules = [FAARule(protectedPathPrefix: "/Users/develop/goal/*")]
 
-        let decision = await evaluateAccess(
+        let decision = await decideTranslatedRules(
             rules: rules,
             allowlist: baselineAllowlist,
             path: "/Users/develop/Documents/notes.txt",
@@ -1694,7 +1565,7 @@ struct BaselineAllowlistSpotlightTests {
             allowedSignatures: [ProcessSignature(teamID: "apple", signingID: "com.apple.mdworker_shared")]
         )]
 
-        let decision = await evaluateAccess(
+        let decision = await decideTranslatedRules(
             rules: rules,
             allowlist: baselineAllowlist,
             path: "/Users/develop/goal/gold",
@@ -1755,7 +1626,7 @@ struct ResponsibleProcessCheckTests {
 
     @Test("Networking process with a Safari responsible process is checked as Safari and allowed")
     func networkingWithSafariResponsibleIsAllowed() {
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [safariOnlyRule],
             path: goldPath,
             subject: subject(process: networkingFacts, responsibleProcess: .known(safariFacts)),
@@ -1771,7 +1642,7 @@ struct ResponsibleProcessCheckTests {
 
     @Test("Networking process with an ad-hoc tool as responsible process is denied")
     func networkingWithAdHocResponsibleIsDenied() {
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [safariOnlyRule],
             path: goldPath,
             subject: subject(process: networkingFacts, responsibleProcess: .known(adHocToolFacts)),
@@ -1787,7 +1658,7 @@ struct ResponsibleProcessCheckTests {
 
     @Test("Networking process with an unknown responsible process is denied")
     func networkingWithUnknownResponsibleIsDenied() {
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [safariOnlyRule],
             path: goldPath,
             subject: subject(process: networkingFacts, responsibleProcess: .unknown),
@@ -1809,7 +1680,7 @@ struct ResponsibleProcessCheckTests {
             responsibleProcessChecks: []
         )
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule],
             path: goldPath,
             subject: subject(process: networkingFacts, responsibleProcess: .known(adHocToolFacts)),
@@ -1835,7 +1706,7 @@ struct ResponsibleProcessCheckTests {
             signingID: signingID
         )
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [safariOnlyRule],
             path: goldPath,
             subject: subject(process: variantFacts, responsibleProcess: .known(adHocToolFacts)),
@@ -1857,7 +1728,7 @@ struct ResponsibleProcessCheckTests {
             signingID: "com.apple.WebKit.Networking"
         )
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [safariOnlyRule],
             path: goldPath,
             subject: subject(process: impostorFacts, responsibleProcess: .known(safariFacts)),
@@ -1878,7 +1749,7 @@ struct ResponsibleProcessCheckTests {
         let terminal = AncestorInfo(path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", teamID: appleTeamID, signingID: "com.apple.Terminal", uid: 501, gid: 20)
         let launchd = AncestorInfo(path: "/sbin/launchd", teamID: appleTeamID, signingID: "com.apple.xpc.launchd", uid: 0, gid: 0)
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule],
             path: goldPath,
             subject: subject(
@@ -1903,7 +1774,7 @@ struct ResponsibleProcessCheckTests {
         let rule = FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorSignatures: [terminalSignature])
         let terminal = AncestorInfo(path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", teamID: appleTeamID, signingID: "com.apple.Terminal", uid: 501, gid: 20)
 
-        let decision = await checkFAAPolicy(
+        let decision = await decideTranslatedRules(
             rules: [rule],
             path: goldPath,
             process: networkingFacts,
@@ -1917,31 +1788,9 @@ struct ResponsibleProcessCheckTests {
         #expect(decision.checkedProcess == .responsible(safariFacts))
     }
 
-    @Test("async overload does not call the responsible ancestry provider when the rule checks the process itself")
-    func asyncOverloadSkipsResponsibleAncestryForItself() async {
-        let terminalSignature = ProcessSignature(teamID: appleTeamID, signingID: "com.apple.Terminal")
-        let rule = FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorSignatures: [terminalSignature])
-        let responsibleProviderCalls = OSAllocatedUnfairLock(initialState: 0)
-
-        _ = await checkFAAPolicy(
-            rules: [rule],
-            path: goldPath,
-            process: adHocToolFacts,
-            responsibleProcess: .known(safariFacts),
-            accessKind: .read,
-            ancestryProvider: { [] },
-            responsibleAncestryProvider: {
-                responsibleProviderCalls.withLock { $0 += 1 }
-                return []
-            }
-        )
-
-        #expect(responsibleProviderCalls.withLock { $0 } == 0)
-    }
-
     @Test("directory rename by the Networking process keeps the responsible process on the decision")
     func subtreeReachKeepsResponsibleCheckedProcess() {
-        let decision = evaluateAccess(
+        let decision = decideTranslatedRules(
             rules: [safariOnlyRule],
             allowlist: [],
             path: "/Users/develop/goal",
@@ -1965,7 +1814,7 @@ struct ResponsibleProcessCheckTests {
             allowedSignatures: [ProcessSignature(teamID: "*", signingID: "*")]
         )
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule],
             path: goldPath,
             subject: subject(process: networkingFacts, responsibleProcess: .unknown),
@@ -1986,7 +1835,7 @@ struct ResponsibleProcessCheckTests {
             authorizedSignatures: [ProcessSignature(teamID: "*", signingID: "*")]
         )
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule],
             path: goldPath,
             subject: subject(process: networkingFacts, responsibleProcess: .unknown),
@@ -2008,7 +1857,7 @@ struct ResponsibleProcessCheckTests {
             requireValidSigning: true
         )
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [rule],
             path: goldPath,
             subject: subject(process: networkingFacts, responsibleProcess: .unknown),
@@ -2030,7 +1879,7 @@ struct ResponsibleProcessCheckTests {
             signingID: "com.apple.WebKit.Networking"
         )
 
-        let decision = checkFAAPolicy(
+        let decision = decideTranslatedRules(
             rules: [safariOnlyRule],
             path: goldPath,
             subject: subject(process: adHocImpostorFacts, responsibleProcess: .known(safariFacts)),
@@ -2042,50 +1891,6 @@ struct ResponsibleProcessCheckTests {
             return
         }
         #expect(checkedProcess == .itself)
-    }
-
-    @Test("async overload does not call the process ancestry provider when only responsible ancestors are needed")
-    func asyncOverloadSkipsProcessAncestryForResponsibleCheck() async {
-        let terminalSignature = ProcessSignature(teamID: appleTeamID, signingID: "com.apple.Terminal")
-        let rule = FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorSignatures: [terminalSignature])
-        let processProviderCalls = OSAllocatedUnfairLock(initialState: 0)
-
-        _ = await checkFAAPolicy(
-            rules: [rule],
-            path: goldPath,
-            process: networkingFacts,
-            responsibleProcess: .known(safariFacts),
-            accessKind: .read,
-            ancestryProvider: {
-                processProviderCalls.withLock { $0 += 1 }
-                return []
-            },
-            responsibleAncestryProvider: { [] }
-        )
-
-        #expect(processProviderCalls.withLock { $0 } == 0)
-    }
-
-    @Test("async overload does not call the responsible ancestry provider when the responsible process is unknown")
-    func asyncOverloadSkipsResponsibleAncestryForUnknownResponsible() async {
-        let terminalSignature = ProcessSignature(teamID: appleTeamID, signingID: "com.apple.Terminal")
-        let rule = FAARule(protectedPathPrefix: "/Users/develop/goal/*", allowedAncestorSignatures: [terminalSignature])
-        let responsibleProviderCalls = OSAllocatedUnfairLock(initialState: 0)
-
-        _ = await checkFAAPolicy(
-            rules: [rule],
-            path: goldPath,
-            process: networkingFacts,
-            responsibleProcess: .unknown,
-            accessKind: .read,
-            ancestryProvider: { [] },
-            responsibleAncestryProvider: {
-                responsibleProviderCalls.withLock { $0 += 1 }
-                return []
-            }
-        )
-
-        #expect(responsibleProviderCalls.withLock { $0 } == 0)
     }
 }
 

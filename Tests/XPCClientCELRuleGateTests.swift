@@ -39,15 +39,6 @@ struct XPCClientCELRuleGateTests {
         }
     }
 
-    @Test("setCELEngineDecides throws serviceBuildNotConfirmed and sends nothing for a different build")
-    func setCELEngineDecidesForDifferentBuild() async {
-        await client.serviceBuildReported(serviceBuild: "def456", appBuild: "abc123")
-
-        await #expect(throws: PolicyServiceError.serviceBuildNotConfirmed) {
-            try await client.setCELEngineDecides(false)
-        }
-    }
-
     @Test("with the same service build, the client sends the request")
     func sameBuildSendsRequest() async {
         await client.serviceBuildReported(serviceBuild: "abc123", appBuild: "abc123")
@@ -60,8 +51,6 @@ struct XPCClientCELRuleGateTests {
     @Test("the CEL rule list waits for the first state before the build is reported")
     func listAwaitsFirstState() {
         #expect(client.celRuleListAvailability == .awaitingFirstState)
-        #expect(client.celEngineDecides)
-        #expect(client.celEngineManagement == .userSetting)
     }
 
     @Test("a different build marks the CEL rule list as not confirmed")

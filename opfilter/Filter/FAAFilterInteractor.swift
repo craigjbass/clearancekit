@@ -18,7 +18,7 @@ final class FAAFilterInteractor: @unchecked Sendable {
     let pipeline: FileAuthPipeline
 
     init(
-        initialPolicy: EnforcedPolicy = .currentEngine(faaPolicy),
+        initialPolicy: EnforcedPolicy = .builtinRulesOnly,
         allowlistState: AllowlistState,
         processTree: ProcessTreeProtocol,
         pipeline: FileAuthPipeline,

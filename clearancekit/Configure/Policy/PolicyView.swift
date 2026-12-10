@@ -29,7 +29,6 @@ struct PolicyView: View {
             userRules: policyStore.userRules,
             managedRules: policyStore.managedRules,
             compileFailures: policyStore.compileFailures,
-            engineMode: CELEngineMode(celEngineDecides: xpcClient.celEngineDecides),
             presetRules: builtInPresets.flatMap(\.rules)
         )
     }
@@ -100,11 +99,6 @@ struct PolicyView: View {
 
     private var toolbar: some View {
         HStack {
-            if isRuleListReceived && !xpcClient.celEngineDecides {
-                Label("The CEL engine is off, so CEL rules are not enforced.", systemImage: "pause.circle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
             Spacer()
             Button("Export Rules…") { isExporting = true }
                 .disabled(!isRuleListReceived || policyStore.userRules.isEmpty)

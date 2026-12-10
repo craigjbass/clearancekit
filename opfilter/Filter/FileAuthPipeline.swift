@@ -41,8 +41,6 @@ final class FileAuthPipeline: @unchecked Sendable {
     private let postRespondHandler: @Sendable (FileAuthEvent, PolicyDecision, [AncestorInfo], UInt64) -> Void
     private let authorizationGate: AuthorizationGate
     private let authorizationHandler: @Sendable (FileAuthEvent, [AuthorizationSessionRequirement], AuthorizationSubject) -> Void
-    private let shadowEnabled: @Sendable () -> Bool
-    private let shadowSubmit: @Sendable (CELShadowSubmission) -> Void
     private let hotPathQueue: DispatchQueue
     private let slowWorkerQueue: DispatchQueue
     private let slowDispatchQueue: DispatchQueue
@@ -72,8 +70,6 @@ final class FileAuthPipeline: @unchecked Sendable {
         slowWorkerSemaphore: DispatchSemaphore = DispatchSemaphore(value: 2),
         eventSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
         slowSignal: DispatchSemaphore = DispatchSemaphore(value: 0),
-        shadowEnabled: @escaping @Sendable () -> Bool,
-        shadowSubmit: @escaping @Sendable (CELShadowSubmission) -> Void,
         bundleProtectionEvaluator: BundleProtectionEvaluator,
         auditLogAllowDecisionsProvider: @escaping @Sendable () -> AuditLogAllowDecisions,
         policyGeneration: PolicyGeneration = PolicyGeneration()
@@ -87,8 +83,6 @@ final class FileAuthPipeline: @unchecked Sendable {
         self.postRespondHandler = postRespond
         self.authorizationGate = authorizationGate
         self.authorizationHandler = authorizationHandler
-        self.shadowEnabled = shadowEnabled
-        self.shadowSubmit = shadowSubmit
         self.hotPathQueue = hotPathQueue
         self.slowWorkerQueue = slowWorkerQueue
         self.slowDispatchQueue = slowDispatchQueue
@@ -218,7 +212,6 @@ final class FileAuthPipeline: @unchecked Sendable {
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             let ancestors = processTree.ancestors(of: event.processIdentity)
             postRespondHandler(event, .globallyAllowed, ancestors, 0)
-            submitToShadow(event, policy: policy)
             return
         }
 
@@ -255,13 +248,11 @@ final class FileAuthPipeline: @unchecked Sendable {
             let hotAncestors = processTree.ancestors(of: event.processIdentity)
             if handleDecisionWithAuthorization(decision, event: event, ancestors: hotAncestors, dwellNanoseconds: 0) {
                 metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
-                submitToShadow(event, policy: policy)
                 return
             }
             respond(to: event, with: decision, cacheable: ruleAllowIsCacheable(outcome), decidedAt: policySnapshot)
             metricsStorage.withLock { $0.hotPathRespondedCount += 1 }
             postRespondHandler(event, decision, hotAncestors, 0)
-            submitToShadow(event, policy: policy)
 
         case .processLevelOnly, .ancestryRequired:
             enqueueForSlowPath(SlowWorkItem(
@@ -333,25 +324,11 @@ final class FileAuthPipeline: @unchecked Sendable {
 
         let logAncestors = processTree.ancestors(of: event.processIdentity)
         if handleDecisionWithAuthorization(decision, event: event, ancestors: logAncestors, dwellNanoseconds: dwellNanoseconds) {
-            submitToShadow(event, policy: workItem.policy)
             return
         }
         let cacheable = bundleDecision == nil && ruleAllowIsCacheable(ruleOutcome)
         respond(to: event, with: decision, cacheable: cacheable, decidedAt: workItem.policySnapshot)
         postRespondHandler(event, decision, logAncestors, dwellNanoseconds)
-        submitToShadow(event, policy: workItem.policy)
-    }
-
-    // MARK: - CEL shadow submission
-
-    // Shadow submission runs only after the pipeline responds or hands the
-    // event to the authorization handler, so it adds no work before respond.
-    // The pipeline does not classify paths for the shadow: a global allow and
-    // a bundle write reach this point without a classification, and the
-    // evaluator classifies them on its own queue.
-    private func submitToShadow(_ event: FileAuthEvent, policy: EnforcedPolicy) {
-        guard shadowEnabled() else { return }
-        shadowSubmit(CELShadowSubmission(event: event, policy: policy))
     }
 
     // MARK: - Cache gates
@@ -376,7 +353,6 @@ final class FileAuthPipeline: @unchecked Sendable {
     // cached. The audit setting is read last: a logged allow keeps its audit
     // line on every access.
     private func ruleAllowCacheScope(for event: FileAuthEvent, policy: EnforcedPolicy) -> CELAllowCacheScope {
-        guard case .cel = policy else { return .notCached }
         let requestedScope = event.allowCacheScope
         guard requestedScope != .notCached else { return .notCached }
         guard policyGeneration.cacheClearHealth() == .healthy else { return .notCached }
@@ -416,12 +392,7 @@ final class FileAuthPipeline: @unchecked Sendable {
 
     private func anyRuleReadsResponsible(for event: FileAuthEvent, in policy: EnforcedPolicy) -> Bool {
         let process = PolicySubjectFactory.processFacts(of: event)
-        switch policy {
-        case .currentEngine(let rules):
-            return rules.contains { $0.checksResponsibleProcess(of: process) }
-        case .cel(let deciding, _):
-            return deciding.readsResponsible(for: CELEventBinding.celProcessFacts(of: process))
-        }
+        return policy.deciding.readsResponsible(for: CELEventBinding.celProcessFacts(of: process))
     }
 
     private func bundleProtectionDecision(for event: FileAuthEvent, ancestors: [AncestorInfo]) -> PolicyDecision? {

@@ -101,7 +101,7 @@ struct FileAuthPipelineCELEngineTests {
     }
 
     private func celPolicy(faaRules: [FAARule] = [], managedCELRules: [CELRuleDefinition] = [], userCELRules: [CELRuleDefinition] = []) -> EnforcedPolicy {
-        .cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: managedCELRules, userRules: faaRules.map(FAARuleTranslator.definition(for:)) + userCELRules)), legacyRules: faaRules)
+        EnforcedPolicy(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: managedCELRules, userRules: faaRules.map(FAARuleTranslator.definition(for:)) + userCELRules)))
     }
 
     private func event(
@@ -167,8 +167,6 @@ struct FileAuthPipelineCELEngineTests {
             postRespond: postRespond,
             authorizationHandler: authorizationHandler,
             eventBufferCapacity: eventBufferCapacity,
-            shadowEnabled: { false },
-            shadowSubmit: { _ in },
             bundleProtectionEvaluator: disabledBundleProtection(),
             auditLogAllowDecisionsProvider: { auditLogAllowDecisions },
             policyGeneration: policyGeneration
@@ -369,7 +367,7 @@ struct FileAuthPipelineCELEngineTests {
             mutePatterns: [Self.celOnlyPath]
         )
 
-        let result = outcome(policy: .cel(deciding, legacyRules: [])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+        let result = outcome(policy: EnforcedPolicy(deciding)) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
 
         #expect(result?.allowed == false)
         #expect(deniedRuleID(result?.decision) == ruleID)
@@ -444,16 +442,6 @@ struct FileAuthPipelineCELEngineTests {
         let result = outcome(policy: celPolicy(userCELRules: [celOnly])) {
             event(path: "\(Self.celOnlyPath)/file", operation: .rename, respond: $0)
         }
-
-        #expect(result?.allowed == true)
-        #expect(result?.cache == false)
-    }
-
-    @Test("the current engine never caches a rule allow")
-    func currentEngineNeverCachesRuleAllow() {
-        let rule = FAARule(protectedPathPrefix: Self.celOnlyPath, allowedProcessPaths: ["/usr/bin/test"])
-
-        let result = outcome(policy: .currentEngine([rule])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
 
         #expect(result?.allowed == true)
         #expect(result?.cache == false)
@@ -669,8 +657,8 @@ struct FileAuthPipelineCELEngineTests {
         #expect(result?.cache == false)
     }
 
-    @Test("without a CEL rule that reads responsible, cacheability equals the current engine")
-    func cacheabilityEqualsCurrentEngineWithoutResponsibleRead() {
+    @Test("a translated FAARule keeps an ordinary noRuleApplies allow cacheable and makes a WebKit one not cacheable")
+    func translatedRuleCacheabilityFollowsResponsibleChecks() {
         let rule = FAARule(protectedPathPrefix: "/protected")
         let celOnly = definition(evaluation: "DENY")
         let ordinaryEvent = { (respond: @escaping @Sendable (Bool, Bool) -> Void) in
@@ -680,15 +668,11 @@ struct FileAuthPipelineCELEngineTests {
             event(path: Self.unprotectedPath, accessKind: .read, processPath: Self.networkingProcessPath, teamID: appleTeamID, signingID: Self.networkingSigningID, respond: respond)
         }
 
-        let celOrdinary = outcome(policy: celPolicy(faaRules: [rule], userCELRules: [celOnly]), event: ordinaryEvent)
-        let currentOrdinary = outcome(policy: .currentEngine([rule]), event: ordinaryEvent)
-        let celNetworking = outcome(policy: celPolicy(faaRules: [rule], userCELRules: [celOnly]), event: networkingEvent)
-        let currentNetworking = outcome(policy: .currentEngine([rule]), event: networkingEvent)
+        let ordinary = outcome(policy: celPolicy(faaRules: [rule], userCELRules: [celOnly]), event: ordinaryEvent)
+        let networking = outcome(policy: celPolicy(faaRules: [rule], userCELRules: [celOnly]), event: networkingEvent)
 
-        #expect(celOrdinary?.cache == true)
-        #expect(currentOrdinary?.cache == true)
-        #expect(celNetworking?.cache == false)
-        #expect(currentNetworking?.cache == false)
+        #expect(ordinary?.cache == true)
+        #expect(networking?.cache == false)
     }
 
     // MARK: Dropped event

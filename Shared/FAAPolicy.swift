@@ -283,10 +283,6 @@ public struct FAARule: Identifiable, Codable, Equatable {
     public let doubleStarParentMatching: DoubleStarParentMatching
     public var responsibleProcessChecks: [ProcessSignature]
 
-    public var requiresAncestry: Bool {
-        !allowedAncestorProcessPaths.isEmpty || !allowedAncestorSignatures.isEmpty
-    }
-
     public init(
         id: UUID = UUID(),
         protectedPathPrefix: String,
@@ -389,10 +385,6 @@ public struct FAARule: Identifiable, Codable, Equatable {
 }
 
 extension FAARule {
-    public func checksResponsibleProcess(of process: ProcessFacts) -> Bool {
-        responsibleProcessChecks.contains { $0.matches(resolvedTeamID: process.teamID, signingID: process.signingID) }
-    }
-
     public var usesDoubleStarCompatibilityMode: Bool {
         guard patternContainsDoubleStarComponent(protectedPathPrefix) else { return false }
         switch doubleStarParentMatching {
@@ -405,36 +397,6 @@ extension FAARule {
 // MARK: - Policy
 
 public let clearancekitTeamID = XPCConstants.teamID
-
-public let faaPolicy: [FAARule] = [
-    // Protect the policy storage directory. Only processes signed by the
-    // clearancekit team may open files under this path — this covers opfilter
-    // itself and the GUI app. Any other process (including
-    // a compromised user process) is denied at the kernel level before it can
-    // read or tamper with the stored rules.
-    FAARule(
-        id: UUID(uuidString: "5DCEA92F-C4FB-4D5D-9E56-FD36D8F330DF")!,
-        protectedPathPrefix: "/Library/Application Support/clearancekit",
-        source: .builtin,
-        allowedSignatures: [ProcessSignature(teamID: clearancekitTeamID, signingID: XPCConstants.serviceName)]
-    ),
-
-    // Protect PAM configuration. Writing to /etc/pam.d outside of system
-    // software updates is a known persistence technique — malicious PAM modules
-    // can intercept every authentication on the machine. Reads are unrestricted.
-    FAARule(
-        id: UUID(uuidString: "A5816D31-EF55-4B7C-AF20-689D7AC3EF1A")!,
-        protectedPathPrefix: "/etc/pam.d",
-        source: .builtin,
-        allowedSignatures: [
-            ProcessSignature(teamID: appleTeamID, signingID: "com.apple.installer"),
-            ProcessSignature(teamID: appleTeamID, signingID: "com.apple.SoftwareUpdateAgent"),
-            ProcessSignature(teamID: appleTeamID, signingID: "com.apple.mdmclient"),
-            ProcessSignature(teamID: appleTeamID, signingID: "com.apple.packagekit"),
-        ],
-        enforceOnWriteOnly: true
-    ),
-]
 
 // MARK: - Built-in CEL rules
 
@@ -478,10 +440,10 @@ private let builtinPAMEvaluation = """
     ] ? ALLOW : DENY
     """
 
-/// The built-in rules, in CEL. Each rule keeps the ID of the `faaPolicy` rule
-/// that it replaces. `BuiltinCELRulesEquivalenceTests` compares each rule with
-/// the translated `faaPolicy` rule on the shared equivalence cases and on every
-/// WebKit service process with each responsible process.
+/// The built-in rules, in CEL. Each rule keeps the ID of the FAARule built-in
+/// rule that it replaced. `BuiltinCELRulesDecisionTests` pins the decisions of
+/// each rule, also for every WebKit service process with each responsible
+/// process.
 let builtinCELRules: [CELRuleDefinition] = [
     CELRuleDefinition(
         id: UUID(uuidString: "5DCEA92F-C4FB-4D5D-9E56-FD36D8F330DF")!,
@@ -647,252 +609,7 @@ public enum OperationReach {
     case subtree
 }
 
-// MARK: - Policy evaluation
-
-private struct IdentifiedRuleSubject {
-    let process: ProcessFacts
-    let ancestors: [AncestorInfo]
-    let identifiedProcess: IdentifiedProcess
-}
-
-private enum RuleSubject {
-    case identified(IdentifiedRuleSubject)
-    case unknownResponsible
-}
-
-private extension PolicySubject {
-    func ruleSubject(for rule: FAARule) -> RuleSubject {
-        guard rule.checksResponsibleProcess(of: process) else {
-            return .identified(IdentifiedRuleSubject(process: process, ancestors: ancestors, identifiedProcess: .itself))
-        }
-        switch responsibleProcess {
-        case .known(let responsibleFacts):
-            return .identified(IdentifiedRuleSubject(process: responsibleFacts, ancestors: responsibleAncestors, identifiedProcess: .responsible(responsibleFacts)))
-        case .unknown:
-            return .unknownResponsible
-        }
-    }
-}
-
-public func checkFAAPolicy(
-    rules: [FAARule],
-    path: String,
-    subject: PolicySubject,
-    accessKind: AccessKind
-) -> PolicyDecision {
-    let matching = rules.enumerated().compactMap { index, rule -> (index: Int, rule: FAARule)? in
-        guard pathIsProtected(path, by: rule.protectedPathPrefix) else { return nil }
-        return (index, rule)
-    }
-    let sorted = matching.sorted { lhs, rhs in
-        let lhsSpec = pathSpecificity(lhs.rule.protectedPathPrefix)
-        let rhsSpec = pathSpecificity(rhs.rule.protectedPathPrefix)
-        if lhsSpec != rhsSpec { return lhsSpec > rhsSpec }
-        if lhs.rule.enforceOnWriteOnly != rhs.rule.enforceOnWriteOnly { return lhs.rule.enforceOnWriteOnly }
-        return lhs.index < rhs.index
-    }
-
-    for (_, rule) in sorted {
-        if let ruleDecision = decision(for: rule, subject: subject.ruleSubject(for: rule), accessKind: accessKind) {
-            return ruleDecision
-        }
-    }
-    return .noRuleApplies
-}
-
-private func decision(
-    for rule: FAARule,
-    subject: RuleSubject,
-    accessKind: AccessKind
-) -> PolicyDecision? {
-    if rule.enforceOnWriteOnly && accessKind == .read { return nil }
-
-    switch subject {
-    case .unknownResponsible:
-        return .denied(
-            ruleID: rule.id,
-            ruleName: rule.protectedPathPrefix,
-            ruleSource: rule.source,
-            allowedCriteria: "known responsible process required",
-            checkedProcess: .unknownResponsible
-        )
-    case .identified(let identifiedSubject):
-        return decision(for: rule, identifiedSubject: identifiedSubject)
-    }
-}
-
-private func decision(
-    for rule: FAARule,
-    identifiedSubject subject: IdentifiedRuleSubject
-) -> PolicyDecision {
-    let processPath = subject.process.processPath
-    let teamID = subject.process.teamID
-    let signingID = subject.process.signingID
-    let identifiedProcess = subject.identifiedProcess
-    let checkedProcess = identifiedProcess.checkedProcess
-
-    if rule.requireValidSigning && teamID.isEmpty {
-        return .denied(
-            ruleID: rule.id,
-            ruleName: rule.protectedPathPrefix,
-            ruleSource: rule.source,
-            allowedCriteria: "valid code signature required",
-            checkedProcess: checkedProcess
-        )
-    }
-
-    if !rule.allowedProcessPaths.isEmpty && rule.allowedProcessPaths.contains(processPath) {
-        return .allowed(ruleID: rule.id, ruleName: rule.protectedPathPrefix, ruleSource: rule.source, matchedCriterion: "process path \(processPath)", checkedProcess: checkedProcess)
-    }
-
-    if !rule.allowedSignatures.isEmpty,
-       let match = rule.allowedSignatures.first(where: { $0.matches(resolvedTeamID: teamID, signingID: signingID) }) {
-        return .allowed(ruleID: rule.id, ruleName: rule.protectedPathPrefix, ruleSource: rule.source, matchedCriterion: "identity \(match)", checkedProcess: checkedProcess)
-    }
-
-    if !rule.authorizedSignatures.isEmpty,
-       rule.authorizedSignatures.contains(where: { $0.matches(resolvedTeamID: teamID, signingID: signingID) }) {
-        return .requiresAuthorization(
-            ruleID: rule.id,
-            ruleName: rule.protectedPathPrefix,
-            ruleSource: rule.source,
-            criterion: "authorizedSignature",
-            sessionDuration: rule.authorizationSessionDuration,
-            checkedProcess: identifiedProcess
-        )
-    }
-
-    if rule.requiresAuthorization && !teamID.isEmpty {
-        return .requiresAuthorization(
-            ruleID: rule.id,
-            ruleName: rule.protectedPathPrefix,
-            ruleSource: rule.source,
-            criterion: "requiresAuthorization",
-            sessionDuration: rule.authorizationSessionDuration,
-            checkedProcess: identifiedProcess
-        )
-    }
-
-    if !rule.allowedAncestorProcessPaths.isEmpty {
-        if let match = subject.ancestors.first(where: { rule.allowedAncestorProcessPaths.contains($0.path) }) {
-            return .allowed(ruleID: rule.id, ruleName: rule.protectedPathPrefix, ruleSource: rule.source, matchedCriterion: "ancestor process path \(match.path)", checkedProcess: checkedProcess)
-        }
-    }
-
-    if !rule.allowedAncestorSignatures.isEmpty {
-        for ancestor in subject.ancestors {
-            if let match = rule.allowedAncestorSignatures.first(where: { $0.matches(resolvedTeamID: ancestor.teamID, signingID: ancestor.signingID) }) {
-                return .allowed(ruleID: rule.id, ruleName: rule.protectedPathPrefix, ruleSource: rule.source, matchedCriterion: "ancestor identity \(match) (\(ancestor.path))", checkedProcess: checkedProcess)
-            }
-        }
-    }
-
-    var criteria: [String] = []
-    if !rule.allowedProcessPaths.isEmpty {
-        criteria.append("process paths: \(rule.allowedProcessPaths.joined(separator: ", "))")
-    }
-    if !rule.allowedSignatures.isEmpty {
-        criteria.append("signatures: \(rule.allowedSignatures.map(\.description).joined(separator: ", "))")
-    }
-    if !rule.allowedAncestorProcessPaths.isEmpty {
-        criteria.append("ancestor paths: \(rule.allowedAncestorProcessPaths.joined(separator: ", "))")
-    }
-    if !rule.allowedAncestorSignatures.isEmpty {
-        criteria.append("ancestor signatures: \(rule.allowedAncestorSignatures.map(\.description).joined(separator: ", "))")
-    }
-    return .denied(ruleID: rule.id, ruleName: rule.protectedPathPrefix, ruleSource: rule.source, allowedCriteria: criteria.joined(separator: "; "), checkedProcess: checkedProcess)
-}
-
-private enum AncestryNeed {
-    case processAncestors
-    case responsibleAncestors
-}
-
-private func ancestryNeeds(rules: [FAARule], path: String, process: ProcessFacts, responsibleProcess: ResponsibleProcess) -> Set<AncestryNeed> {
-    let protectingRulesThatNeedAncestry = rules.filter { pathIsProtected(path, by: $0.protectedPathPrefix) && $0.requiresAncestry }
-    return Set(protectingRulesThatNeedAncestry.compactMap { rule in
-        guard rule.checksResponsibleProcess(of: process) else { return .processAncestors }
-        return responsibleAncestryNeed(for: responsibleProcess)
-    })
-}
-
-private func responsibleAncestryNeed(for responsibleProcess: ResponsibleProcess) -> AncestryNeed? {
-    switch responsibleProcess {
-    case .known: return .responsibleAncestors
-    case .unknown: return nil
-    }
-}
-
-/// Evaluates FAA policy rules against a file-access request.
-///
-/// Ancestry data is fetched lazily. Each provider is called at most once, and only when a
-/// protecting rule needs ancestry for the process that provider describes. Rules that can be
-/// resolved by process path or code signature alone never trigger a provider.
-public func checkFAAPolicy(
-    rules: [FAARule],
-    path: String,
-    process: ProcessFacts,
-    responsibleProcess: ResponsibleProcess,
-    accessKind: AccessKind,
-    ancestryProvider: @Sendable () async -> [AncestorInfo],
-    responsibleAncestryProvider: @Sendable () async -> [AncestorInfo]
-) async -> PolicyDecision {
-    let needs = ancestryNeeds(rules: rules, path: path, process: process, responsibleProcess: responsibleProcess)
-    let ancestors = needs.contains(.processAncestors) ? await ancestryProvider() : []
-    let responsibleAncestors = needs.contains(.responsibleAncestors) ? await responsibleAncestryProvider() : []
-    let subject = PolicySubject(
-        process: process,
-        ancestors: ancestors,
-        responsibleProcess: responsibleProcess,
-        responsibleAncestors: responsibleAncestors
-    )
-    return checkFAAPolicy(rules: rules, path: path, subject: subject, accessKind: accessKind)
-}
-
-public func checkFAAPolicy(
-    rules: [FAARule],
-    path: String,
-    secondaryPath: String?,
-    reach: OperationReach,
-    subject: PolicySubject,
-    accessKind: AccessKind
-) -> PolicyDecision {
-    let primaryDecision = checkFAAPolicy(rules: rules, path: path, reach: reach, subject: subject, accessKind: accessKind)
-    guard let secondaryPath else { return primaryDecision }
-    let secondaryDecision = checkFAAPolicy(rules: rules, path: secondaryPath, reach: reach, subject: subject, accessKind: accessKind)
-    return moreRestrictiveDecision(primaryDecision, secondaryDecision)
-}
-
-private func checkFAAPolicy(
-    rules: [FAARule],
-    path: String,
-    reach: OperationReach,
-    subject: PolicySubject,
-    accessKind: AccessKind
-) -> PolicyDecision {
-    let pathDecision = checkFAAPolicy(rules: rules, path: path, subject: subject, accessKind: accessKind)
-    switch reach {
-    case .singlePath:
-        return pathDecision
-    case .subtree:
-        let rulesBeneathDecision = checkRulesBeneath(path, rules: rules, subject: subject)
-        return moreRestrictiveDecision(pathDecision, rulesBeneathDecision)
-    }
-}
-
-// Moving or copying a directory moves or copies everything inside it, so the
-// operation is a write to every protected path beneath — the Santa model.
-private func checkRulesBeneath(
-    _ path: String,
-    rules: [FAARule],
-    subject: PolicySubject
-) -> PolicyDecision {
-    let decisions = rules
-        .filter { pathContainsProtectedPaths(path, by: $0.protectedPathPrefix, matching: $0.doubleStarParentMatching) }
-        .compactMap { decision(for: $0, subject: subject.ruleSubject(for: $0), accessKind: .write) }
-    guard let firstDecision = decisions.first else { return .noRuleApplies }
-    return decisions.dropFirst().reduce(firstDecision, moreRestrictiveDecision)
-}
+// MARK: - Decision combination
 
 public func moreRestrictiveDecision(_ lhs: PolicyDecision, _ rhs: PolicyDecision) -> PolicyDecision {
     if lhs.isDenial { return lhs }
@@ -949,116 +666,4 @@ public extension PolicyDecision {
         guard case .requiresAuthorization(_, let ruleName, _, _, let sessionDuration, _, let additionalSessions) = self else { return [] }
         return [AuthorizationSessionRequirement(rulePrefix: ruleName, sessionDuration: sessionDuration)] + additionalSessions
     }
-}
-
-// MARK: - Path classification
-
-public enum PathRuleClassification {
-    /// No rule covers this path — default allow, no dwelling needed.
-    case noRuleApplies
-    /// The matching rule has only process-level criteria — can evaluate immediately.
-    case processLevelOnly(matchingRule: FAARule)
-    /// The matching rule requires ancestry data — must dwell for process tree.
-    case ancestryRequired(matchingRule: FAARule)
-}
-
-/// Classifies a file path against the rule set to determine whether ancestry
-/// data is needed before evaluating access. Uses first-match-wins semantics,
-/// matching `checkFAAPolicy`.
-public func classifyPath(_ path: String, rules: [FAARule]) -> PathRuleClassification {
-    let matching = rules.filter { pathIsProtected(path, by: $0.protectedPathPrefix) }
-    guard let first = matching.first else { return .noRuleApplies }
-    if matching.contains(where: \.requiresAncestry) {
-        return .ancestryRequired(matchingRule: first)
-    }
-    return .processLevelOnly(matchingRule: first)
-}
-
-public func classifyPaths(_ path: String, secondaryPath: String?, reach: OperationReach, rules: [FAARule]) -> PathRuleClassification {
-    let primaryClassification = classifyPath(path, reach: reach, rules: rules)
-    guard let secondaryPath else { return primaryClassification }
-    let secondaryClassification = classifyPath(secondaryPath, reach: reach, rules: rules)
-    return moreRestrictive(primaryClassification, secondaryClassification)
-}
-
-private func classifyPath(_ path: String, reach: OperationReach, rules: [FAARule]) -> PathRuleClassification {
-    let matching = rules.filter { ruleApplies($0, to: path, reach: reach) }
-    guard let first = matching.first else { return .noRuleApplies }
-    if matching.contains(where: \.requiresAncestry) {
-        return .ancestryRequired(matchingRule: first)
-    }
-    return .processLevelOnly(matchingRule: first)
-}
-
-private func ruleApplies(_ rule: FAARule, to path: String, reach: OperationReach) -> Bool {
-    if pathIsProtected(path, by: rule.protectedPathPrefix) { return true }
-    switch reach {
-    case .singlePath: return false
-    case .subtree: return pathContainsProtectedPaths(path, by: rule.protectedPathPrefix, matching: rule.doubleStarParentMatching)
-    }
-}
-
-private func moreRestrictive(_ lhs: PathRuleClassification, _ rhs: PathRuleClassification) -> PathRuleClassification {
-    switch (lhs, rhs) {
-    case (.ancestryRequired, _): return lhs
-    case (_, .ancestryRequired): return rhs
-    case (.processLevelOnly, _): return lhs
-    case (_, .processLevelOnly): return rhs
-    default: return .noRuleApplies
-    }
-}
-
-// MARK: - Unified access evaluation
-
-public func evaluateAccess(
-    rules: [FAARule],
-    allowlist: [AllowlistEntry],
-    ancestorAllowlist: [AncestorAllowlistEntry] = [],
-    path: String,
-    secondaryPath: String? = nil,
-    reach: OperationReach,
-    subject: PolicySubject,
-    accessKind: AccessKind
-) -> PolicyDecision {
-    let process = subject.process
-    if isGloballyAllowed(allowlist: allowlist, processPath: process.processPath, signingID: process.signingID, teamID: process.teamID) {
-        return .globallyAllowed
-    }
-
-    if !ancestorAllowlist.isEmpty {
-        if isGloballyAllowedByAncestry(ancestorAllowlist: ancestorAllowlist, ancestors: subject.ancestors) {
-            return .globallyAllowed
-        }
-    }
-
-    return checkFAAPolicy(rules: rules, path: path, secondaryPath: secondaryPath, reach: reach, subject: subject, accessKind: accessKind)
-}
-
-public func evaluateAccess(
-    rules: [FAARule],
-    allowlist: [AllowlistEntry],
-    ancestorAllowlist: [AncestorAllowlistEntry] = [],
-    path: String,
-    process: ProcessFacts,
-    responsibleProcess: ResponsibleProcess,
-    accessKind: AccessKind,
-    ancestryProvider: @Sendable () async -> [AncestorInfo],
-    responsibleAncestryProvider: @Sendable () async -> [AncestorInfo]
-) async -> PolicyDecision {
-    if isGloballyAllowed(allowlist: allowlist, processPath: process.processPath, signingID: process.signingID, teamID: process.teamID) {
-        return .globallyAllowed
-    }
-
-    let needs = ancestryNeeds(rules: rules, path: path, process: process, responsibleProcess: responsibleProcess)
-    let needsProcessAncestors = !ancestorAllowlist.isEmpty || needs.contains(.processAncestors)
-    let ancestors = needsProcessAncestors ? await ancestryProvider() : []
-    let responsibleAncestors = needs.contains(.responsibleAncestors) ? await responsibleAncestryProvider() : []
-    let subject = PolicySubject(
-        process: process,
-        ancestors: ancestors,
-        responsibleProcess: responsibleProcess,
-        responsibleAncestors: responsibleAncestors
-    )
-
-    return evaluateAccess(rules: rules, allowlist: allowlist, ancestorAllowlist: ancestorAllowlist, path: path, reach: .singlePath, subject: subject, accessKind: accessKind)
 }

@@ -42,23 +42,11 @@ struct CELRuleListContentTests {
         let managed = Self.definition(title: "Managed")
         let user = Self.definition(title: "User")
 
-        let content = CELRuleListContent(builtinRules: [], userRules: [user], managedRules: [managed], compileFailures: [], engineMode: .celDecides, presetRules: [])
+        let content = CELRuleListContent(builtinRules: [], userRules: [user], managedRules: [managed], compileFailures: [], presetRules: [])
 
         #expect(content.entries.map(\.definition) == [managed, user])
         #expect(content.entries.map(\.source) == [.mdm, .user])
         #expect(content.entries.map(\.badge) == [.enforced, .enforced])
-    }
-
-    @Test("every rule is not enforced when the CEL engine does not decide")
-    func notEnforcedWhenEngineOff() {
-        let managed = Self.definition(title: "Managed")
-        let user = Self.definition(title: "User")
-        let failure = Self.failure(of: user, source: .user, enforcement: .deniesAllAccess)
-
-        let content = CELRuleListContent(builtinRules: [], userRules: [user], managedRules: [managed], compileFailures: [failure], engineMode: .currentEngineDecides, presetRules: [])
-
-        #expect(content.entries.map(\.badge) == [.notEnforced, .notEnforced])
-        #expect(content.entries.map(\.compileErrorText) == [nil, "unknown identifier"])
     }
 
     @Test("a compile failure shows its enforcement and error on the rule")
@@ -74,7 +62,6 @@ struct CELRuleListContentTests {
                 Self.failure(of: deniesAll, source: .user, enforcement: .deniesAllAccess),
                 Self.failure(of: unenforced, source: .user, enforcement: .notEnforced),
             ],
-            engineMode: .celDecides,
             presetRules: []
         )
 
@@ -101,7 +88,6 @@ struct CELRuleListContentTests {
             userRules: [user],
             managedRules: [],
             compileFailures: [translatedRuleFailure, sameIDOtherSource],
-            engineMode: .celDecides,
             presetRules: []
         )
 
@@ -120,7 +106,6 @@ struct CELRuleListContentTests {
             userRules: [user],
             managedRules: [managed],
             compileFailures: [],
-            engineMode: .celDecides,
             presetRules: []
         )
 
@@ -149,7 +134,6 @@ struct CELRuleListContentTests {
             userRules: [edited, shipped, other].filter { $0 != shipped },
             managedRules: [],
             compileFailures: [],
-            engineMode: .celDecides,
             presetRules: [shipped]
         )
 
@@ -166,7 +150,6 @@ struct CELRuleListContentTests {
             userRules: [shipped],
             managedRules: [shipped],
             compileFailures: [],
-            engineMode: .celDecides,
             presetRules: [shipped]
         )
 
@@ -179,11 +162,5 @@ struct CELRuleListContentTests {
         #expect(CELRuleEnforcementBadge.enforced.label == "Enforced")
         #expect(CELRuleEnforcementBadge.deniesAllAccess.label == "Denies all access")
         #expect(CELRuleEnforcementBadge.notEnforced.label == "Not enforced")
-    }
-
-    @Test("the engine mode follows the cel_engine_decides flag")
-    func engineModeFollowsFlag() {
-        #expect(CELEngineMode(celEngineDecides: true) == .celDecides)
-        #expect(CELEngineMode(celEngineDecides: false) == .currentEngineDecides)
     }
 }

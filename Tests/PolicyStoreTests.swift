@@ -26,7 +26,6 @@ private final class FakeCELRuleService: CELRuleServiceProtocol {
     func addCELRule(_ definition: CELRuleDefinition) async throws { try requireAccepted(); addedRules.append(definition) }
     func updateCELRule(_ definition: CELRuleDefinition) async throws { try requireAccepted(); updatedRules.append(definition) }
     func removeCELRule(ruleID: UUID) async throws { try requireAccepted(); removedRuleIDs.append(ruleID) }
-    func setCELEngineDecides(_ enabled: Bool) async throws { Issue.record("PolicyStore does not change the CEL engine") }
 }
 
 // MARK: - Auth helpers

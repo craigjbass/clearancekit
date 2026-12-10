@@ -148,14 +148,14 @@ struct PathMuteControllerTests {
         celController.start(client: celAPI.client, patterns: [])
         faaController.start(client: faaAPI.client, patterns: [])
 
-        celController.updatePolicy(patterns: EnforcedPolicy.make(celOnly, legacyRules: [], setting: .decides).mutePatterns)
-        faaController.updatePolicy(patterns: EnforcedPolicy.make(faaOnly, legacyRules: [], setting: .decides).mutePatterns)
+        celController.updatePolicy(patterns: EnforcedPolicy(celOnly).mutePatterns)
+        faaController.updatePolicy(patterns: EnforcedPolicy(faaOnly).mutePatterns)
 
         #expect(celAPI.mutedEvents(prefix: "/opt/cel-only") == policyEvents)
         #expect(celAPI.muted == faaAPI.muted)
     }
 
-    @Test("the CEL engine mute set covers CEL applies paths and deny-all paths, and the current engine mute set covers FAARule paths only")
+    @Test("the mute set covers translated FAARule paths, CEL applies paths and deny-all paths")
     func muteSetFollowsEnforcedPolicy() {
         let protectedRule = FAARule(protectedPathPrefix: "/opt/protected")
         let decidingPolicy = CELDecidingPolicy(sources(
@@ -166,27 +166,20 @@ struct PathMuteControllerTests {
                 celDefinition(appliesPath: "/opt/broken", evaluation: "DENY +"),
             ]
         ))
-        let (celAPI, _, celController) = makeController(listings: [:])
-        let (currentAPI, _, currentController) = makeController(listings: [:])
+        let (api, _, controller) = makeController(listings: [:])
 
-        celController.start(client: celAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, legacyRules: [protectedRule], setting: .decides).mutePatterns)
-        currentController.start(client: currentAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, legacyRules: [protectedRule], setting: .doesNotDecide).mutePatterns)
+        controller.start(client: api.client, patterns: EnforcedPolicy(decidingPolicy).mutePatterns)
 
-        #expect(Set(celAPI.muted.keys) == [
+        #expect(Set(api.muted.keys) == [
             MuteTarget(path: "/", kind: .literal),
             MuteTarget(path: "/opt", kind: .literal),
             MuteTarget(path: "/opt/protected", kind: .prefix),
             MuteTarget(path: "/opt/cel-only", kind: .prefix),
             MuteTarget(path: "/opt/broken", kind: .prefix),
         ])
-        #expect(celAPI.mutedEvents(prefix: "/opt/cel-only") == policyEvents)
-        #expect(celAPI.mutedEvents(prefix: "/opt/broken") == policyEvents)
-        #expect(Set(currentAPI.muted.keys) == [
-            MuteTarget(path: "/", kind: .literal),
-            MuteTarget(path: "/opt", kind: .literal),
-            MuteTarget(path: "/opt/protected", kind: .prefix),
-        ])
-        #expect(currentAPI.mutedEvents(prefix: "/opt/protected") == policyEvents)
+        #expect(api.mutedEvents(prefix: "/opt/protected") == policyEvents)
+        #expect(api.mutedEvents(prefix: "/opt/cel-only") == policyEvents)
+        #expect(api.mutedEvents(prefix: "/opt/broken") == policyEvents)
     }
 
     private func sources(

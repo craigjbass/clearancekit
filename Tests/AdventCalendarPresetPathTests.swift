@@ -173,7 +173,7 @@ struct AdventCalendarPresetPathTests {
             enforceOnWriteOnly: true,
             doubleStarParentMatching: .stopAtDoubleStar
         )
-        let decision = evaluateAccess(
+        let decision = decideTranslatedRules(
             rules: [rule],
             allowlist: [],
             path: "/private/var/folders/zz/zyxvpxvq6csfxvn_n00000sm00006d/T/TemporaryItems/build",
@@ -215,12 +215,11 @@ struct AdventCalendarPresetPathTests {
 
     // MARK: - PAM built-in rule (Day 11)
 
-    @Test("PAM directory is covered by built-in faaPolicy rule")
+    @Test("PAM directory is covered by a built-in CEL rule that applies to writes only")
     func pamRuleInBuiltinPolicy() {
-        let pamRule = faaPolicy.first { $0.protectedPathPrefix == "/etc/pam.d" }
-        #expect(pamRule != nil)
-        #expect(pamRule?.source == .builtin)
-        #expect(pamRule?.enforceOnWriteOnly == true)
+        let pamRule = builtinCELRules.first { $0.appliesPath == "/etc/pam.d" }
+        #expect(pamRule?.id == UUID(uuidString: "A5816D31-EF55-4B7C-AF20-689D7AC3EF1A"))
+        #expect(pamRule?.appliesCondition == "access == WRITE")
     }
 
     @Test("PAM rule path covers pam.d files")

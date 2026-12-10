@@ -24,14 +24,9 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var tamperEvents: [TamperAttemptEvent] = []
     @Published private(set) var pendingSignatureIssue: PendingSignatureIssue? = nil
     @Published private(set) var metricsHistory: [PipelineMetricsSnapshot] = []
-    @Published private(set) var celShadowMismatches: [CELShadowMismatch] = []
-    @Published private(set) var celShadowCompileFailures: [CELShadowCompileFailure] = []
     @Published private(set) var mcpEnabled = false
     @Published private(set) var bundleProtectionEnabled = true
     @Published private(set) var advancedModeEnabled = false
-    @Published private(set) var celShadowModeEnabled = false
-    @Published private(set) var celEngineDecides = true
-    @Published private(set) var celEngineManagement = CELEngineManagement.userSetting
     @Published private(set) var celRuleListAvailability = CELRuleListAvailability.awaitingFirstState
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
@@ -47,13 +42,6 @@ final class XPCClient: NSObject, ObservableObject {
     var shouldResumeAllowEventStream: @MainActor () -> Bool = { false }
     var shouldResumeQuietEventStream: @MainActor () -> Bool = { false }
     var shouldResumeMetricsStream: @MainActor () -> Bool = { false }
-    var shouldResumeCELShadowStream: @MainActor () -> Bool = { false }
-
-    private(set) lazy var celShadowStreamSession = CELShadowStreamSession(
-        shouldResume: { [unowned self] in self.shouldResumeCELShadowStream() },
-        sendBegin: { [unowned self] in self.sendBeginCELShadowStream() },
-        sendEnd: { [unowned self] in self.sendEndCELShadowStream() }
-    )
 
     private(set) lazy var celRuleStreamSession = CELRuleStreamSession(
         sendBegin: { [unowned self] in self.sendBeginCELRuleStream() }
@@ -69,8 +57,6 @@ final class XPCClient: NSObject, ObservableObject {
     /// Events buffered since the last flush. Not published — only `events` triggers SwiftUI repaints.
     private var pendingEvents: [FolderOpenEvent] = []
     private var pendingTamperEvents: [TamperAttemptEvent] = []
-    private var celShadowMismatchAccumulator = CELShadowMismatchAccumulator()
-    var pendingCELShadowMismatchCount: Int { celShadowMismatchAccumulator.pendingCount }
 
     override init() {
         super.init()
@@ -80,7 +66,6 @@ final class XPCClient: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(3))
                 self.flushPendingEvents()
                 self.flushPendingTamperEvents()
-                self.flushPendingCELShadowMismatches()
             }
         }
     }
@@ -95,21 +80,10 @@ final class XPCClient: NSObject, ObservableObject {
         pendingEvents.removeAll(keepingCapacity: true)
     }
 
-    func flushPendingCELShadowMismatches() {
-        guard celShadowMismatchAccumulator.flush() == .published else { return }
-        celShadowMismatches = celShadowMismatchAccumulator.mismatches
-    }
-
     private func resetServiceSession() {
         serviceBuildCompatibility = .unknown
-        celShadowStreamSession.connectionStarted()
-        celShadowMismatchAccumulator.connectionReset()
-        celShadowMismatches = []
-        celShadowCompileFailures = []
         celRuleStreamSession.connectionStarted()
         celRuleListStateGate.connectionReset()
-        celEngineDecides = true
-        celEngineManagement = .userSetting
         celRuleListAvailability = .awaitingFirstState
     }
 
@@ -435,7 +409,6 @@ final class XPCClient: NSObject, ObservableObject {
     func serviceBuildReported(serviceBuild: String, appBuild: String) async {
         let compatibility = ServiceBuildCompatibility(serviceBuild: serviceBuild, appBuild: appBuild)
         serviceBuildCompatibility = compatibility
-        celShadowStreamSession.serviceBuildReported(compatibility)
         if compatibility != .sameBuild {
             celRuleListAvailability = .serviceBuildNotConfirmed
         }
@@ -572,11 +545,6 @@ final class XPCClient: NSObject, ObservableObject {
         try await sendWrite("setAdvancedModeEnabled") { $0.setAdvancedModeEnabled(enabled, withReply: $1) }
     }
 
-    func setCELShadowModeEnabled(_ enabled: Bool) async throws {
-        try requireSameServiceBuild("setCELShadowModeEnabled")
-        try await sendWrite("setCELShadowModeEnabled") { $0.setCELShadowModeEnabled(enabled, withReply: $1) }
-    }
-
     // MARK: - CEL rule writes
 
     private func requireSameServiceBuild(_ operation: String) throws {
@@ -607,11 +575,6 @@ final class XPCClient: NSObject, ObservableObject {
     func removeCELRule(ruleID: UUID) async throws {
         try requireSameServiceBuild("removeCELRule")
         try await sendWrite("removeCELRule") { $0.removeCELRule(ruleID as NSUUID, withReply: $1) }
-    }
-
-    func setCELEngineDecides(_ enabled: Bool) async throws {
-        try requireSameServiceBuild("setCELEngineDecides")
-        try await sendWrite("setCELEngineDecides") { $0.setCELEngineDecides(enabled, withReply: $1) }
     }
 
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) async throws {
@@ -834,45 +797,6 @@ final class XPCClient: NSObject, ObservableObject {
         }
     }
 
-    // MARK: - CEL shadow stream
-
-    func beginCELShadowStream() {
-        celShadowStreamSession.begin()
-    }
-
-    func endCELShadowStream() {
-        celShadowStreamSession.end()
-    }
-
-    private func sendBeginCELShadowStream() {
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ [weak self] error in
-            logger.error("XPCClient: beginCELShadowStream error: \(error.localizedDescription, privacy: .public)")
-            Task { @MainActor in
-                self?.celShadowMismatchAccumulator.abandonBegin()
-            }
-        }) as? ServiceProtocol else { return }
-        let generation = celShadowMismatchAccumulator.beginRequested()
-        service.beginCELShadowStream { [weak self] state in
-            Task { @MainActor in
-                guard let self else { return }
-                let outcome = self.celShadowMismatchAccumulator.receiveReply(state.mismatches, generation: generation)
-                guard outcome == .applied else { return }
-                self.celShadowMismatches = self.celShadowMismatchAccumulator.mismatches
-                self.celShadowCompileFailures = state.compileFailures
-            }
-        }
-    }
-
-    private func sendEndCELShadowStream() {
-        celShadowMismatchAccumulator.abandonBegin()
-        guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
-            logger.error("XPCClient: endCELShadowStream error: \(error.localizedDescription, privacy: .public)")
-        }) as? ServiceProtocol else { return }
-        service.endCELShadowStream { success in
-            if !success { logger.error("XPCClient: endCELShadowStream rejected by service") }
-        }
-    }
-
     // MARK: - CEL rule stream
 
     private func sendBeginCELRuleStream() {
@@ -917,8 +841,6 @@ final class XPCClient: NSObject, ObservableObject {
             compileFailures: compileFailures,
             usesDeprecatedFAAPolicyKey: state.usesDeprecatedFAAPolicyKey
         ))
-        celEngineDecides = state.celEngineDecides
-        celEngineManagement = state.celEngineManagement
         celRuleListAvailability = CELRuleListAvailability(readiness: state.readiness)
     }
 
@@ -1175,11 +1097,10 @@ extension XPCClient: ClientProtocol {
         }
     }
 
-    nonisolated func celShadowModeEnabledUpdated(_ enabled: Bool) {
-        Task { @MainActor in
-            self.celShadowModeEnabled = enabled
-        }
-    }
+    // The shadow pushes stay in ClientProtocol for opfilter versions that
+    // still send them (AR-16). CEL shadow mode is removed, so the app ignores
+    // them.
+    nonisolated func celShadowModeEnabledUpdated(_ enabled: Bool) {}
 
     nonisolated func advancedModeEnabledUpdated(_ enabled: Bool) {
         Task { @MainActor in
@@ -1197,17 +1118,9 @@ extension XPCClient: ClientProtocol {
         }
     }
 
-    nonisolated func celShadowMismatchRecorded(_ mismatch: CELShadowMismatch) {
-        Task { @MainActor in
-            celShadowMismatchAccumulator.receivePush(mismatch)
-        }
-    }
+    nonisolated func celShadowMismatchRecorded(_ mismatch: CELShadowMismatch) {}
 
-    nonisolated func celShadowCompileFailuresUpdated(_ failures: [CELShadowCompileFailure]) {
-        Task { @MainActor in
-            celShadowCompileFailures = failures
-        }
-    }
+    nonisolated func celShadowCompileFailuresUpdated(_ failures: [CELShadowCompileFailure]) {}
 
     nonisolated func celRulesUpdated(_ state: CELRuleListState) {
         Task { @MainActor in
