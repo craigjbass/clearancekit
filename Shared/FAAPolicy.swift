@@ -479,8 +479,9 @@ private let builtinPAMEvaluation = """
     """
 
 /// The built-in rules, in CEL. Each rule keeps the ID of the `faaPolicy` rule
-/// that it replaces. `BuiltinCELRulesEquivalenceTests` proves that each rule
-/// gives the same decisions as the translated `faaPolicy` rule.
+/// that it replaces. `BuiltinCELRulesEquivalenceTests` compares each rule with
+/// the translated `faaPolicy` rule on the shared equivalence cases and on every
+/// WebKit service process with each responsible process.
 let builtinCELRules: [CELRuleDefinition] = [
     CELRuleDefinition(
         id: UUID(uuidString: "5DCEA92F-C4FB-4D5D-9E56-FD36D8F330DF")!,

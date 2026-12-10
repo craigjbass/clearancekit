@@ -65,6 +65,62 @@ struct BuiltinCELRulesEquivalenceTests {
         #expect(mismatches.isEmpty, "\(mismatches.count) mismatches, first: \(mismatches.prefix(Self.maximumReportedMismatches).joined(separator: "\n"))")
     }
 
+    // The shared case list has no WebKit process other than WebContent and no
+    // responsible opfilter service, so these local cases run every responsible
+    // branch of the built-in rules.
+    private static let clearancekitService = ProcessFacts(processPath: "/Library/SystemExtensions/opfilter", teamID: clearancekitTeamID, signingID: XPCConstants.serviceName)
+    private static let installer = ProcessFacts(processPath: "/usr/sbin/installer", teamID: appleTeamID, signingID: "com.apple.installer")
+    private static let stranger = ProcessFacts(processPath: "/tmp/stranger", teamID: "TEAMSTRANG", signingID: "com.example.stranger")
+    private static let responsibleProcesses: [ResponsibleProcess] = [.known(clearancekitService), .known(installer), .known(stranger), .unknown]
+    private static let paths = ["/Library/Application Support/clearancekit/rules.db", "/etc/pam.d/sudo"]
+    private static let accessKinds: [AccessKind] = [.read, .write]
+
+    private static var webKitServiceScenarios: [FAARuleTranslationEquivalenceTests.Scenario] {
+        let webKitServices = defaultResponsibleProcessChecks.map { signature in
+            ProcessFacts(processPath: "/System/Library/Frameworks/WebKit.framework/\(signature.signingID)", teamID: signature.teamID, signingID: signature.signingID)
+        }
+        return paths.flatMap { path in
+            accessKinds.flatMap { accessKind in
+                webKitServices.flatMap { process in
+                    responsibleProcesses.map { responsibleProcess in
+                        FAARuleTranslationEquivalenceTests.Scenario(
+                            path: path,
+                            secondaryPath: nil,
+                            reach: .singlePath,
+                            accessKind: accessKind,
+                            process: process,
+                            responsibleProcess: responsibleProcess,
+                            ancestors: [],
+                            responsibleAncestors: []
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Test("each built-in rule gives the same decision as its translated faaPolicy rule for every WebKit service process", arguments: faaPolicy.map(\.id))
+    func builtinRuleMatchesTranslatedRuleForWebKitServices(ruleID: UUID) throws {
+        let faaRule = try #require(faaPolicy.first { $0.id == ruleID })
+        let definition = try #require(builtinCELRules.first { $0.id == faaRule.id })
+        let translated = CELPolicy(rules: [try FAARuleTranslator.compile(faaRule).get()])
+        let builtin = CELPolicy(rules: [try CELRuleDefinitionCompiler.compile(definition, source: .builtin).get()])
+        var mismatches: [String] = []
+        var allowCount = 0
+
+        for scenario in Self.webKitServiceScenarios {
+            let request = FAARuleTranslationEquivalenceTests.request(for: scenario)
+            let expected = ComparableDecision(translated.decide(request))
+            let actual = ComparableDecision(builtin.decide(request))
+            if case .decided(.allow, _) = expected.summary { allowCount += 1 }
+            guard actual != expected else { continue }
+            mismatches.append("\(scenario): expected \(expected), got \(actual)")
+        }
+
+        #expect(allowCount > 0)
+        #expect(mismatches.isEmpty, "\(mismatches.count) mismatches, first: \(mismatches.prefix(Self.maximumReportedMismatches).joined(separator: "\n"))")
+    }
+
     @Test("each built-in rule has a title, a description and the path of its faaPolicy rule", arguments: faaPolicy.map(\.id))
     func builtinRuleDescribesItself(ruleID: UUID) throws {
         let faaRule = try #require(faaPolicy.first { $0.id == ruleID })

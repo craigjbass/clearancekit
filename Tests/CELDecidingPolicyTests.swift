@@ -368,6 +368,28 @@ struct CELDecidingPolicyTests {
         #expect(deciding.mutePatterns == ["/builtin", "/managed-cel", "/user", "/user-cel"])
     }
 
+    // MARK: Invalid translated paths
+
+    @Test("a translated FAARule with a path that the validator rejects is listed and not enforced",
+          arguments: ["/", "/Users/*//Secrets", "Users/*/Secrets"])
+    func translatedRuleWithInvalidPathIsNotEnforced(path: String) throws {
+        let rule = FAARule(protectedPathPrefix: path, source: .mdm)
+        let compileError = try #require(CELRuleDefinitionCompiler.compile(translated(rule), source: .mdm).failureValue)
+
+        let deciding = CELDecidingPolicy(sources(managedRules: [translated(rule)]))
+
+        #expect(deciding.compileFailures == [CELRuleCompileFailure(
+            ruleID: rule.id,
+            source: .mdm,
+            title: path,
+            appliesPath: path,
+            errorText: String(describing: compileError),
+            enforcement: .notEnforced
+        )])
+        #expect(deciding.policy.rules.isEmpty)
+        #expect(deciding.mutePatterns == [])
+    }
+
     // MARK: Reserved built-in IDs
 
     private func reusing(_ builtin: CELRuleDefinition, appliesPath: String) -> CELRuleDefinition {
