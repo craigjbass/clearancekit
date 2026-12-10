@@ -328,7 +328,7 @@ struct PolicyRepositoryTests {
     func enforcedFAARulesOrder() {
         let managed = makeRule(source: .mdm)
         let user = makeRule(source: .user)
-        let repo = PolicyRepository(database: FakeDatabase(), managedRules: [managed])
+        let repo = PolicyRepository(database: FakeDatabase(), managedFAARules: [managed])
         _ = repo.addRule(user)
 
         let merged = enforcedFAARules(of: repo)
@@ -357,7 +357,7 @@ struct PolicyRepositoryTests {
         )
 
         repo.resync(
-            managedRules: [],
+            managedFAARules: [],
             managedCELRules: [],
             managedAllowlist: [],
             managedQuietList: [],
@@ -691,9 +691,9 @@ struct PolicyRepositoryTests {
         let managedRule = makeRule(prefix: "/managed", source: .mdm)
         let managedEntry = makeEntry(signingID: "managed.app")
         let managedJailRule = JailRule(name: "Managed jail", source: .mdm, jailedSignature: ProcessSignature(teamID: "TEAM123", signingID: "com.example.jailed"), allowedPathPrefixes: ["/tmp"])
-        let repo = PolicyRepository(database: FakeDatabase(), managedRules: [managedRule], managedAllowlist: [managedEntry], managedJailRules: [managedJailRule])
+        let repo = PolicyRepository(database: FakeDatabase(), managedFAARules: [managedRule], managedAllowlist: [managedEntry], managedJailRules: [managedJailRule])
 
-        #expect(repo.managedRules() == [managedRule])
+        #expect(repo.managedFAARules() == [managedRule])
         #expect(repo.managedAllowlist().map(\.id) == [managedEntry.id])
         #expect(repo.managedJailRules() == [managedJailRule])
     }
@@ -749,10 +749,10 @@ struct PolicyRepositoryTests {
     @Test("resync replaces managed state")
     func resyncReplacesManagedState() {
         let initial = makeRule(prefix: "/before", source: .mdm)
-        let repo = PolicyRepository(database: FakeDatabase(), managedRules: [initial])
+        let repo = PolicyRepository(database: FakeDatabase(), managedFAARules: [initial])
         let replacement = makeRule(prefix: "/after", source: .mdm)
 
-        repo.resync(managedRules: [replacement], managedCELRules: [], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
+        repo.resync(managedFAARules: [replacement], managedCELRules: [], managedAllowlist: [], managedQuietList: [], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
 
         let merged = enforcedFAARules(of: repo)
         #expect(!merged.contains { $0.id == initial.id })
@@ -765,7 +765,7 @@ struct PolicyRepositoryTests {
         let replacement = makeQuietEntry(signingID: "after.noisy")
         let repo = PolicyRepository(database: FakeDatabase(), managedQuietList: [initial])
 
-        repo.resync(managedRules: [], managedCELRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
+        repo.resync(managedFAARules: [], managedCELRules: [], managedAllowlist: [], managedQuietList: [replacement], managedJailRules: [], xprotectEntries: [], managedDisabledBaselineSigningIDs: [], managedAuditLogSensitiveFields: nil, managedAuditLogAllowDecisions: nil, managedCELEngineManagement: .userSetting)
 
         #expect(repo.managedQuietList() == [replacement])
     }
@@ -1188,7 +1188,7 @@ struct PolicyRepositoryTests {
     @Test("encodedManagedRules round-trips through JSON")
     func encodedManagedRulesRoundTrips() throws {
         let managed = makeRule(source: .mdm)
-        let repo = PolicyRepository(database: FakeDatabase(), managedRules: [managed])
+        let repo = PolicyRepository(database: FakeDatabase(), managedFAARules: [managed])
 
         let data = repo.encodedManagedRules() as Data
         let decoded = try JSONDecoder().decode([FAARule].self, from: data)
@@ -1346,7 +1346,7 @@ struct PolicyRepositoryAuditLogPrivacyTests {
         #expect(repo.auditLogPrivacySetting().managedSensitiveFields == .visible)
 
         repo.resync(
-            managedRules: [],
+            managedFAARules: [],
             managedCELRules: [],
             managedAllowlist: [],
             managedQuietList: [],
@@ -1425,7 +1425,7 @@ struct PolicyRepositoryAuditLogAllowDecisionsTests {
         #expect(repo.auditLogAllowDecisionsSetting().managedAllowDecisions == .logged)
 
         repo.resync(
-            managedRules: [],
+            managedFAARules: [],
             managedCELRules: [],
             managedAllowlist: [],
             managedQuietList: [],
@@ -1527,7 +1527,7 @@ struct PolicyRepositoryCELEngineFlagTests {
 
     private func resync(_ repository: PolicyRepository, management: CELEngineManagement) {
         repository.resync(
-            managedRules: [],
+            managedFAARules: [],
             managedCELRules: [],
             managedAllowlist: [],
             managedQuietList: [],
@@ -1585,7 +1585,7 @@ struct PolicyRepositoryCELEngineFlagTests {
 private let celRuleSessionDuration: TimeInterval = 300
 
 private func enforcedFAARules(of repository: PolicyRepository) -> [FAARule] {
-    CELDecidingPolicy(repository.policySources()).faaRules
+    repository.legacyEngineRules()
 }
 
 private func makeCELRule(
@@ -1763,7 +1763,7 @@ struct PolicyRepositoryCELRuleTests {
         #expect(repo.managedCELRules() == [fromInit])
 
         repo.resync(
-            managedRules: [],
+            managedFAARules: [],
             managedCELRules: [fromResync],
             managedAllowlist: [],
             managedQuietList: [],
@@ -1843,10 +1843,10 @@ struct PolicyRepositoryCELRuleTests {
 
         let sources = repo.policySources()
 
-        #expect(sources.userCELRules == [suspect].map(\.lockedDown))
-        #expect(sources.userCELRules.first?.evaluation == "DENY")
-        #expect(sources.userCELRules.first?.appliesCondition == nil)
-        #expect(sources.userCELRules.first?.appliesPath == "/Users/alice/.ssh")
+        #expect(sources.userRules == [suspect].map(\.lockedDown))
+        #expect(sources.userRules.first?.evaluation == "DENY")
+        #expect(sources.userRules.first?.appliesCondition == nil)
+        #expect(sources.userRules.first?.appliesPath == "/Users/alice/.ssh")
         #expect(repo.userCELRules().isEmpty)
     }
 
@@ -1876,7 +1876,7 @@ struct PolicyRepositoryCELRuleTests {
         #expect(repo.hasPendingSignatureIssue == false)
         #expect(db.savedResolutions.first?.userCELRules == .replace([suspect]))
         #expect(repo.userCELRules() == [suspect])
-        #expect(repo.policySources().userCELRules == [suspect])
+        #expect(repo.policySources().userRules == [suspect])
     }
 
     @Test("approve of suspect CEL rules leaves out a row whose session duration is not above zero")
@@ -1892,7 +1892,7 @@ struct PolicyRepositoryCELRuleTests {
         #expect(db.savedResolutions.first?.userCELRules == .replace([valid]))
         #expect(db.savedCELRules == [valid])
         #expect(repo.userCELRules() == [valid])
-        #expect(repo.policySources().userCELRules == [valid])
+        #expect(repo.policySources().userRules == [valid])
     }
 
     @Test("approve of suspect CEL rules that all fail the save check saves an empty table")
@@ -1908,7 +1908,7 @@ struct PolicyRepositoryCELRuleTests {
 
         #expect(db.savedResolutions.first?.userCELRules == .replace([]))
         #expect(repo.userCELRules().isEmpty)
-        #expect(repo.policySources().userCELRules.isEmpty)
+        #expect(repo.policySources().userRules.isEmpty)
         #expect(repo.hasPendingSignatureIssue == false)
     }
 
@@ -1921,7 +1921,7 @@ struct PolicyRepositoryCELRuleTests {
         repo.resolveSignatureIssue(.reject)
 
         #expect(db.savedResolutions.first?.userCELRules == .replace([]))
-        #expect(repo.policySources().userCELRules.isEmpty)
+        #expect(repo.policySources().userRules.isEmpty)
     }
 
     @Test("a resolution of another suspect table keeps the verified CEL rules")
@@ -1948,16 +1948,52 @@ struct PolicyRepositoryCELRuleTests {
         let db = FakeDatabase()
         db.userRulesResult = .suspect([suspectRule])
         db.userCELRulesResult = .ok([userCELRule])
-        let repo = PolicyRepository(database: db, managedRules: [managedRule], managedCELRules: [managedCELRule])
+        let repo = PolicyRepository(database: db, managedFAARules: [managedRule], managedCELRules: [managedCELRule])
         _ = repo.addRule(userRule)
 
         let sources = repo.policySources()
 
-        #expect(sources.builtinRules == faaPolicy)
-        #expect(sources.managedRules == [managedRule])
-        #expect(sources.managedCELRules == [managedCELRule])
-        #expect(sources.userRules == [userRule, suspectRule.lockedDown])
-        #expect(sources.userCELRules == [userCELRule])
+        #expect(sources.builtinRules == builtinCELRules)
+        #expect(sources.managedRules == [FAARuleTranslator.definition(for: managedRule), managedCELRule])
+        #expect(sources.userRules == [userRule, suspectRule.lockedDown].map(FAARuleTranslator.definition(for:)) + [userCELRule])
+    }
+
+    @Test("legacy engine rules put faaPolicy before managed, user and locked-down suspect FAARules")
+    func legacyEngineRulesOrder() {
+        let managedRule = makeRule(source: .mdm)
+        let userRule = makeRule()
+        let suspectRule = makeRule(prefix: "/suspect")
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([suspectRule])
+        let repo = PolicyRepository(database: db, managedFAARules: [managedRule])
+        _ = repo.addRule(userRule)
+
+        #expect(repo.legacyEngineRules() == faaPolicy + [managedRule, userRule, suspectRule.lockedDown])
+    }
+
+    @Test("addCELRule with a built-in ID returns reservedRuleID", arguments: builtinCELRules.map(\.id))
+    func addCELRuleWithBuiltinIDIsReserved(builtinID: UUID) {
+        let db = FakeDatabase()
+        let repo = PolicyRepository(database: db)
+
+        let result = repo.addCELRule(makeCELRule(id: builtinID))
+
+        #expect(result == .reservedRuleID)
+        #expect(db.celRuleSaveCount == 0)
+        #expect(repo.userCELRules().isEmpty)
+    }
+
+    @Test("updateCELRule with a built-in ID returns reservedRuleID")
+    func updateCELRuleWithBuiltinIDIsReserved() throws {
+        let builtinID = try #require(builtinCELRules.first?.id)
+        let db = FakeDatabase()
+        db.userCELRulesResult = .ok([makeCELRule(id: builtinID)])
+        let repo = PolicyRepository(database: db)
+
+        let result = repo.updateCELRule(makeCELRule(id: builtinID, appliesPath: "/etc/other"))
+
+        #expect(result == .reservedRuleID)
+        #expect(db.celRuleSaveCount == 0)
     }
 
     @Test("addRule rejects a user FAARule whose CEL source is too long")

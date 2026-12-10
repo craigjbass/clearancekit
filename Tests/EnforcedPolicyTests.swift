@@ -57,21 +57,15 @@ struct EnforcedPolicyTests {
     }
 
     private func deciding(userRules: [FAARule] = [], userCELRules: [CELRuleDefinition] = []) -> CELDecidingPolicy {
-        CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: userRules,
-            userCELRules: userCELRules
-        ))
+        CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: userRules.map(FAARuleTranslator.definition(for:)) + userCELRules))
     }
 
-    @Test("doesNotDecide gives the current engine with the same FAARules")
+    @Test("doesNotDecide gives the current engine with the legacy FAARules")
     func doesNotDecideGivesCurrentEngine() {
         let rule = FAARule(protectedPathPrefix: "/protected")
         let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
 
-        let policy = EnforcedPolicy.make(decidingPolicy, setting: .doesNotDecide)
+        let policy = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .doesNotDecide)
 
         guard case .currentEngine(let rules) = policy else {
             Issue.record("expected the current engine, got \(policy)")
@@ -81,14 +75,14 @@ struct EnforcedPolicyTests {
         #expect(policy.rules == [rule])
     }
 
-    @Test("decides gives the CEL policy with the same FAARules")
+    @Test("decides gives the CEL policy with the legacy FAARules for the shadow evaluator")
     func decidesGivesCELPolicy() {
         let rule = FAARule(protectedPathPrefix: "/protected")
         let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
 
-        let policy = EnforcedPolicy.make(decidingPolicy, setting: .decides)
+        let policy = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .decides)
 
-        guard case .cel(let enforced) = policy else {
+        guard case .cel(let enforced, _) = policy else {
             Issue.record("expected the CEL policy, got \(policy)")
             return
         }
@@ -101,10 +95,10 @@ struct EnforcedPolicyTests {
         let rule = FAARule(protectedPathPrefix: "/protected")
         let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
 
-        let flagOn = EnforcedPolicy.make(decidingPolicy, setting: CELEngineSetting(celEngineDecides: true))
-        let flagOff = EnforcedPolicy.make(decidingPolicy, setting: CELEngineSetting(celEngineDecides: false))
+        let flagOn = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: CELEngineSetting(celEngineDecides: true))
+        let flagOff = EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: CELEngineSetting(celEngineDecides: false))
 
-        guard case .cel(let enforced) = flagOn else {
+        guard case .cel(let enforced, _) = flagOn else {
             Issue.record("expected the CEL policy, got \(flagOn)")
             return
         }
@@ -113,16 +107,16 @@ struct EnforcedPolicyTests {
             return
         }
         #expect(enforced.policy.rules.map(\.id) == decidingPolicy.policy.rules.map(\.id))
-        #expect(rules == decidingPolicy.faaRules)
         #expect(rules == [rule])
     }
 
     @Test("mute patterns include CEL applies paths only when CEL decides")
     func mutePatternsIncludeCELAppliesPathsOnlyWhenCELDecides() {
-        let decidingPolicy = deciding(userRules: [FAARule(protectedPathPrefix: "/protected")], userCELRules: [definition("/cel-only")])
+        let rule = FAARule(protectedPathPrefix: "/protected")
+        let decidingPolicy = deciding(userRules: [rule], userCELRules: [definition("/cel-only")])
 
-        #expect(EnforcedPolicy.make(decidingPolicy, setting: .decides).mutePatterns == ["/protected", "/cel-only"])
-        #expect(EnforcedPolicy.make(decidingPolicy, setting: .doesNotDecide).mutePatterns == ["/protected"])
+        #expect(EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .decides).mutePatterns == ["/protected", "/cel-only"])
+        #expect(EnforcedPolicy.make(decidingPolicy, legacyRules: [rule], setting: .doesNotDecide).mutePatterns == ["/protected"])
     }
 
     @Test("the CEL engine names a CEL-only rule for a CEL-only path and the current engine names none")
@@ -131,9 +125,9 @@ struct EnforcedPolicyTests {
         let decidingPolicy = deciding(userCELRules: [celOnly])
         let expectedRule = DroppedEventRule(id: celOnly.id, name: "/cel-only", source: .user)
 
-        let celClassification = EnforcedPolicy.make(decidingPolicy, setting: .decides)
+        let celClassification = EnforcedPolicy.make(decidingPolicy, legacyRules: [], setting: .decides)
             .classify(path: "/cel-only/file", secondaryPath: nil, reach: .singlePath)
-        let currentClassification = EnforcedPolicy.make(decidingPolicy, setting: .doesNotDecide)
+        let currentClassification = EnforcedPolicy.make(decidingPolicy, legacyRules: [], setting: .doesNotDecide)
             .classify(path: "/cel-only/file", secondaryPath: nil, reach: .singlePath)
 
         #expect(celClassification == .processLevelOnly(expectedRule))
@@ -153,13 +147,7 @@ struct EnforcedPolicyTests {
     @Test("with FAARules only, CEL classification gives the same ancestry case and rule ID as classifyPaths for every scenario")
     func celClassificationEqualsClassifyPaths() {
         let rules = faaPolicy + FAARuleTranslationEquivalenceTests.handBuiltRules
-        let decidingPolicy = CELDecidingPolicy(CELPolicySources(
-            builtinRules: faaPolicy,
-            managedRules: [],
-            managedCELRules: [],
-            userRules: FAARuleTranslationEquivalenceTests.handBuiltRules,
-            userCELRules: []
-        ))
+        let decidingPolicy = CELDecidingPolicy(CELPolicySources(builtinRules: builtinCELRules, managedRules: [], userRules: FAARuleTranslationEquivalenceTests.handBuiltRules.map(FAARuleTranslator.definition(for:))))
         var mismatches: [String] = []
         var observedKinds: Set<String> = []
 

@@ -18,6 +18,7 @@ struct CELRuleXPCTypesCodingTests {
             compileFailures: [makeCompileFailure(title: "Broken")],
             celEngineDecides: false,
             celEngineManagement: .lockedOnByProfile,
+            usesDeprecatedFAAPolicyKey: true,
             droppingUnencodableRule: { _ in }
         )
 
@@ -32,6 +33,7 @@ struct CELRuleXPCTypesCodingTests {
         #expect(try decodedState.decodedCompileFailures().map(\.title) == ["Broken"])
         #expect(decodedState.celEngineDecides == false)
         #expect(decodedState.celEngineManagement == .lockedOnByProfile)
+        #expect(decodedState.usesDeprecatedFAAPolicyKey == true)
         #expect(decodedState.readiness == .configured)
     }
 
@@ -43,6 +45,7 @@ struct CELRuleXPCTypesCodingTests {
             compileFailuresData: Data("[]".utf8),
             celEngineDecides: true,
             celEngineManagement: .userSetting,
+            usesDeprecatedFAAPolicyKey: false,
             readiness: .serviceNotConfigured
         )
 
@@ -63,6 +66,7 @@ struct CELRuleXPCTypesCodingTests {
             compileFailures: [],
             celEngineDecides: true,
             celEngineManagement: .userSetting,
+            usesDeprecatedFAAPolicyKey: false,
             droppingUnencodableRule: { droppedRuleIDs.append($0) }
         )
 
@@ -78,6 +82,28 @@ struct CELRuleXPCTypesCodingTests {
         #expect(decoded.kind == .saved)
         #expect(decoded.field == nil)
         #expect(decoded.errorText == nil)
+    }
+
+    @Test("a reservedRuleID outcome round trips")
+    func reservedRuleIDOutcomeRoundTrips() throws {
+        let decoded = try roundTrip(CELRuleSaveOutcome(kind: .reservedRuleID), classes: CELRuleXPCClasses.saveOutcome)
+
+        #expect(decoded.kind == .reservedRuleID)
+        #expect(CELRuleSaveOutcomeKind.reservedRuleID.rawValue == "reservedRuleID")
+    }
+
+    @Test("list state without the deprecation key decodes as false")
+    func listStateWithoutDeprecationKeyDecodesAsFalse() throws {
+        let archiver = NSKeyedArchiver(requiringSecureCoding: true)
+        archiver.encode(OlderListState(), forKey: NSKeyedArchiveRootObjectKey)
+        archiver.finishEncoding()
+
+        let unarchiver = try NSKeyedUnarchiver(forReadingFrom: archiver.encodedData)
+        unarchiver.setClass(CELRuleListState.self, forClassName: OlderListState.archivedClassName)
+        let decoded = try #require(unarchiver.decodeObject(of: [CELRuleListState.self, NSData.self, NSString.self], forKey: NSKeyedArchiveRootObjectKey) as? CELRuleListState)
+
+        #expect(decoded.usesDeprecatedFAAPolicyKey == false)
+        #expect(decoded.readiness == .configured)
     }
 
     @Test("an outcome with an unknown kind does not decode")
@@ -125,6 +151,25 @@ struct CELRuleXPCTypesCodingTests {
             errorText: "bad",
             enforcement: .deniesAllAccess
         )
+    }
+
+    // The list state of an opfilter built before the deprecation key.
+    @objc(CELRuleXPCTypesCodingTestsOlderListState)
+    private final class OlderListState: NSObject, NSSecureCoding {
+        static let archivedClassName = "CELRuleXPCTypesCodingTestsOlderListState"
+        static var supportsSecureCoding: Bool { true }
+
+        override init() { super.init() }
+        required init?(coder: NSCoder) { nil }
+
+        func encode(with coder: NSCoder) {
+            coder.encode(Data("[]".utf8) as NSData, forKey: "userRulesData")
+            coder.encode(Data("[]".utf8) as NSData, forKey: "managedRulesData")
+            coder.encode(Data("[]".utf8) as NSData, forKey: "compileFailuresData")
+            coder.encode(true, forKey: "celEngineDecides")
+            coder.encode("userSetting" as NSString, forKey: "celEngineManagement")
+            coder.encode("configured" as NSString, forKey: "readiness")
+        }
     }
 
     @objc(CELRuleXPCTypesCodingTestsUnknownKindOutcome)

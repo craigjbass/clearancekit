@@ -38,6 +38,7 @@ struct CELRuleBroadcasterTests {
                 compileFailuresData: Self.emptyList,
                 celEngineDecides: enabled,
                 celEngineManagement: .userSetting,
+                usesDeprecatedFAAPolicyKey: false,
                 readiness: .configured
             )
         }

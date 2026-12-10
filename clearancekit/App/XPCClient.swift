@@ -35,6 +35,7 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var celRuleCompileFailures: [CELRuleCompileFailure] = []
     @Published private(set) var celEngineDecides = true
     @Published private(set) var celEngineManagement = CELEngineManagement.userSetting
+    @Published private(set) var usesDeprecatedFAAPolicyKey = false
     @Published private(set) var celRuleListAvailability = CELRuleListAvailability.awaitingFirstState
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
@@ -116,6 +117,7 @@ final class XPCClient: NSObject, ObservableObject {
         celRuleCompileFailures = []
         celEngineDecides = true
         celEngineManagement = .userSetting
+        usesDeprecatedFAAPolicyKey = false
         celRuleListAvailability = .awaitingFirstState
     }
 
@@ -938,6 +940,7 @@ final class XPCClient: NSObject, ObservableObject {
         celRuleCompileFailures = compileFailures
         celEngineDecides = state.celEngineDecides
         celEngineManagement = state.celEngineManagement
+        usesDeprecatedFAAPolicyKey = state.usesDeprecatedFAAPolicyKey
         celRuleListAvailability = CELRuleListAvailability(readiness: state.readiness)
     }
 

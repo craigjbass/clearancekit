@@ -10,6 +10,7 @@ enum CELRuleSaveFailure: LocalizedError, Equatable {
     case ruleNotFound
     case invalidPayload
     case notConfigured
+    case reservedRuleID
     case rejected(field: String, message: String)
 
     var errorDescription: String? {
@@ -22,6 +23,8 @@ enum CELRuleSaveFailure: LocalizedError, Equatable {
             return "The system extension could not read the rule, so it was not saved."
         case .notConfigured:
             return "The system extension is still starting, so the rule was not saved. Try again in a moment."
+        case .reservedRuleID:
+            return "This ID belongs to a built-in rule."
         case .rejected(let field, let message):
             return "The system extension could not compile this rule, so it was not saved. \(field): \(message)"
         }
@@ -48,6 +51,8 @@ extension CELRuleSaveOutcome {
             throw CELRuleSaveFailure.invalidPayload
         case .notConfigured:
             throw CELRuleSaveFailure.notConfigured
+        case .reservedRuleID:
+            throw CELRuleSaveFailure.reservedRuleID
         case .rejected:
             guard let field, let errorText else { throw PolicyServiceError.transportFailure }
             throw CELRuleSaveFailure.rejected(field: field, message: errorText)

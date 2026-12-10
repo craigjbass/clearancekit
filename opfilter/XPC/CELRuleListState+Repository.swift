@@ -20,16 +20,18 @@ extension CELRuleListState {
         compileFailuresData: emptyList,
         celEngineDecides: true,
         celEngineManagement: .userSetting,
+        usesDeprecatedFAAPolicyKey: false,
         readiness: .serviceNotConfigured
     )
 
     static func current(from repository: PolicyRepository, enforcing decidingPolicy: CELDecidingPolicy) -> CELRuleListState {
         CELRuleListState(
             userRules: repository.userCELRules(),
-            managedRules: repository.managedCELRules(),
+            managedRules: repository.managedRules(),
             compileFailures: decidingPolicy.compileFailures,
             celEngineDecides: repository.celEngineDecides,
             celEngineManagement: repository.celEngineManagement,
+            usesDeprecatedFAAPolicyKey: repository.usesDeprecatedFAAPolicyKey,
             droppingUnencodableRule: { ruleID in
                 logger.fault("CELRuleListState: CEL rule \(ruleID.uuidString, privacy: .public) does not encode, so the CEL rule stream leaves it out")
             }

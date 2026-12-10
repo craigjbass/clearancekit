@@ -27,29 +27,30 @@ enum EnforcedClassification: Equatable {
 }
 
 // @unchecked because FAARule is a public type with no Sendable declaration.
-// Both cases hold immutable values.
+// Both cases hold immutable values. Until the old engine is removed, the CEL
+// case also holds the FAARules of the old engine for the CEL shadow evaluator.
 enum EnforcedPolicy: @unchecked Sendable {
     case currentEngine([FAARule])
-    case cel(CELDecidingPolicy)
+    case cel(CELDecidingPolicy, legacyRules: [FAARule])
 
-    static func make(_ deciding: CELDecidingPolicy, setting: CELEngineSetting) -> EnforcedPolicy {
+    static func make(_ deciding: CELDecidingPolicy, legacyRules: [FAARule], setting: CELEngineSetting) -> EnforcedPolicy {
         switch setting {
-        case .decides: return .cel(deciding)
-        case .doesNotDecide: return .currentEngine(deciding.faaRules)
+        case .decides: return .cel(deciding, legacyRules: legacyRules)
+        case .doesNotDecide: return .currentEngine(legacyRules)
         }
     }
 
     var rules: [FAARule] {
         switch self {
         case .currentEngine(let rules): return rules
-        case .cel(let deciding): return deciding.faaRules
+        case .cel(_, let legacyRules): return legacyRules
         }
     }
 
     var mutePatterns: [String] {
         switch self {
         case .currentEngine(let rules): return rules.map(\.protectedPathPrefix)
-        case .cel(let deciding): return deciding.mutePatterns
+        case .cel(let deciding, _): return deciding.mutePatterns
         }
     }
 
@@ -57,7 +58,7 @@ enum EnforcedPolicy: @unchecked Sendable {
         switch self {
         case .currentEngine(let rules):
             return EnforcedClassification(classifyPaths(path, secondaryPath: secondaryPath, reach: reach, rules: rules))
-        case .cel(let deciding):
+        case .cel(let deciding, _):
             return EnforcedClassification(deciding.classify(path: path, secondaryPath: secondaryPath, reach: reach))
         }
     }

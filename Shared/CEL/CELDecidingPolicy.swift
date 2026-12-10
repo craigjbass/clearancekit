@@ -6,10 +6,7 @@ enum CELPathClassification: Equatable {
     case ancestryRequired(CELRuleIdentity)
 }
 
-// @unchecked because FAARule is a public type with no Sendable declaration.
-// Every stored property is immutable.
-struct CELDecidingPolicy: @unchecked Sendable {
-    let faaRules: [FAARule]
+struct CELDecidingPolicy: Sendable {
     let policy: CELPolicy
     let compileFailures: [CELRuleCompileFailure]
     let responsibleRead: CELResponsibleRead
@@ -60,61 +57,72 @@ struct CELDecidingPolicy: @unchecked Sendable {
 }
 
 extension CELDecidingPolicy {
-    init(_ sources: CELPolicySources) {
-        var builder = CELDecidingPolicyBuilder()
-        builder.addTranslated(sources.builtinRules)
-        builder.addTranslated(sources.managedRules)
-        builder.addDefinitions(sources.managedCELRules, source: .mdm)
-        builder.addTranslated(sources.userRules)
-        builder.addDefinitions(sources.userCELRules, source: .user)
+    static let reservedRuleIDText = "This ID belongs to a built-in rule."
 
-        let faaRules = sources.builtinRules + sources.managedRules + sources.userRules
+    init(_ sources: CELPolicySources) {
+        var builder = CELDecidingPolicyBuilder(reservedRuleIDs: Set(sources.builtinRules.map(\.id)))
+        builder.addDefinitions(sources.builtinRules, source: .builtin)
+        builder.addDefinitions(sources.managedRules, source: .mdm)
+        builder.addDefinitions(sources.userRules, source: .user)
+
         self.init(
-            faaRules: faaRules,
             policy: CELPolicy(rules: builder.rules),
             compileFailures: builder.compileFailures,
             responsibleRead: builder.responsibleRead,
-            mutePatterns: faaRules.map(\.protectedPathPrefix) + builder.definitionAppliesPaths
+            mutePatterns: builder.appliesPaths
         )
     }
 }
 
 private struct CELDecidingPolicyBuilder {
+    let reservedRuleIDs: Set<UUID>
     private(set) var rules: [CELRule] = []
     private(set) var compileFailures: [CELRuleCompileFailure] = []
     private(set) var responsibleRead = CELResponsibleRead.never
-    private(set) var definitionAppliesPaths: [String] = []
+    private(set) var appliesPaths: [String] = []
 
-    mutating func addTranslated(_ faaRules: [FAARule]) {
-        for faaRule in faaRules {
-            switch FAARuleTranslator.compile(faaRule) {
-            case .success(let rule):
-                add(rule)
-            case .failure(let error):
-                add(denyAllRule(replacing: faaRule))
-                compileFailures.append(compileFailure(of: faaRule, error: error))
-            }
-        }
+    init(reservedRuleIDs: Set<UUID>) {
+        self.reservedRuleIDs = reservedRuleIDs
     }
 
     mutating func addDefinitions(_ definitions: [CELRuleDefinition], source: RuleSource) {
         for definition in definitions {
+            guard !usesReservedID(definition, source: source) else {
+                compileFailures.append(reservedIDFailure(of: definition, source: source))
+                continue
+            }
             switch CELRuleDefinitionCompiler.compile(definition, source: source) {
             case .success(let rule):
-                add(definitionRule: rule)
+                add(rule)
             case .failure(let error):
                 addFailure(of: definition, source: source, error: error)
             }
         }
     }
 
-    private mutating func add(definitionRule rule: CELRule) {
-        add(rule)
-        definitionAppliesPaths.append(rule.appliesPath)
+    // A built-in rule keeps its ID. A managed or user rule with the same ID is
+    // listed and left out, so it cannot replace the built-in rule.
+    private func usesReservedID(_ definition: CELRuleDefinition, source: RuleSource) -> Bool {
+        switch source {
+        case .builtin: return false
+        case .mdm, .user: return reservedRuleIDs.contains(definition.id)
+        }
+    }
+
+    private func reservedIDFailure(of definition: CELRuleDefinition, source: RuleSource) -> CELRuleCompileFailure {
+        CELRuleCompileFailure(
+            ruleID: definition.id,
+            source: source,
+            title: definition.title,
+            appliesPath: definition.appliesPath,
+            errorText: CELDecidingPolicy.reservedRuleIDText,
+            enforcement: .notEnforced
+        )
     }
 
     private mutating func add(_ rule: CELRule) {
         rules.append(rule)
+        appliesPaths.append(rule.appliesPath)
         responsibleRead = responsibleRead.combined(with: rule.responsibleRead)
     }
 
@@ -124,23 +132,10 @@ private struct CELDecidingPolicyBuilder {
         compileFailures.append(CELRuleDefinitionCompiler.compileFailure(of: definition, source: source, error: error))
         switch error.enforcement {
         case .deniesAllAccess:
-            add(definitionRule: denyAllRule(replacing: definition, source: source))
+            add(denyAllRule(replacing: definition, source: source))
         case .notEnforced:
             return
         }
-    }
-
-    private func denyAllRule(replacing faaRule: FAARule) -> CELRule {
-        CELRule(
-            id: faaRule.id,
-            source: faaRule.source,
-            title: faaRule.protectedPathPrefix,
-            appliesPath: faaRule.protectedPathPrefix,
-            doubleStarParentMatching: faaRule.doubleStarParentMatching,
-            appliesCondition: nil,
-            evaluation: CELDecidingPolicy.denyAll,
-            authorizationSessionDuration: faaRule.authorizationSessionDuration
-        )
     }
 
     private func denyAllRule(replacing definition: CELRuleDefinition, source: RuleSource) -> CELRule {
@@ -153,17 +148,6 @@ private struct CELDecidingPolicyBuilder {
             appliesCondition: nil,
             evaluation: CELDecidingPolicy.denyAll,
             authorizationSessionDuration: definition.authorizationSessionDuration
-        )
-    }
-
-    private func compileFailure(of faaRule: FAARule, error: CELError) -> CELRuleCompileFailure {
-        CELRuleCompileFailure(
-            ruleID: faaRule.id,
-            source: faaRule.source,
-            title: faaRule.protectedPathPrefix,
-            appliesPath: faaRule.protectedPathPrefix,
-            errorText: String(describing: error),
-            enforcement: .deniesAllAccess
         )
     }
 }

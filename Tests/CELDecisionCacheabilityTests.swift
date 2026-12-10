@@ -12,13 +12,7 @@ struct CELDecisionCacheabilityTests {
     )
 
     private func policy(for rule: FAARule) -> CELPolicy {
-        CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [rule],
-            userCELRules: []
-        )).policy
+        CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [rule].map(FAARuleTranslator.definition(for:)))).policy
     }
 
     private func openRequest(access: CELAccessKind, process: CELProcessFacts, responsible: CELProcessFacts?) -> CELPolicyRequest {

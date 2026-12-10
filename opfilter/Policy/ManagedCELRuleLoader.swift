@@ -24,6 +24,11 @@
 //    Evaluate                    (string, required)  — CEL expression
 //    AuthorizationSessionSeconds (number, optional)  — finite and above zero;
 //                                                       any other value gives 300
+//    DoubleStarParentMatching    (string, optional)  — "all_nested_directories"
+//                                                       or "stop_at_double_star".
+//                                                       Omit, or give any other
+//                                                       value, to use
+//                                                       all_nested_directories
 //
 
 import Foundation

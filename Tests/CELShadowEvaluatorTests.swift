@@ -486,17 +486,11 @@ struct CELShadowEvaluatorTests {
             authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
             tests: []
         )
-        let deciding = CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [protectingRule()],
-            userCELRules: [celOnly]
-        ))
+        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [protectingRule()].map(FAARuleTranslator.definition(for:)) + [celOnly]))
 
         harness.submitAndDrain(CELShadowSubmission(
             event: fileAuthEvent(path: "/cel-only/file", responsibleIdentity: Self.processIdentity),
-            policy: .cel(deciding)
+            policy: .cel(deciding, legacyRules: [protectingRule()])
         ))
 
         #expect(harness.evaluator.shadowMetrics().shadowCELOnlyCount == 1)
@@ -507,17 +501,11 @@ struct CELShadowEvaluatorTests {
     @Test("with the CEL engine an event that an FAARule covers is compared over the FAARules")
     func celEngineComparesFAARuleEvents() {
         let harness = makeHarness()
-        let deciding = CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [protectingRule()],
-            userCELRules: []
-        ))
+        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [protectingRule()].map(FAARuleTranslator.definition(for:))))
 
         harness.submitAndDrain(CELShadowSubmission(
             event: fileAuthEvent(path: "\(Self.protectedPath)/file", responsibleIdentity: Self.processIdentity),
-            policy: .cel(deciding)
+            policy: .cel(deciding, legacyRules: [protectingRule()])
         ))
 
         #expect(harness.evaluator.shadowMetrics().shadowEvaluatedCount == 1)

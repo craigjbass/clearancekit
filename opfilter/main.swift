@@ -129,7 +129,7 @@ let database = Database(
     signatureService: TableSignatureService(signingKey: policySigner, ratchetStore: SystemKeychainEpochRatchetStore()),
     keyMigration: policySigner
 )
-let managedRules = ManagedPolicyLoader.load().resolved(keeping: [])
+let managedFAARules = ManagedPolicyLoader.load().resolved(keeping: [])
 let managedCELRules = ManagedCELRuleLoader.load().resolved(keeping: [])
 let managedAllowlist = ManagedAllowlistLoader.load().resolved(keeping: [])
 let managedQuietList = ManagedQuietListLoader.load().resolved(keeping: [])
@@ -143,7 +143,7 @@ let managedAuditLogAllowDecisions = managedAuditLogAllowDecisionsLoader.load().p
 let managedCELEngineManagement = ManagedCELEngineDecidesLoader.load().profileManagement
 let policyRepository = PolicyRepository(
     database: database,
-    managedRules: managedRules,
+    managedFAARules: managedFAARules,
     managedCELRules: managedCELRules,
     managedAllowlist: managedAllowlist,
     managedQuietList: managedQuietList,
@@ -202,6 +202,7 @@ celShadowEvaluatorReference.withLock { $0 = celShadowEvaluator }
 let initialDecidingPolicy = CELDecidingPolicy(policyRepository.policySources())
 let initialPolicy = EnforcedPolicy.make(
     initialDecidingPolicy,
+    legacyRules: policyRepository.legacyEngineRules(),
     setting: CELEngineSetting(celEngineDecides: policyRepository.celEngineDecides)
 )
 
@@ -320,7 +321,7 @@ server.applyJailRulesToFilter()
 compositionLogger.notice("""
 opfilter started \
 build=\(BuildInfo.gitHash, privacy: .public) \
-managedRules=\(managedRules.isEmpty ? "absent" : "present", privacy: .public) \
+managedRules=\(managedFAARules.isEmpty ? "absent" : "present", privacy: .public) \
 managedAllowlist=\(managedAllowlist.isEmpty ? "absent" : "present", privacy: .public) \
 managedQuietList=\(managedQuietList.isEmpty ? "absent" : "present", privacy: .public) \
 managedJailRules=\(managedJailRules.isEmpty ? "absent" : "present", privacy: .public) \

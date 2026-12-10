@@ -224,13 +224,7 @@ struct CELBenchmarkTests {
     @Test("times the CEL responsible read gate against the FAARule responsible check")
     func timesResponsibleReadGate() {
         let faaRules = FAARuleTranslationEquivalenceTests.rules
-        let deciding = CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: faaRules,
-            userCELRules: []
-        ))
+        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: faaRules.map(FAARuleTranslator.definition(for:))))
         let processes = Self.requestSample().map(\.subject.process)
         let celProcesses = processes.map { CELProcessFacts(path: $0.processPath, teamID: $0.teamID, signingID: $0.signingID) }
         var sink = 0

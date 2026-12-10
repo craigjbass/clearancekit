@@ -23,6 +23,8 @@ extension CELRuleSaveOutcome {
             self.init(kind: .duplicateID)
         case .ruleNotFound:
             self.init(kind: .ruleNotFound)
+        case .reservedRuleID:
+            self.init(kind: .reservedRuleID)
         case .rejected(.invalidPath(let error)):
             self.init(kind: .rejected, field: Field.appliesPath, errorText: String(describing: error))
         case .rejected(.appliesCondition(let error)):

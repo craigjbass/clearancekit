@@ -12,6 +12,9 @@ import os
 
 private let logger = Logger(subsystem: "uk.craigbass.clearancekit.opfilter", category: "managed-config")
 
+/// opfilter logs this text when the FAAPolicy key holds at least one rule.
+let managedFAAPolicyDeprecationNotice = "The FAAPolicy managed preference key is deprecated and will be removed in a later version. Move these rules to the CELRules key."
+
 /// Converts a single plist dictionary from the managed FAAPolicy array into an
 /// FAARule. Returns nil when the required ProtectedPathPrefix key is absent or empty.
 func parseManagedPolicyRule(_ dict: [String: Any]) -> FAARule? {

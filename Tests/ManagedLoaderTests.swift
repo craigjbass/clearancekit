@@ -769,3 +769,113 @@ struct ManagedListPreferenceTests {
         #expect(ManagedListPreference<FAARule>.malformed.resolved(keeping: previous) == previous)
     }
 }
+
+// MARK: - Managed FAAPolicy as CEL
+
+/// Loads empty tables. The managed tier is never saved, so a save to any
+/// table is a test failure.
+private final class FakeEmptyDatabase: PolicyDatabaseProtocol {
+    func loadUserRulesResult() -> DatabaseLoadResult<FAARule> { .ok([]) }
+    func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry> { .ok([]) }
+    func loadUserAncestorAllowlistResult() -> DatabaseLoadResult<AncestorAllowlistEntry> { .ok([]) }
+    func loadUserQuietListResult() -> DatabaseLoadResult<QuietListEntry> { .ok([]) }
+    func loadUserJailRulesResult() -> DatabaseLoadResult<JailRule> { .ok([]) }
+    func loadUserCELRulesResult() -> DatabaseLoadResult<CELRuleDefinition> { .ok([]) }
+    func loadFeatureFlagsResult() -> DatabaseLoadResult<FeatureFlag> { .ok([]) }
+    func loadBundleUpdaterSignaturesResult() -> DatabaseLoadResult<BundleUpdaterSignature> { .ok([]) }
+    func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { .ok([]) }
+
+    func saveUserRules(_ rules: [FAARule]) { recordUnexpectedSave("user_rules") }
+    func saveUserAllowlist(_ entries: [AllowlistEntry]) { recordUnexpectedSave("user_allowlist") }
+    func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { recordUnexpectedSave("user_ancestor_allowlist") }
+    func saveUserQuietList(_ entries: [QuietListEntry]) { recordUnexpectedSave("user_quiet_list") }
+    func saveUserJailRules(_ rules: [JailRule]) { recordUnexpectedSave("user_jail_rules") }
+    func saveUserCELRules(_ rules: [CELRuleDefinition]) { recordUnexpectedSave("user_cel_rules") }
+    func saveFeatureFlags(_ flags: [FeatureFlag]) { recordUnexpectedSave("feature_flags") }
+    func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) { recordUnexpectedSave("bundle_updater_signatures") }
+    func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { recordUnexpectedSave("user_disabled_baseline_allowlist") }
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) { recordUnexpectedSave("signature issue resolution") }
+
+    private func recordUnexpectedSave(_ table: String) {
+        Issue.record("FakeEmptyDatabase: unexpected save to \(table)")
+    }
+}
+
+@Suite("managed FAAPolicy as CEL")
+struct ManagedFAAPolicyAsCELTests {
+    private let faaID = UUID(uuidString: "7D2D6F72-2F80-4AEC-A208-CC391F5F046B")!
+    private let celID = UUID(uuidString: "0845F946-9344-4E5B-9576-884B9CA7D3ED")!
+
+    private func faaPolicyRule() throws -> FAARule {
+        try #require(parseManagedPolicyRule([
+            "ID": faaID.uuidString,
+            "ProtectedPathPrefix": "/opt/managed",
+            "AllowedSignatures": ["TEAMID1234:com.example.tool"],
+        ]))
+    }
+
+    private func celRule() throws -> CELRuleDefinition {
+        try #require(parseManagedCELRule([
+            "ID": celID.uuidString,
+            "Title": "Managed CEL rule",
+            "AppliesPath": "/opt/managed-cel",
+            "Evaluate": "DENY",
+        ]))
+    }
+
+    @Test("FAAPolicy rules come before CELRules rules")
+    func faaPolicyRulesComeBeforeCELRules() throws {
+        let repository = PolicyRepository(database: FakeEmptyDatabase(), managedFAARules: [try faaPolicyRule()], managedCELRules: [try celRule()])
+
+        #expect(repository.policySources().managedRules.map(\.id) == [faaID, celID])
+    }
+
+    @Test("an FAAPolicy rule becomes the definition of FAARuleTranslator")
+    func faaPolicyRuleBecomesTranslatedDefinition() throws {
+        let rule = try faaPolicyRule()
+        let repository = PolicyRepository(database: FakeEmptyDatabase(), managedFAARules: [rule])
+
+        #expect(repository.policySources().managedRules == [FAARuleTranslator.definition(for: rule)])
+        #expect(repository.managedRules() == [FAARuleTranslator.definition(for: rule)])
+    }
+
+    @Test("FAAPolicy present sets the deprecation flag")
+    func faaPolicyPresentSetsDeprecationFlag() throws {
+        let repository = PolicyRepository(database: FakeEmptyDatabase(), managedFAARules: [try faaPolicyRule()])
+
+        #expect(repository.usesDeprecatedFAAPolicyKey == true)
+    }
+
+    @Test("no FAAPolicy rules leaves the flag false")
+    func noFAAPolicyRulesLeavesFlagFalse() throws {
+        let repository = PolicyRepository(database: FakeEmptyDatabase(), managedCELRules: [try celRule()])
+
+        #expect(repository.usesDeprecatedFAAPolicyKey == false)
+    }
+
+    @Test("a resync that removes the FAAPolicy rules clears the deprecation flag")
+    func resyncWithoutFAAPolicyClearsFlag() throws {
+        let repository = PolicyRepository(database: FakeEmptyDatabase(), managedFAARules: [try faaPolicyRule()])
+
+        repository.resync(
+            managedFAARules: [],
+            managedCELRules: [],
+            managedAllowlist: [],
+            managedQuietList: [],
+            managedJailRules: [],
+            xprotectEntries: [],
+            managedDisabledBaselineSigningIDs: [],
+            managedAuditLogSensitiveFields: nil,
+            managedAuditLogAllowDecisions: nil,
+            managedCELEngineManagement: .userSetting
+        )
+
+        #expect(repository.usesDeprecatedFAAPolicyKey == false)
+        #expect(repository.policySources().managedRules == [])
+    }
+
+    @Test("the deprecation notice has the exact text")
+    func deprecationNoticeText() {
+        #expect(managedFAAPolicyDeprecationNotice == "The FAAPolicy managed preference key is deprecated and will be removed in a later version. Move these rules to the CELRules key.")
+    }
+}

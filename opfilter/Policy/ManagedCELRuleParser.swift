@@ -22,6 +22,7 @@ private enum ManagedCELRuleKey {
     static let appliesWhen = "AppliesWhen"
     static let evaluate = "Evaluate"
     static let authorizationSessionSeconds = "AuthorizationSessionSeconds"
+    static let doubleStarParentMatching = "DoubleStarParentMatching"
 }
 
 func parseManagedCELRule(_ dict: [String: Any]) -> CELRuleDefinition? {
@@ -48,6 +49,7 @@ func parseManagedCELRule(_ dict: [String: Any]) -> CELRuleDefinition? {
         appliesCondition: appliesWhenValue as? String,
         evaluation: evaluation,
         authorizationSessionDuration: parseSessionDuration(dict[ManagedCELRuleKey.authorizationSessionSeconds], title: title),
+        doubleStarParentMatching: parseDoubleStarParentMatching(dict[ManagedCELRuleKey.doubleStarParentMatching], title: title),
         tests: []
     )
     guard appliesWhenValue == nil || appliesWhenValue is String else {
@@ -73,6 +75,17 @@ private func parseMITRETechniqueIDs(_ value: Any?, title: String) -> [MITRETechn
         }
         return identifier
     }
+}
+
+// An unknown value gives the stricter matching, so a typo in a profile never
+// opens the parent-directory bypass.
+private func parseDoubleStarParentMatching(_ value: Any?, title: String) -> DoubleStarParentMatching {
+    guard let value else { return .allNestedDirectories }
+    guard let name = value as? String, let matching = DoubleStarParentMatching(rawValue: name) else {
+        logger.error("ManagedCELRuleLoader: DoubleStarParentMatching for rule \(title, privacy: .public) is not all_nested_directories or stop_at_double_star — using all_nested_directories")
+        return .allNestedDirectories
+    }
+    return matching
 }
 
 // A non-finite value would trap when opfilter encodes the definition to JSON.

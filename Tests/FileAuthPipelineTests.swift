@@ -949,13 +949,7 @@ struct FileAuthPipelineTests {
             authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
             tests: []
         )
-        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [],
-            userCELRules: [bundleRule]
-        )))
+        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [bundleRule])), legacyRules: [])
 
         let outcome = bundleScopeReadOutcome(policy: policy)
 
@@ -981,13 +975,7 @@ struct FileAuthPipelineTests {
             authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
             tests: []
         )
-        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [],
-            userCELRules: [bundleRule]
-        )))
+        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [bundleRule])), legacyRules: [])
         let processTree = FakePipelineProcessTree()
         processTree.ancestorsByIdentity = [identity(): []]
 

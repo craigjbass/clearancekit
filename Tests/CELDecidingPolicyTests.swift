@@ -33,19 +33,15 @@ struct CELDecidingPolicyTests {
     }
 
     private func sources(
-        builtinRules: [FAARule] = [],
-        managedRules: [FAARule] = [],
-        managedCELRules: [CELRuleDefinition] = [],
-        userRules: [FAARule] = [],
-        userCELRules: [CELRuleDefinition] = []
+        builtinRules: [CELRuleDefinition] = [],
+        managedRules: [CELRuleDefinition] = [],
+        userRules: [CELRuleDefinition] = []
     ) -> CELPolicySources {
-        CELPolicySources(
-            builtinRules: builtinRules,
-            managedRules: managedRules,
-            managedCELRules: managedCELRules,
-            userRules: userRules,
-            userCELRules: userCELRules
-        )
+        CELPolicySources(builtinRules: builtinRules, managedRules: managedRules, userRules: userRules)
+    }
+
+    private func translated(_ rule: FAARule) -> CELRuleDefinition {
+        FAARuleTranslator.definition(for: rule)
     }
 
     private func request(path: String) -> CELPolicyRequest {
@@ -83,32 +79,30 @@ struct CELDecidingPolicyTests {
 
     // MARK: Rule order
 
-    @Test("rule order is built-in, MDM FAA, MDM CEL, user FAA, user CEL")
+    @Test("rule order is built-in, MDM, user, and each rule takes the source of its tier")
     func ruleOrderFollowsTiers() {
-        let builtin = FAARule(protectedPathPrefix: "/builtin", source: .builtin)
-        let managed = FAARule(protectedPathPrefix: "/managed", source: .mdm)
+        let builtin = definition("/builtin", evaluation: "ALLOW")
+        let managed = translated(FAARule(protectedPathPrefix: "/managed", source: .mdm))
         let managedCEL = definition("/managed-cel", evaluation: "ALLOW")
-        let user = FAARule(protectedPathPrefix: "/user", source: .user)
+        let user = translated(FAARule(protectedPathPrefix: "/user", source: .user))
         let userCEL = definition("/user-cel", evaluation: "ALLOW")
 
         let deciding = CELDecidingPolicy(sources(
             builtinRules: [builtin],
-            managedRules: [managed],
-            managedCELRules: [managedCEL],
-            userRules: [user],
-            userCELRules: [userCEL]
+            managedRules: [managed, managedCEL],
+            userRules: [user, userCEL]
         ))
 
         #expect(deciding.policy.rules.map(\.id) == [builtin.id, managed.id, managedCEL.id, user.id, userCEL.id])
-        #expect(deciding.faaRules == [builtin, managed, user])
+        #expect(deciding.policy.rules.map(\.source) == [.builtin, .mdm, .mdm, .user, .user])
     }
 
-    @Test("an MDM CEL rule wins over a user FAARule at equal specificity")
-    func managedCELRuleWinsOverUserFAARule() throws {
-        let user = FAARule(protectedPathPrefix: "/shared", source: .user)
+    @Test("an MDM CEL rule wins over a user rule at equal specificity")
+    func managedCELRuleWinsOverUserRule() throws {
+        let user = translated(FAARule(protectedPathPrefix: "/shared", source: .user))
         let managedCEL = definition("/shared", evaluation: "ALLOW")
 
-        let deciding = CELDecidingPolicy(sources(managedCELRules: [managedCEL], userRules: [user]))
+        let deciding = CELDecidingPolicy(sources(managedRules: [managedCEL], userRules: [user]))
 
         let verdict = try verdict(of: deciding.policy.decide(request(path: "/shared/file")))
         #expect(verdict.rule == identity(of: managedCEL, source: .mdm))
@@ -130,7 +124,7 @@ struct CELDecidingPolicyTests {
             tests: []
         )
 
-        let deciding = CELDecidingPolicy(sources(managedCELRules: [first, second]))
+        let deciding = CELDecidingPolicy(sources(managedRules: [first, second]))
 
         #expect(deciding.policy.rules.map(\.appliesPath) == ["/first", "/second"])
     }
@@ -142,7 +136,7 @@ struct CELDecidingPolicyTests {
         let broken = definition("/broken", title: "Broken rule", appliesCondition: "access == WRITE", evaluation: Self.failsToCompile)
         let compileError = try #require(CELRuleDefinitionCompiler.compile(broken, source: .user).failureValue)
 
-        let deciding = CELDecidingPolicy(sources(userCELRules: [broken]))
+        let deciding = CELDecidingPolicy(sources(userRules: [broken]))
 
         let verdict = try verdict(of: deciding.policy.decide(request(path: "/broken/file")))
         #expect(verdict.decision == .deny)
@@ -159,11 +153,11 @@ struct CELDecidingPolicyTests {
         )])
     }
 
-    @Test("an FAARule that fails to compile denies on its path and is listed")
+    @Test("a translated FAARule that fails to compile denies on its path and is listed")
     func failedFAARuleDeniesAllAndIsListed() throws {
         let tooLong = ruleWithTooLongCELSource()
 
-        let deciding = CELDecidingPolicy(sources(userRules: [tooLong]))
+        let deciding = CELDecidingPolicy(sources(userRules: [translated(tooLong)]))
 
         let verdict = try verdict(of: deciding.policy.decide(request(path: "/too-long/file")))
         #expect(verdict.decision == .deny)
@@ -174,7 +168,7 @@ struct CELDecidingPolicyTests {
             source: .user,
             title: "/too-long",
             appliesPath: "/too-long",
-            errorText: String(describing: CELError.sourceTooLong(limit: CELLexer.maximumSourceLength)),
+            errorText: String(describing: CELRuleCompileError.evaluation(.sourceTooLong(limit: CELLexer.maximumSourceLength))),
             enforcement: .deniesAllAccess
         )])
     }
@@ -184,7 +178,7 @@ struct CELDecidingPolicyTests {
         let invalid = definition("", title: "No path", evaluation: "DENY")
         let compileError = try #require(CELRuleDefinitionCompiler.compile(invalid, source: .mdm).failureValue)
 
-        let deciding = CELDecidingPolicy(sources(managedCELRules: [invalid]))
+        let deciding = CELDecidingPolicy(sources(managedRules: [invalid]))
 
         #expect(deciding.policy.decide(request(path: "/anything")) == .noRuleApplies)
         #expect(deciding.policy.rules.isEmpty)
@@ -220,7 +214,7 @@ struct CELDecidingPolicyTests {
     @Test("a CEL rule that reads process ancestors classifies as ancestryRequired")
     func processAncestorsClassifyAsAncestryRequired() {
         let reads = definition("/ancestry", evaluation: Self.readsProcessAncestors)
-        let deciding = CELDecidingPolicy(sources(userCELRules: [reads]))
+        let deciding = CELDecidingPolicy(sources(userRules: [reads]))
 
         let classification = deciding.classify(path: "/ancestry/file", secondaryPath: nil, reach: .singlePath)
 
@@ -230,7 +224,7 @@ struct CELDecidingPolicyTests {
     @Test("a CEL rule that reads responsible ancestors classifies as ancestryRequired")
     func responsibleAncestorsClassifyAsAncestryRequired() {
         let reads = definition("/ancestry", evaluation: Self.readsResponsibleAncestors)
-        let deciding = CELDecidingPolicy(sources(userCELRules: [reads]))
+        let deciding = CELDecidingPolicy(sources(userRules: [reads]))
 
         let classification = deciding.classify(path: "/ancestry/file", secondaryPath: nil, reach: .singlePath)
 
@@ -240,7 +234,7 @@ struct CELDecidingPolicyTests {
     @Test("an applies condition that reads process ancestors classifies as ancestryRequired")
     func appliesConditionAncestorsClassifyAsAncestryRequired() {
         let reads = definition("/ancestry", appliesCondition: "process.ancestors.exists(ancestor, ancestor.team_id == \"PARENTTEAM\")", evaluation: "DENY")
-        let deciding = CELDecidingPolicy(sources(userCELRules: [reads]))
+        let deciding = CELDecidingPolicy(sources(userRules: [reads]))
 
         let classification = deciding.classify(path: "/ancestry/file", secondaryPath: nil, reach: .singlePath)
 
@@ -250,7 +244,7 @@ struct CELDecidingPolicyTests {
     @Test("a CEL rule with no ancestor reads classifies as processLevelOnly")
     func noAncestorReadsClassifyAsProcessLevelOnly() {
         let plain = definition("/plain", evaluation: Self.readsResponsible)
-        let deciding = CELDecidingPolicy(sources(userCELRules: [plain]))
+        let deciding = CELDecidingPolicy(sources(userRules: [plain]))
 
         let classification = deciding.classify(path: "/plain/file", secondaryPath: nil, reach: .singlePath)
 
@@ -261,7 +255,7 @@ struct CELDecidingPolicyTests {
     func firstRuleNamesClassification() {
         let managed = definition("/shared", evaluation: "DENY")
         let user = definition("/shared/inner", evaluation: Self.readsProcessAncestors)
-        let deciding = CELDecidingPolicy(sources(managedCELRules: [managed], userCELRules: [user]))
+        let deciding = CELDecidingPolicy(sources(managedRules: [managed], userRules: [user]))
 
         let classification = deciding.classify(path: "/shared/inner/file", secondaryPath: nil, reach: .singlePath)
 
@@ -270,7 +264,7 @@ struct CELDecidingPolicyTests {
 
     @Test("a path no rule protects classifies as noRuleApplies")
     func unprotectedPathClassifiesAsNoRuleApplies() {
-        let deciding = CELDecidingPolicy(sources(userCELRules: [definition("/plain", evaluation: "DENY")]))
+        let deciding = CELDecidingPolicy(sources(userRules: [definition("/plain", evaluation: "DENY")]))
 
         let classification = deciding.classify(path: "/elsewhere/file", secondaryPath: nil, reach: .singlePath)
 
@@ -280,7 +274,7 @@ struct CELDecidingPolicyTests {
     @Test("subtree reach counts CEL rules beneath the path")
     func subtreeReachCountsRulesBeneath() {
         let beneath = definition("/parent/child", evaluation: "DENY")
-        let deciding = CELDecidingPolicy(sources(userCELRules: [beneath]))
+        let deciding = CELDecidingPolicy(sources(userRules: [beneath]))
 
         let singlePath = deciding.classify(path: "/parent", secondaryPath: nil, reach: .singlePath)
         let subtree = deciding.classify(path: "/parent", secondaryPath: nil, reach: .subtree)
@@ -293,7 +287,7 @@ struct CELDecidingPolicyTests {
     func secondaryPathAncestryWins() {
         let plain = definition("/plain", evaluation: "DENY")
         let reads = definition("/ancestry", evaluation: Self.readsProcessAncestors)
-        let deciding = CELDecidingPolicy(sources(userCELRules: [plain, reads]))
+        let deciding = CELDecidingPolicy(sources(userRules: [plain, reads]))
 
         let classification = deciding.classify(path: "/plain/file", secondaryPath: "/ancestry/file", reach: .singlePath)
 
@@ -306,8 +300,8 @@ struct CELDecidingPolicyTests {
 
     @Test("a user or MDM CEL rule that reads responsible at the top level reads it for every process")
     func topLevelResponsibleReadCoversEveryProcess() {
-        let user = CELDecidingPolicy(sources(userCELRules: [definition("/a", evaluation: Self.readsResponsible)]))
-        let managed = CELDecidingPolicy(sources(managedCELRules: [definition("/a", appliesCondition: "responsible == null", evaluation: "DENY")]))
+        let user = CELDecidingPolicy(sources(userRules: [definition("/a", evaluation: Self.readsResponsible)]))
+        let managed = CELDecidingPolicy(sources(managedRules: [definition("/a", appliesCondition: "responsible == null", evaluation: "DENY")]))
 
         #expect(user.readsResponsible(for: Self.editor))
         #expect(managed.readsResponsible(for: Self.editor))
@@ -315,7 +309,7 @@ struct CELDecidingPolicyTests {
 
     @Test("a translated rule with the default responsible checks reads responsible only for WebKit processes")
     func translatedRuleReadsResponsibleForWebKitOnly() {
-        let deciding = CELDecidingPolicy(sources(userRules: [FAARule(protectedPathPrefix: "/a")]))
+        let deciding = CELDecidingPolicy(sources(userRules: [translated(FAARule(protectedPathPrefix: "/a"))]))
 
         #expect(!deciding.readsResponsible(for: Self.editor))
         #expect(deciding.readsResponsible(for: Self.webKitNetworking))
@@ -324,17 +318,17 @@ struct CELDecidingPolicyTests {
     @Test("a translated rule that checks every responsible process reads responsible for every process")
     func translatedRuleWithWildcardChecksReadsForEveryProcess() {
         let checksEveryProcess = FAARule(protectedPathPrefix: "/a", responsibleProcessChecks: [ProcessSignature(teamID: "*", signingID: "*")])
-        let deciding = CELDecidingPolicy(sources(userRules: [checksEveryProcess]))
+        let deciding = CELDecidingPolicy(sources(userRules: [translated(checksEveryProcess)]))
 
         #expect(deciding.readsResponsible(for: Self.editor))
     }
 
     @Test("rules that do not read responsible read it for no process")
     func rulesWithoutResponsibleReadNoProcess() {
-        let deciding = CELDecidingPolicy(sources(
-            userRules: [FAARule(protectedPathPrefix: "/a", responsibleProcessChecks: [])],
-            userCELRules: [definition("/b", evaluation: "ALLOW")]
-        ))
+        let deciding = CELDecidingPolicy(sources(userRules: [
+            translated(FAARule(protectedPathPrefix: "/a", responsibleProcessChecks: [])),
+            definition("/b", evaluation: "ALLOW"),
+        ]))
 
         #expect(!deciding.readsResponsible(for: Self.editor))
         #expect(!deciding.readsResponsible(for: Self.webKitNetworking))
@@ -347,7 +341,7 @@ struct CELDecidingPolicyTests {
               "process.team_id == \"T\" ? DENY : (responsible == null ? DENY : ALLOW)",
           ])
     func unsupportedGuardShapeReadsForEveryProcess(evaluation: String) {
-        let deciding = CELDecidingPolicy(sources(userCELRules: [definition("/a", evaluation: evaluation)]))
+        let deciding = CELDecidingPolicy(sources(userRules: [definition("/a", evaluation: evaluation)]))
 
         #expect(deciding.readsResponsible(for: Self.editor))
     }
@@ -355,7 +349,7 @@ struct CELDecidingPolicyTests {
     @Test("a guarded applies condition reads responsible only where the guard is true")
     func guardedAppliesConditionReadsWhereGuardIsTrue() {
         let appliesCondition = "process.team_id == \"apple\" ? responsible == null : false"
-        let deciding = CELDecidingPolicy(sources(userCELRules: [definition("/a", appliesCondition: appliesCondition, evaluation: "DENY")]))
+        let deciding = CELDecidingPolicy(sources(userRules: [definition("/a", appliesCondition: appliesCondition, evaluation: "DENY")]))
 
         #expect(!deciding.readsResponsible(for: Self.editor))
         #expect(deciding.readsResponsible(for: Self.webKitNetworking))
@@ -363,16 +357,80 @@ struct CELDecidingPolicyTests {
 
     // MARK: Mute patterns
 
-    @Test("mute patterns list FAARule paths, then CEL applies paths")
-    func mutePatternsListFAARulePathsThenCELPaths() {
+    @Test("mute patterns list the applies path of every enforced rule in policy order")
+    func mutePatternsListEnforcedAppliesPaths() {
         let deciding = CELDecidingPolicy(sources(
-            builtinRules: [FAARule(protectedPathPrefix: "/builtin", source: .builtin)],
-            managedCELRules: [definition("/managed-cel", evaluation: "ALLOW")],
-            userRules: [FAARule(protectedPathPrefix: "/user")],
-            userCELRules: [definition("/user-cel", evaluation: Self.failsToCompile)]
+            builtinRules: [definition("/builtin", evaluation: "ALLOW")],
+            managedRules: [definition("/managed-cel", evaluation: "ALLOW"), definition("", evaluation: "DENY")],
+            userRules: [translated(FAARule(protectedPathPrefix: "/user")), definition("/user-cel", evaluation: Self.failsToCompile)]
         ))
 
-        #expect(deciding.mutePatterns == ["/builtin", "/user", "/managed-cel", "/user-cel"])
+        #expect(deciding.mutePatterns == ["/builtin", "/managed-cel", "/user", "/user-cel"])
+    }
+
+    // MARK: Reserved built-in IDs
+
+    private func reusing(_ builtin: CELRuleDefinition, appliesPath: String) -> CELRuleDefinition {
+        CELRuleDefinition(
+            id: builtin.id,
+            title: "Not the built-in rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: appliesPath,
+            appliesCondition: nil,
+            evaluation: "ALLOW",
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
+        )
+    }
+
+    @Test("a user rule with a built-in ID is not enforced and is listed")
+    func userRuleWithBuiltinIDIsNotEnforced() throws {
+        let builtin = definition("/protected", title: "Built-in rule", evaluation: "DENY")
+        let user = reusing(builtin, appliesPath: "/elsewhere")
+
+        let deciding = CELDecidingPolicy(sources(builtinRules: [builtin], userRules: [user]))
+
+        #expect(deciding.compileFailures == [CELRuleCompileFailure(
+            ruleID: builtin.id,
+            source: .user,
+            title: "Not the built-in rule",
+            appliesPath: "/elsewhere",
+            errorText: "This ID belongs to a built-in rule.",
+            enforcement: .notEnforced
+        )])
+        #expect(deciding.policy.rules.map(\.source) == [.builtin])
+        #expect(deciding.policy.decide(request(path: "/elsewhere/file")) == .noRuleApplies)
+        #expect(try verdict(of: deciding.policy.decide(request(path: "/protected/file"))).decision == .deny)
+        #expect(deciding.mutePatterns == ["/protected"])
+    }
+
+    @Test("an MDM rule with a built-in ID is not enforced and is listed")
+    func managedRuleWithBuiltinIDIsNotEnforced() throws {
+        let builtin = definition("/protected", title: "Built-in rule", evaluation: "DENY")
+        let managed = reusing(builtin, appliesPath: "/protected")
+
+        let deciding = CELDecidingPolicy(sources(builtinRules: [builtin], managedRules: [managed]))
+
+        #expect(deciding.compileFailures == [CELRuleCompileFailure(
+            ruleID: builtin.id,
+            source: .mdm,
+            title: "Not the built-in rule",
+            appliesPath: "/protected",
+            errorText: "This ID belongs to a built-in rule.",
+            enforcement: .notEnforced
+        )])
+        let verdict = try verdict(of: deciding.policy.decide(request(path: "/protected/file")))
+        #expect(verdict.decision == .deny)
+        #expect(verdict.rule == identity(of: builtin, source: .builtin))
+    }
+
+    @Test("the shipped built-in rules compile with no failure")
+    func shippedBuiltinRulesCompile() {
+        let deciding = CELDecidingPolicy(sources(builtinRules: builtinCELRules))
+
+        #expect(deciding.compileFailures == [])
+        #expect(deciding.policy.rules.map(\.id) == builtinCELRules.map(\.id))
     }
 }
 

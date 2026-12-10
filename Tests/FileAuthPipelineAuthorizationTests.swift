@@ -209,13 +209,7 @@ struct FileAuthPipelineAuthorizationTests {
             authorizationSessionDuration: 300,
             tests: []
         )
-        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [],
-            userCELRules: [authorizationRule]
-        )))
+        let policy = EnforcedPolicy.cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [authorizationRule])), legacyRules: [])
         let responded = DispatchSemaphore(value: 0)
         let response = OSAllocatedUnfairLock(initialState: (allowed: false, cache: true))
 

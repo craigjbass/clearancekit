@@ -101,13 +101,7 @@ struct FileAuthPipelineCELEngineTests {
     }
 
     private func celPolicy(faaRules: [FAARule] = [], managedCELRules: [CELRuleDefinition] = [], userCELRules: [CELRuleDefinition] = []) -> EnforcedPolicy {
-        .cel(CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: managedCELRules,
-            userRules: faaRules,
-            userCELRules: userCELRules
-        )))
+        .cel(CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: managedCELRules, userRules: faaRules.map(FAARuleTranslator.definition(for:)) + userCELRules)), legacyRules: faaRules)
     }
 
     private func event(
@@ -369,14 +363,13 @@ struct FileAuthPipelineCELEngineTests {
             authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration
         )
         let deciding = CELDecidingPolicy(
-            faaRules: [],
             policy: CELPolicy(rules: [rule]),
             compileFailures: [],
             responsibleRead: .never,
             mutePatterns: [Self.celOnlyPath]
         )
 
-        let result = outcome(policy: .cel(deciding)) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
+        let result = outcome(policy: .cel(deciding, legacyRules: [])) { event(path: "\(Self.celOnlyPath)/file", respond: $0) }
 
         #expect(result?.allowed == false)
         #expect(deniedRuleID(result?.decision) == ruleID)

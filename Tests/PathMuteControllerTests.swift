@@ -148,8 +148,8 @@ struct PathMuteControllerTests {
         celController.start(client: celAPI.client, patterns: [])
         faaController.start(client: faaAPI.client, patterns: [])
 
-        celController.updatePolicy(patterns: EnforcedPolicy.make(celOnly, setting: .decides).mutePatterns)
-        faaController.updatePolicy(patterns: EnforcedPolicy.make(faaOnly, setting: .decides).mutePatterns)
+        celController.updatePolicy(patterns: EnforcedPolicy.make(celOnly, legacyRules: [], setting: .decides).mutePatterns)
+        faaController.updatePolicy(patterns: EnforcedPolicy.make(faaOnly, legacyRules: [], setting: .decides).mutePatterns)
 
         #expect(celAPI.mutedEvents(prefix: "/opt/cel-only") == policyEvents)
         #expect(celAPI.muted == faaAPI.muted)
@@ -157,9 +157,10 @@ struct PathMuteControllerTests {
 
     @Test("the CEL engine mute set covers CEL applies paths and deny-all paths, and the current engine mute set covers FAARule paths only")
     func muteSetFollowsEnforcedPolicy() {
+        let protectedRule = FAARule(protectedPathPrefix: "/opt/protected")
         let decidingPolicy = CELDecidingPolicy(sources(
             managedCELRules: [celDefinition(appliesPath: "", evaluation: "DENY")],
-            userRules: [FAARule(protectedPathPrefix: "/opt/protected")],
+            userRules: [protectedRule],
             userCELRules: [
                 celDefinition(appliesPath: "/opt/cel-only", evaluation: "DENY"),
                 celDefinition(appliesPath: "/opt/broken", evaluation: "DENY +"),
@@ -168,8 +169,8 @@ struct PathMuteControllerTests {
         let (celAPI, _, celController) = makeController(listings: [:])
         let (currentAPI, _, currentController) = makeController(listings: [:])
 
-        celController.start(client: celAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, setting: .decides).mutePatterns)
-        currentController.start(client: currentAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, setting: .doesNotDecide).mutePatterns)
+        celController.start(client: celAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, legacyRules: [protectedRule], setting: .decides).mutePatterns)
+        currentController.start(client: currentAPI.client, patterns: EnforcedPolicy.make(decidingPolicy, legacyRules: [protectedRule], setting: .doesNotDecide).mutePatterns)
 
         #expect(Set(celAPI.muted.keys) == [
             MuteTarget(path: "/", kind: .literal),
@@ -193,13 +194,7 @@ struct PathMuteControllerTests {
         userRules: [FAARule] = [],
         userCELRules: [CELRuleDefinition] = []
     ) -> CELPolicySources {
-        CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: managedCELRules,
-            userRules: userRules,
-            userCELRules: userCELRules
-        )
+        CELPolicySources(builtinRules: [], managedRules: managedCELRules, userRules: userRules.map(FAARuleTranslator.definition(for:)) + userCELRules)
     }
 
     private func celDefinition(appliesPath: String, evaluation: String) -> CELRuleDefinition {

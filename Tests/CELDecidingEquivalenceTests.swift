@@ -45,13 +45,7 @@ struct CELDecidingEquivalenceTests {
     @Test("with FAARules only, the mapped CEL decision equals checkFAAPolicy for every scenario")
     func mappedCELDecisionEqualsCheckFAAPolicy() {
         let userRules = FAARuleTranslationEquivalenceTests.handBuiltRules
-        let deciding = CELDecidingPolicy(CELPolicySources(
-            builtinRules: faaPolicy,
-            managedRules: [],
-            managedCELRules: [],
-            userRules: userRules,
-            userCELRules: []
-        ))
+        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: builtinCELRules, managedRules: [], userRules: userRules.map(FAARuleTranslator.definition(for:))))
         var mismatches: [String] = []
         var observedKinds: Set<String> = []
 
@@ -78,13 +72,7 @@ struct CELDecidingEquivalenceTests {
 
     @Test("the decision with a cache scope equals the decision without one for every scenario")
     func decisionWithCacheScopeEqualsDecisionWithout() {
-        let deciding = CELDecidingPolicy(CELPolicySources(
-            builtinRules: faaPolicy,
-            managedRules: [],
-            managedCELRules: [],
-            userRules: FAARuleTranslationEquivalenceTests.handBuiltRules,
-            userCELRules: []
-        ))
+        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: builtinCELRules, managedRules: [], userRules: FAARuleTranslationEquivalenceTests.handBuiltRules.map(FAARuleTranslator.definition(for:))))
         var mismatches: [String] = []
 
         for scenario in FAARuleTranslationEquivalenceTests.scenarios {

@@ -53,7 +53,7 @@ struct ManagedCELRuleParserTests {
     }
 
     private func managedSources(_ definition: CELRuleDefinition) -> CELPolicySources {
-        CELPolicySources(builtinRules: [], managedRules: [], managedCELRules: [definition], userRules: [], userCELRules: [])
+        CELPolicySources(builtinRules: [], managedRules: [definition], userRules: [])
     }
 
     @Test("parses every key")
@@ -68,6 +68,38 @@ struct ManagedCELRuleParserTests {
         #expect(rule?.appliesCondition == "process.team_id == 'apple'")
         #expect(rule?.evaluation == "ALLOW")
         #expect(rule?.authorizationSessionDuration == 120)
+    }
+
+    @Test("absent DoubleStarParentMatching gives allNestedDirectories")
+    func absentDoubleStarParentMatchingGivesAllNestedDirectories() {
+        #expect(parseManagedCELRule(completeDictionary())?.doubleStarParentMatching == .allNestedDirectories)
+    }
+
+    @Test("DoubleStarParentMatching is parsed", arguments: [
+        ("all_nested_directories", DoubleStarParentMatching.allNestedDirectories),
+        ("stop_at_double_star", DoubleStarParentMatching.stopAtDoubleStar),
+    ])
+    func doubleStarParentMatchingIsParsed(name: String, expected: DoubleStarParentMatching) {
+        var dictionary = completeDictionary()
+        dictionary["DoubleStarParentMatching"] = name
+
+        #expect(parseManagedCELRule(dictionary)?.doubleStarParentMatching == expected)
+    }
+
+    @Test("an unknown DoubleStarParentMatching value gives allNestedDirectories", arguments: ["stop_at_doublestar", "", "STOP_AT_DOUBLE_STAR"])
+    func unknownDoubleStarParentMatchingGivesAllNestedDirectories(name: String) {
+        var dictionary = completeDictionary()
+        dictionary["DoubleStarParentMatching"] = name
+
+        #expect(parseManagedCELRule(dictionary)?.doubleStarParentMatching == .allNestedDirectories)
+    }
+
+    @Test("a DoubleStarParentMatching value that is not a string gives allNestedDirectories")
+    func nonStringDoubleStarParentMatchingGivesAllNestedDirectories() {
+        var dictionary = completeDictionary()
+        dictionary["DoubleStarParentMatching"] = 1
+
+        #expect(parseManagedCELRule(dictionary)?.doubleStarParentMatching == .allNestedDirectories)
     }
 
     @Test("skips a dictionary with a missing required key", arguments: ["Title", "AppliesPath", "Evaluate"])

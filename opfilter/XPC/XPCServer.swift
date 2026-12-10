@@ -203,7 +203,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
         decidingPolicyLock.withLock { $0 = decidingPolicy }
         logCompileFailures(decidingPolicy.compileFailures)
         let setting = CELEngineSetting(celEngineDecides: context.policyRepository.celEngineDecides)
-        let policy = EnforcedPolicy.make(decidingPolicy, setting: setting)
+        let policy = EnforcedPolicy.make(decidingPolicy, legacyRules: context.policyRepository.legacyEngineRules(), setting: setting)
         context.adapter.updatePolicy(policy)
         context.celShadowEvaluator.policyChanged(policy.rules)
     }
@@ -604,8 +604,8 @@ final class XPCServer: NSObject, @unchecked Sendable {
                 reply()
                 return
             }
-            let reloadedRules = ManagedPolicyLoader.loadWithSync()
-                .resolved(keeping: context.policyRepository.managedRules())
+            let reloadedFAARules = ManagedPolicyLoader.loadWithSync()
+                .resolved(keeping: context.policyRepository.managedFAARules())
             let reloadedCELRules = ManagedCELRuleLoader.loadWithSync()
                 .resolved(keeping: context.policyRepository.managedCELRules())
             let reloadedAllowlist = ManagedAllowlistLoader.loadWithSync()
@@ -622,7 +622,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             let reloadedCELEngineManagement = ManagedCELEngineDecidesLoader.loadWithSync().profileManagement
 
             context.policyRepository.resync(
-                managedRules: reloadedRules,
+                managedFAARules: reloadedFAARules,
                 managedCELRules: reloadedCELRules,
                 managedAllowlist: reloadedAllowlist,
                 managedQuietList: reloadedQuietList,

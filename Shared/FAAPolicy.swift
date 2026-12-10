@@ -436,6 +436,76 @@ public let faaPolicy: [FAARule] = [
     ),
 ]
 
+// MARK: - Built-in CEL rules
+
+// A WebKit service process opens files for the app that started it, so each
+// built-in rule checks the responsible process of a WebKit service process.
+private let builtinStorageEvaluation = """
+    process.signature in [
+        "apple:com.apple.WebKit.Networking",
+        "apple:com.apple.WebKit.WebContent",
+        "apple:com.apple.WebKit.GPU",
+        "apple:com.apple.WebKit.WebContent.CaptivePortal",
+        "apple:com.apple.WebKit.WebContent.Development",
+        "apple:com.apple.WebKit.WebContent.EnhancedSecurity"
+    ]
+    ? (responsible == null ? DENY
+        : responsible.signature == "\(clearancekitTeamID):\(XPCConstants.serviceName)" ? ALLOW : DENY)
+    : process.signature == "\(clearancekitTeamID):\(XPCConstants.serviceName)" ? ALLOW : DENY
+    """
+
+private let builtinPAMEvaluation = """
+    process.signature in [
+        "apple:com.apple.WebKit.Networking",
+        "apple:com.apple.WebKit.WebContent",
+        "apple:com.apple.WebKit.GPU",
+        "apple:com.apple.WebKit.WebContent.CaptivePortal",
+        "apple:com.apple.WebKit.WebContent.Development",
+        "apple:com.apple.WebKit.WebContent.EnhancedSecurity"
+    ]
+    ? (responsible == null ? DENY
+        : responsible.signature in [
+            "apple:com.apple.installer",
+            "apple:com.apple.SoftwareUpdateAgent",
+            "apple:com.apple.mdmclient",
+            "apple:com.apple.packagekit"
+        ] ? ALLOW : DENY)
+    : process.signature in [
+        "apple:com.apple.installer",
+        "apple:com.apple.SoftwareUpdateAgent",
+        "apple:com.apple.mdmclient",
+        "apple:com.apple.packagekit"
+    ] ? ALLOW : DENY
+    """
+
+/// The built-in rules, in CEL. Each rule keeps the ID of the `faaPolicy` rule
+/// that it replaces. `BuiltinCELRulesEquivalenceTests` proves that each rule
+/// gives the same decisions as the translated `faaPolicy` rule.
+let builtinCELRules: [CELRuleDefinition] = [
+    CELRuleDefinition(
+        id: UUID(uuidString: "5DCEA92F-C4FB-4D5D-9E56-FD36D8F330DF")!,
+        title: "Protect the ClearanceKit policy storage",
+        ruleDescription: "Only the ClearanceKit system extension opens files in the ClearanceKit policy storage folder. Other processes cannot read or change the stored rules.",
+        mitreTechniqueIDs: [],
+        appliesPath: "/Library/Application Support/clearancekit",
+        appliesCondition: nil,
+        evaluation: builtinStorageEvaluation,
+        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+        tests: []
+    ),
+    CELRuleDefinition(
+        id: UUID(uuidString: "A5816D31-EF55-4B7C-AF20-689D7AC3EF1A")!,
+        title: "Protect the PAM configuration",
+        ruleDescription: "Only Apple installer, software update and MDM processes write to /etc/pam.d. A malicious PAM module can read every authentication on the Mac. Reads are not restricted.",
+        mitreTechniqueIDs: [MITRETechniqueID("T1556.003")!],
+        appliesPath: "/etc/pam.d",
+        appliesCondition: "access == WRITE",
+        evaluation: builtinPAMEvaluation,
+        authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+        tests: []
+    ),
+]
+
 // MARK: - Path matching
 
 /// Returns true if `path` falls within the directory described by `pattern`.

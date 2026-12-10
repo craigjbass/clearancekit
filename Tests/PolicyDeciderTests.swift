@@ -71,14 +71,8 @@ struct PolicyDeciderTests {
 
     private func denyingPolicies() -> [EnforcedPolicy] {
         let rule = FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: ["/usr/bin/allowed"])
-        let decidingPolicy = CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [rule],
-            userCELRules: []
-        ))
-        return [.currentEngine([rule]), .cel(decidingPolicy)]
+        let decidingPolicy = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [rule].map(FAARuleTranslator.definition(for:))))
+        return [.currentEngine([rule]), .cel(decidingPolicy, legacyRules: [rule])]
     }
 
     private func isGloballyAllowedDecision(_ decision: PolicyDecision) -> Bool {
@@ -89,15 +83,9 @@ struct PolicyDeciderTests {
     @Test("with FAARules only, the CEL engine gives the same decision as the current engine for every scenario")
     func celEngineEqualsCurrentEngine() {
         let userRules = FAARuleTranslationEquivalenceTests.handBuiltRules
-        let decidingPolicy = CELDecidingPolicy(CELPolicySources(
-            builtinRules: faaPolicy,
-            managedRules: [],
-            managedCELRules: [],
-            userRules: userRules,
-            userCELRules: []
-        ))
+        let decidingPolicy = CELDecidingPolicy(CELPolicySources(builtinRules: builtinCELRules, managedRules: [], userRules: userRules.map(FAARuleTranslator.definition(for:))))
         let currentEngine = EnforcedPolicy.currentEngine(faaPolicy + userRules)
-        let celEngine = EnforcedPolicy.cel(decidingPolicy)
+        let celEngine = EnforcedPolicy.cel(decidingPolicy, legacyRules: faaPolicy + userRules)
         var mismatches: [String] = []
         var observedKinds: Set<String> = []
 
@@ -144,14 +132,8 @@ struct PolicyDeciderTests {
 
     private func allowingPolicies() -> (currentEngine: EnforcedPolicy, cel: EnforcedPolicy) {
         let rule = FAARule(protectedPathPrefix: "/protected", allowedProcessPaths: [Self.stranger.processPath])
-        let decidingPolicy = CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [rule],
-            userCELRules: []
-        ))
-        return (.currentEngine([rule]), .cel(decidingPolicy))
+        let decidingPolicy = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [rule].map(FAARuleTranslator.definition(for:))))
+        return (.currentEngine([rule]), .cel(decidingPolicy, legacyRules: [rule]))
     }
 
     @Test("the current engine is never cacheable")

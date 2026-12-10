@@ -59,7 +59,7 @@ enum PolicyDecider {
                 accessKind: query.accessKind
             )
             return PolicyOutcome(decision: decision, ruleAllowCacheability: .notCacheable)
-        case .cel(let deciding):
+        case .cel(let deciding, _):
             let cacheableDecision = deciding.policy.decide(CELEventBinding.request(for: query), cacheScope: query.allowCacheScope)
             return PolicyOutcome(
                 decision: CELPolicyDecisionMapping.policyDecision(cacheableDecision.decision),

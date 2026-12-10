@@ -99,6 +99,10 @@ private enum MissingFeatureFlagValue {
 }
 
 private extension PolicyRepository.State {
+    var managedRules: [CELRuleDefinition] {
+        managedFAARules.map(FAARuleTranslator.definition(for:)) + managedCELRules
+    }
+
     var hasPendingSignatureIssue: Bool {
         pendingSuspectUserRules != nil
             || pendingSuspectUserAllowlist != nil
@@ -216,11 +220,14 @@ enum CELRuleSaveResult: Equatable {
     case ruleNotFound
     case rejected(CELRuleCompileError)
     case invalidAuthorizationSessionDuration
+    case reservedRuleID
 }
 
 final class PolicyRepository: @unchecked Sendable {
     fileprivate struct State {
-        var managedRules: [FAARule] = []
+        // The FAAPolicy rules as parsed. Only the old engine and the app's
+        // managed FAARule list read them, until the old engine is removed (#207).
+        var managedFAARules: [FAARule] = []
         var userRules: [FAARule] = []
         var managedCELRules: [CELRuleDefinition] = []
         var userCELRules: [CELRuleDefinition] = []
@@ -261,7 +268,7 @@ final class PolicyRepository: @unchecked Sendable {
 
     init(
         database: PolicyDatabaseProtocol,
-        managedRules: [FAARule] = [],
+        managedFAARules: [FAARule] = [],
         managedCELRules: [CELRuleDefinition] = [],
         managedAllowlist: [AllowlistEntry] = [],
         managedQuietList: [QuietListEntry] = [],
@@ -273,7 +280,7 @@ final class PolicyRepository: @unchecked Sendable {
         managedCELEngineManagement: CELEngineManagement = .userSetting
     ) {
         var initialState = State()
-        initialState.managedRules = managedRules
+        initialState.managedFAARules = managedFAARules
         initialState.managedCELRules = managedCELRules
         initialState.managedAllowlist = managedAllowlist
         initialState.managedQuietList = managedQuietList
@@ -322,7 +329,7 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Resync
 
     func resync(
-        managedRules: [FAARule],
+        managedFAARules: [FAARule],
         managedCELRules: [CELRuleDefinition],
         managedAllowlist: [AllowlistEntry],
         managedQuietList: [QuietListEntry],
@@ -334,7 +341,7 @@ final class PolicyRepository: @unchecked Sendable {
         managedCELEngineManagement: CELEngineManagement
     ) {
         storage.withLock {
-            $0.managedRules = managedRules
+            $0.managedFAARules = managedFAARules
             $0.managedCELRules = managedCELRules
             $0.managedAllowlist = managedAllowlist
             $0.managedQuietList = managedQuietList
@@ -360,16 +367,32 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Merged views
 
+    /// The managed rules keep the order of the old engine: the `FAAPolicy`
+    /// rules come before the `CELRules` rules. The user FAARules come before
+    /// the user CEL rules for the same reason.
     func policySources() -> CELPolicySources {
         storage.withLock { state in
             CELPolicySources(
-                builtinRules: faaPolicy,
+                builtinRules: builtinCELRules,
                 managedRules: state.managedRules,
-                managedCELRules: state.managedCELRules,
-                userRules: state.userRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown),
-                userCELRules: state.userCELRules + (state.pendingSuspectUserCELRules ?? []).map(\.lockedDown)
+                userRules: (state.userRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown)).map(FAARuleTranslator.definition(for:))
+                    + state.userCELRules + (state.pendingSuspectUserCELRules ?? []).map(\.lockedDown)
             )
         }
+    }
+
+    /// The FAARules of the old engine, in the order of the old engine. Only
+    /// `EnforcedPolicy` and the CEL shadow evaluator read them, until the old
+    /// engine is removed (#207).
+    func legacyEngineRules() -> [FAARule] {
+        storage.withLock { state in
+            faaPolicy + state.managedFAARules + state.userRules + (state.pendingSuspectUserRules ?? []).map(\.lockedDown)
+        }
+    }
+
+    /// True when the `FAAPolicy` managed preference key holds at least one rule.
+    var usesDeprecatedFAAPolicyKey: Bool {
+        storage.withLock { !$0.managedFAARules.isEmpty }
     }
 
     func mergedAllowlist() -> [AllowlistEntry] {
@@ -402,8 +425,8 @@ final class PolicyRepository: @unchecked Sendable {
         storage.withLock { $0.managedQuietList }
     }
 
-    func managedRules() -> [FAARule] {
-        storage.withLock { $0.managedRules }
+    func managedFAARules() -> [FAARule] {
+        storage.withLock { $0.managedFAARules }
     }
 
     func managedAllowlist() -> [AllowlistEntry] {
@@ -485,6 +508,11 @@ final class PolicyRepository: @unchecked Sendable {
         storage.withLock { $0.managedCELRules }
     }
 
+    /// The `FAAPolicy` rules as CEL definitions, then the `CELRules` rules.
+    func managedRules() -> [CELRuleDefinition] {
+        storage.withLock { $0.managedRules }
+    }
+
     func addCELRule(_ definition: CELRuleDefinition) -> CELRuleSaveResult {
         if let rejection = Self.rejection(of: definition) { return rejection }
         persistenceLock.lock()
@@ -533,6 +561,10 @@ final class PolicyRepository: @unchecked Sendable {
     /// The database encodes the session duration as JSON, which has no
     /// value for infinity or NaN, so such a definition must never reach a save.
     private static func rejection(of definition: CELRuleDefinition) -> CELRuleSaveResult? {
+        guard !builtinCELRules.contains(where: { $0.id == definition.id }) else {
+            logger.error("PolicyRepository: CEL rule \(definition.id.uuidString, privacy: .public) uses the ID of a built-in rule")
+            return .reservedRuleID
+        }
         let duration = definition.authorizationSessionDuration
         guard duration.isFinite && duration > 0 else {
             logger.error("PolicyRepository: CEL rule \(definition.id.uuidString, privacy: .public) has a session duration that is not finite or not above zero")
@@ -919,7 +951,7 @@ final class PolicyRepository: @unchecked Sendable {
     // MARK: - Encoded views for broadcasting
 
     func encodedManagedRules() -> NSData {
-        let rules = storage.withLock { $0.managedRules }
+        let rules = storage.withLock { $0.managedFAARules }
         guard let data = try? JSONEncoder().encode(rules) else {
             fatalError("PolicyRepository: Failed to encode managed rules — this is a bug")
         }

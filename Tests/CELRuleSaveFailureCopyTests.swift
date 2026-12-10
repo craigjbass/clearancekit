@@ -17,9 +17,14 @@ struct CELRuleSaveFailureCopyTests {
         #expect(failure.localizedDescription == "The system extension could not compile this rule, so it was not saved. evaluate: unknown name")
     }
 
+    @Test("a reserved rule ID names the built-in rule")
+    func reservedRuleIDNamesBuiltinRule() {
+        #expect(CELRuleSaveFailure.reservedRuleID.localizedDescription == "This ID belongs to a built-in rule.")
+    }
+
     @Test("every save failure has its own description")
     func everyFailureHasDescription() {
-        let failures: [CELRuleSaveFailure] = [.duplicateID, .ruleNotFound, .invalidPayload, .notConfigured, .rejected(field: "f", message: "m")]
+        let failures: [CELRuleSaveFailure] = [.duplicateID, .ruleNotFound, .invalidPayload, .notConfigured, .reservedRuleID, .rejected(field: "f", message: "m")]
 
         let descriptions = Set(failures.map(\.localizedDescription))
 

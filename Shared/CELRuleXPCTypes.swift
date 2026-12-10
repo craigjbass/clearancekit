@@ -15,6 +15,7 @@ public enum CELRuleSaveOutcomeKind: String {
     case invalidPayload
     case rejected
     case notConfigured
+    case reservedRuleID
 }
 
 @objc(CELRuleSaveOutcome)
@@ -110,6 +111,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         static let compileFailuresData = "compileFailuresData"
         static let celEngineDecides = "celEngineDecides"
         static let celEngineManagement = "celEngineManagement"
+        static let usesDeprecatedFAAPolicyKey = "usesDeprecatedFAAPolicyKey"
         static let readiness = "readiness"
     }
 
@@ -118,6 +120,8 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
     public let compileFailuresData: Data
     public let celEngineDecides: Bool
     public let celEngineManagement: CELEngineManagement
+    /// True when the `FAAPolicy` managed preference key holds at least one rule.
+    public let usesDeprecatedFAAPolicyKey: Bool
     public let readiness: CELRuleListReadiness
 
     public init(
@@ -126,6 +130,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         compileFailuresData: Data,
         celEngineDecides: Bool,
         celEngineManagement: CELEngineManagement,
+        usesDeprecatedFAAPolicyKey: Bool,
         readiness: CELRuleListReadiness
     ) {
         self.userRulesData = userRulesData
@@ -133,6 +138,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         self.compileFailuresData = compileFailuresData
         self.celEngineDecides = celEngineDecides
         self.celEngineManagement = celEngineManagement
+        self.usesDeprecatedFAAPolicyKey = usesDeprecatedFAAPolicyKey
         self.readiness = readiness
         super.init()
     }
@@ -146,6 +152,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         compileFailures: [CELRuleCompileFailure],
         celEngineDecides: Bool,
         celEngineManagement: CELEngineManagement,
+        usesDeprecatedFAAPolicyKey: Bool,
         droppingUnencodableRule: (UUID) -> Void
     ) {
         self.init(
@@ -154,6 +161,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
             compileFailuresData: CELRuleJSONArray.encoded(compileFailures, ruleID: \.ruleID, droppingUnencodable: droppingUnencodableRule),
             celEngineDecides: celEngineDecides,
             celEngineManagement: celEngineManagement,
+            usesDeprecatedFAAPolicyKey: usesDeprecatedFAAPolicyKey,
             readiness: .configured
         )
     }
@@ -174,6 +182,10 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         self.compileFailuresData = compileFailuresData
         self.celEngineDecides = coder.decodeBool(forKey: Key.celEngineDecides)
         self.celEngineManagement = celEngineManagement
+        // AR-16: an older opfilter sends no deprecation key. An older opfilter
+        // reads FAAPolicy as the current key, so it shows no notice.
+        self.usesDeprecatedFAAPolicyKey = coder.containsValue(forKey: Key.usesDeprecatedFAAPolicyKey)
+            && coder.decodeBool(forKey: Key.usesDeprecatedFAAPolicyKey)
         self.readiness = readiness
         super.init()
     }
@@ -184,6 +196,7 @@ public final class CELRuleListState: NSObject, NSSecureCoding, @unchecked Sendab
         coder.encode(compileFailuresData as NSData, forKey: Key.compileFailuresData)
         coder.encode(celEngineDecides, forKey: Key.celEngineDecides)
         coder.encode(celEngineManagement.rawValue as NSString, forKey: Key.celEngineManagement)
+        coder.encode(usesDeprecatedFAAPolicyKey, forKey: Key.usesDeprecatedFAAPolicyKey)
         coder.encode(readiness.rawValue as NSString, forKey: Key.readiness)
     }
 

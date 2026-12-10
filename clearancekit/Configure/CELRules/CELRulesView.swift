@@ -28,6 +28,7 @@ struct CELRulesView: View {
         VStack(spacing: 0) {
             toolbar
             Divider()
+            deprecatedFAAPolicyKeyNotice
             availabilityContent
         }
         .sheet(item: $editorSession) { session in
@@ -64,6 +65,18 @@ struct CELRulesView: View {
         }
         .padding()
         .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    @ViewBuilder
+    private var deprecatedFAAPolicyKeyNotice: some View {
+        if xpcClient.celRuleListAvailability == .received && xpcClient.usesDeprecatedFAAPolicyKey {
+            Label("The FAAPolicy managed preference key is deprecated and will be removed in a later version. Move these rules to the CELRules key.", systemImage: "exclamationmark.triangle")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            Divider()
+        }
     }
 
     @ViewBuilder

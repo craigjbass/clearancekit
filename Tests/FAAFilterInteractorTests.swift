@@ -517,21 +517,16 @@ struct FAAFilterInteractorPolicyGenerationTests {
         let harness = makeFAAInteractor(processTree: FakeProcessTree())
         defer { harness.pipeline.stop() }
         let rule = FAARule(protectedPathPrefix: "/updated")
-        let deciding = CELDecidingPolicy(CELPolicySources(
-            builtinRules: [],
-            managedRules: [],
-            managedCELRules: [],
-            userRules: [rule],
-            userCELRules: []
-        ))
+        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: [], managedRules: [], userRules: [rule].map(FAARuleTranslator.definition(for:))))
 
-        harness.interactor.updatePolicy(.cel(deciding))
+        harness.interactor.updatePolicy(.cel(deciding, legacyRules: [rule]))
 
-        guard case .cel(let stored) = harness.interactor.currentPolicy() else {
+        guard case .cel(let stored, let legacyRules) = harness.interactor.currentPolicy() else {
             Issue.record("expected the CEL policy")
             return
         }
-        #expect(stored.faaRules == [rule])
+        #expect(stored.policy.rules.map(\.id) == [rule.id])
+        #expect(legacyRules == [rule])
     }
 
     @Test("an allowlist update changes the policy generation")

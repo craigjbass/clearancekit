@@ -23,6 +23,15 @@ struct CELRuleSaveOutcomeMappingTests {
         #expect(CELRuleSaveOutcome(saveResult: .duplicateID).kind == .duplicateID)
     }
 
+    @Test("a reserved rule ID maps to reservedRuleID")
+    func reservedRuleIDMapsToReservedRuleID() {
+        let outcome = CELRuleSaveOutcome(saveResult: .reservedRuleID)
+
+        #expect(outcome.kind == .reservedRuleID)
+        #expect(outcome.field == nil)
+        #expect(outcome.errorText == nil)
+    }
+
     @Test("an unknown rule maps to ruleNotFound")
     func ruleNotFoundMapsToRuleNotFound() {
         #expect(CELRuleSaveOutcome(saveResult: .ruleNotFound).kind == .ruleNotFound)
@@ -77,6 +86,7 @@ struct CELRuleSaveOutcomeMappingTests {
         #expect(throws: CELRuleSaveFailure.ruleNotFound) { try CELRuleSaveOutcome(kind: .ruleNotFound).requireSaved() }
         #expect(throws: CELRuleSaveFailure.invalidPayload) { try CELRuleSaveOutcome(kind: .invalidPayload).requireSaved() }
         #expect(throws: CELRuleSaveFailure.notConfigured) { try CELRuleSaveOutcome(kind: .notConfigured).requireSaved() }
+        #expect(throws: CELRuleSaveFailure.reservedRuleID) { try CELRuleSaveOutcome(kind: .reservedRuleID).requireSaved() }
     }
 
     @Test("a rejection throws the field and the message in the app")

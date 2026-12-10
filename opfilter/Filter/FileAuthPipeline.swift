@@ -419,7 +419,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         switch policy {
         case .currentEngine(let rules):
             return rules.contains { $0.checksResponsibleProcess(of: process) }
-        case .cel(let deciding):
+        case .cel(let deciding, _):
             return deciding.readsResponsible(for: CELEventBinding.celProcessFacts(of: process))
         }
     }

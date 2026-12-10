@@ -156,7 +156,7 @@ final class CELShadowEvaluator: @unchecked Sendable {
         let event = submission.event
         let faaClassification = classifyPaths(event.path, secondaryPath: event.secondaryPath, reach: event.reach, rules: submission.policy.rules)
         guard case .noRuleApplies = faaClassification else { return .faaRule }
-        guard case .cel(let deciding) = submission.policy else { return .noRule }
+        guard case .cel(let deciding, _) = submission.policy else { return .noRule }
         let celClassification = deciding.classify(path: event.path, secondaryPath: event.secondaryPath, reach: event.reach)
         guard case .noRuleApplies = celClassification else { return .celRuleOnly }
         return .noRule
