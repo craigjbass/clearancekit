@@ -5,16 +5,12 @@
 
 import Foundation
 
-/// The read-only CEL form of an `FAARule` for "View as JSON". Existing rules
-/// have no title, so the path pattern is the title.
+/// The note that the read-only rule view shows for a rule in the `**`
+/// compatibility mode.
 enum TranslatedRuleDisplay {
     private static let legacyDoubleStarNote = "Moves of directories below `**` are not checked (legacy rule)."
 
-    static func definition(for rule: FAARule) -> CELRuleDefinition {
-        FAARuleTranslator.definition(for: rule)
-    }
-
-    static func legacyNote(for rule: FAARule) -> String? {
-        rule.usesDoubleStarCompatibilityMode ? legacyDoubleStarNote : nil
+    static func legacyNote(for definition: CELRuleDefinition) -> String? {
+        definition.usesDoubleStarCompatibilityMode ? legacyDoubleStarNote : nil
     }
 }

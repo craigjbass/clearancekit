@@ -39,15 +39,19 @@ struct XPCClientPushDeliveryTests {
         }
     }
 
-    @Test("a user rules push reaches the attached policy store")
-    func userRulesPushReachesPolicyStore() async throws {
+    // AR-16: an older opfilter still pushes FAA rule lists. The app reads rules
+    // only from the CEL rule stream, so these pushes change nothing.
+    @Test("an FAA user rules push and an FAA managed rules push leave the policy store unchanged")
+    func faaRulePushesLeavePolicyStoreUnchanged() async throws {
         let rule = FAARule(protectedPathPrefix: "/protected/path")
         let pushedRules = try JSONEncoder().encode([rule]) as NSData
 
         client.userRulesUpdated(pushedRules)
-        await yieldUntil { !receivers.policyStore.userRules.isEmpty }
+        client.managedRulesUpdated(pushedRules)
+        await yieldUntil { !receivers.policyStore.userRules.isEmpty || !receivers.policyStore.managedRules.isEmpty }
 
-        #expect(receivers.policyStore.userRules == [rule])
+        #expect(receivers.policyStore.userRules.isEmpty)
+        #expect(receivers.policyStore.managedRules.isEmpty)
     }
 
     @Test("an MCP quiet list tools push reaches the attached store")

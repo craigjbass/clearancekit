@@ -25,7 +25,7 @@ let onePassword8Preset = AppPreset(
             protectedPathPrefix: "/Users/*/Library/Group Containers/2BUA8C4S2C.com.agilebits",
             allowedSignatures: onePasswordSignatures
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     isExperimental: true
 )
 
@@ -45,6 +45,6 @@ let onePassword7Preset = AppPreset(
             protectedPathPrefix: "/Users/*/Library/Group Containers/2BUA8C4S2C.com.agilebits.onepassword4-helper",
             allowedSignatures: onePasswordSignatures
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     isExperimental: true
 )

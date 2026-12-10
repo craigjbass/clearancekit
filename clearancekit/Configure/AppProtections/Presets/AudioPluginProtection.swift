@@ -35,7 +35,7 @@ let audioPluginProtectionPreset = AppPreset(
             ],
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "waveform.slash",
     isExperimental: true
 )

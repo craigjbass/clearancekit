@@ -35,5 +35,5 @@ let contactsPreset = AppPreset(
                 apple("com.apple.AddressBook"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

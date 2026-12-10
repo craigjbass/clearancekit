@@ -13,11 +13,11 @@ struct AppPreset: Identifiable {
     let appName: String
     let appBundlePath: String?
     let description: String
-    let rules: [FAARule]
+    let rules: [CELRuleDefinition]
     let symbolName: String?
     let isExperimental: Bool
 
-    init(id: String, appName: String, appBundlePath: String? = nil, description: String, rules: [FAARule], symbolName: String? = nil, isExperimental: Bool = false) {
+    init(id: String, appName: String, appBundlePath: String? = nil, description: String, rules: [CELRuleDefinition], symbolName: String? = nil, isExperimental: Bool = false) {
         self.id = id
         self.appName = appName
         self.appBundlePath = appBundlePath
@@ -52,20 +52,20 @@ struct AppPreset: Identifiable {
         return img
     }
 
-    enum EnabledState {
+    enum EnabledState: Equatable {
         case enabled
         case partiallyEnabled
         case disabled
     }
 
-    func enabledState(in userRules: [FAARule]) -> EnabledState {
+    func enabledState(in userRules: [CELRuleDefinition]) -> EnabledState {
         let matchCount = rules.filter { preset in userRules.contains { $0.id == preset.id } }.count
         if matchCount == rules.count { return .enabled }
         if matchCount > 0 { return .partiallyEnabled }
         return .disabled
     }
 
-    func hasDrifted(in userRules: [FAARule]) -> Bool {
+    func hasDrifted(in userRules: [CELRuleDefinition]) -> Bool {
         guard enabledState(in: userRules) == .enabled else { return false }
         return rules.contains { presetRule in
             guard let applied = userRules.first(where: { $0.id == presetRule.id }) else { return false }

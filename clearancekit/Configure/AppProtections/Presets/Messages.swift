@@ -45,5 +45,5 @@ let messagesPreset = AppPreset(
             protectedPathPrefix: "/Users/*/Library/Messages",
             allowedSignatures: messagesCoreSignatures + messagesSpotlightSignatures + messagesQuickLookSignatures + messagesMediaSignatures
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

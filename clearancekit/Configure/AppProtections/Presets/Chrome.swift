@@ -52,5 +52,5 @@ let chromePreset = AppPreset(
                 sig("EQHXZ8M8AV", "com.google.Chrome"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

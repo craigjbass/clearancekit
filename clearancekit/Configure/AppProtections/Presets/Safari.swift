@@ -58,5 +58,5 @@ let safariPreset = AppPreset(
             protectedPathPrefix: "/Users/*/Library/Cookies/Cookies.binarycookies",
             allowedSignatures: safariSignatures + [apple("com.apple.Passwords")]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

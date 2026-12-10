@@ -21,15 +21,11 @@ private enum ClearanceKitExportStep: Int, ExportStep {
 }
 
 struct ClearanceKitExportView: View {
-    @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var protectionStore: AppProtectionStore
     @EnvironmentObject private var jailStore: JailStore
     @EnvironmentObject private var allowlistStore: AllowlistStore
 
     // Policy step toggles
-    @State private var includeUserRules          = true
-    @State private var includeManagedRules        = false
-    @State private var includeBaselineRules       = false
     @State private var includeUserProtections     = true
     @State private var includeManagedProtections  = false
 
@@ -67,12 +63,6 @@ struct ClearanceKitExportView: View {
     // Step 1 — Policy rules and App Protections
     private var policyStep: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("Policy Rules")
-            sourceRow(label: "User Rules",            count: policyStore.userRules.count,           isOn: $includeUserRules)
-            Divider().padding(.leading)
-            sourceRow(label: "Managed Profile Rules", count: policyStore.managedRules.count,        isOn: $includeManagedRules)
-            Divider().padding(.leading)
-            sourceRow(label: "Baseline Rules",        count: policyStore.baselineRules.count,       isOn: $includeBaselineRules)
             sectionHeader("App Protections")
             sourceRow(label: "User Protections",      count: protectionStore.protections.count,     isOn: $includeUserProtections)
             Divider().padding(.leading)
@@ -109,7 +99,6 @@ struct ClearanceKitExportView: View {
                         .font(.headline)
                 }
 
-                reviewRow(label: "Policy Rules",    count: exportedRules.count,           icon: "shield")
                 reviewRow(label: "App Protections", count: exportedProtections.count,      icon: "lock.app.dashed")
                 reviewRow(label: "Jail Rules",       count: exportedJailRules.count,       icon: "lock.rectangle.on.rectangle")
                 reviewRow(label: "Allowlist",                 count: exportedAllowlistEntries.count,         icon: "checkmark.shield")
@@ -208,14 +197,6 @@ struct ClearanceKitExportView: View {
 
     // MARK: - Derived export sets
 
-    private var exportedRules: [FAARule] {
-        var rules: [FAARule] = []
-        if includeUserRules     { rules += policyStore.userRules }
-        if includeManagedRules  { rules += policyStore.managedRules }
-        if includeBaselineRules { rules += policyStore.baselineRules }
-        return rules
-    }
-
     private var exportedProtections: [AppProtection] {
         var protections: [AppProtection] = []
         if includeUserProtections    { protections += protectionStore.protections }
@@ -239,16 +220,14 @@ struct ClearanceKitExportView: View {
     }
 
     private var totalItems: Int {
-        exportedRules.count + exportedProtections.count + exportedJailRules.count
+        exportedProtections.count + exportedJailRules.count
             + exportedAllowlistEntries.count + exportedAncestorAllowlistEntries.count
     }
 
-    /// Number of exported AppProtections that reference at least one ruleID not present in exportedRules.
+    /// Number of exported AppProtections that reference at least one rule. No rule is exported
+    /// until the export writes CEL rules (#207 Task 5b), so each of these references a missing rule.
     private var detachedProtectionCount: Int {
-        let exportedRuleIDs = Set(exportedRules.map(\.id))
-        return exportedProtections.filter { protection in
-            protection.ruleIDs.contains { !exportedRuleIDs.contains($0) }
-        }.count
+        exportedProtections.filter { !$0.ruleIDs.isEmpty }.count
     }
 
     // MARK: - Navigation
@@ -282,7 +261,7 @@ struct ClearanceKitExportView: View {
 
         do {
             let data = try ClearanceKitMobileconfigExporter.export(
-                rules: exportedRules,
+                rules: [],
                 protections: exportedProtections,
                 jailRules: exportedJailRules,
                 allowlistEntries: exportedAllowlistEntries,

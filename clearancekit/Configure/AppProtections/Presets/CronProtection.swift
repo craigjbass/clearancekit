@@ -25,7 +25,7 @@ let cronProtectionPreset = AppPreset(
             allowedSignatures: [apple("com.apple.cron")],
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "clock.badge.xmark",
     isExperimental: true
 )

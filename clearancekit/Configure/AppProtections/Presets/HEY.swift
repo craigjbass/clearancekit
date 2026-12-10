@@ -23,5 +23,5 @@ let heyPreset = AppPreset(
                 sig("473F8PJA84", "com.hey.app.desktop"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

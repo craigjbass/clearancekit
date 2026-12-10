@@ -7,18 +7,16 @@ import SwiftUI
 
 struct CELShadowView: View {
     @EnvironmentObject private var xpcClient: XPCClient
-    @EnvironmentObject private var policyStore: PolicyStore
     @State private var selectedMismatchID: UUID? = nil
 
     private var groups: [CELShadowRuleGroup] {
         CELShadowMismatchGrouping.groups(xpcClient.celShadowMismatches)
     }
 
+    // The app holds user, managed and preset rules as CEL rules, so only the
+    // built-in FAA rules have an original FAA form to show. Task 6 removes this view.
     private var knownRules: [FAARule] {
-        policyStore.baselineRules
-            + policyStore.managedRules
-            + policyStore.userRules
-            + builtInPresets.flatMap(\.rules)
+        faaPolicy
     }
 
     var body: some View {

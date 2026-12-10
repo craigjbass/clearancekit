@@ -16,33 +16,25 @@ private enum ProcessPickerTarget: Identifiable, Hashable {
     var id: Self { self }
 }
 
+/// The form for a new rule. The form builds an `FAARule` draft and saves its
+/// CEL translation. A saved rule opens in the CEL editor when it is edited.
 struct RuleEditView: View {
-    private let existingID: UUID?
+    private let ruleID = UUID()
     @State private var draft: DraftRule
     @State private var processPicker: ProcessPickerTarget?
     @StateObject private var riskGate = AllowRiskGate()
     private let isSaving: Bool
-    let onSave: (FAARule) -> Void
+    let onSave: (CELRuleDefinition) -> Void
     let onCancel: () -> Void
 
-    init(editing rule: FAARule, isSaving: Bool, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
-        self.existingID = rule.id
-        self._draft = State(initialValue: DraftRule(from: rule))
-        self.isSaving = isSaving
-        self.onSave = onSave
-        self.onCancel = onCancel
-    }
-
-    init(isSaving: Bool, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
-        self.existingID = nil
+    init(isSaving: Bool, onSave: @escaping (CELRuleDefinition) -> Void, onCancel: @escaping () -> Void) {
         self._draft = State(initialValue: DraftRule())
         self.isSaving = isSaving
         self.onSave = onSave
         self.onCancel = onCancel
     }
 
-    init(prefilledFrom process: RunningProcessInfo, isSaving: Bool, onSave: @escaping (FAARule) -> Void, onCancel: @escaping () -> Void) {
-        self.existingID = nil
+    init(prefilledFrom process: RunningProcessInfo, isSaving: Bool, onSave: @escaping (CELRuleDefinition) -> Void, onCancel: @escaping () -> Void) {
         let effectiveTeamID = process.teamID.isEmpty ? appleTeamID : process.teamID
         let sig = "\(effectiveTeamID):\(process.signingID.isEmpty ? "*" : process.signingID)"
         var draft = DraftRule()
@@ -59,7 +51,7 @@ struct RuleEditView: View {
     }
 
     private var hasWildcardResponsibleProcessCheck: Bool {
-        draft.toRule(preservingID: existingID).responsibleProcessChecks.contains(where: \.containsWildcard)
+        draft.toRule(id: ruleID).responsibleProcessChecks.contains(where: \.containsWildcard)
     }
 
     var body: some View {
@@ -164,9 +156,9 @@ struct RuleEditView: View {
                 Button("Cancel", action: onCancel)
                 Spacer()
                 Button("Save") {
-                    let rule = draft.toRule(preservingID: existingID)
+                    let rule = draft.toRule(id: ruleID)
                     riskGate.submit([RiskReviewItem(label: rule.protectedPathPrefix, risk: allowRisk(for: rule))]) {
-                        onSave(rule)
+                        onSave(FAARuleTranslator.definition(for: rule))
                     }
                 }
                 .disabled(!isValid || isSaving)
@@ -211,7 +203,7 @@ struct RuleEditView: View {
             Label("Wildcard entries are not allowed here. List each process by team ID and signing ID.", systemImage: "xmark.octagon.fill")
                 .foregroundStyle(.red)
         }
-        switch allowRisk(for: draft.toRule(preservingID: existingID)) {
+        switch allowRisk(for: draft.toRule(id: ruleID)) {
         case .webKitService:
             AllowRiskBadge(risk: .webKitService)
         case .broadResponsibleProcessCheck:
@@ -271,24 +263,7 @@ private struct DraftRule {
     var authorizationSessionDuration: TimeInterval = 300
     var doubleStarParentMatching: DoubleStarParentMatching = .allNestedDirectories
 
-    init() {}
-
-    init(from rule: FAARule) {
-        self.protectedPathPrefix = rule.protectedPathPrefix
-        self.allowedProcessPaths = rule.allowedProcessPaths
-        self.allowedSignatures = rule.allowedSignatures.map(\.description)
-        self.allowedAncestorProcessPaths = rule.allowedAncestorProcessPaths
-        self.allowedAncestorSignatures = rule.allowedAncestorSignatures.map(\.description)
-        self.enforceOnWriteOnly = rule.enforceOnWriteOnly
-        self.requireValidSigning = rule.requireValidSigning
-        self.authorizedSignatures = rule.authorizedSignatures.map(\.description)
-        self.responsibleProcessChecks = rule.responsibleProcessChecks.map(\.description)
-        self.requiresAuthorization = rule.requiresAuthorization
-        self.authorizationSessionDuration = rule.authorizationSessionDuration
-        self.doubleStarParentMatching = rule.doubleStarParentMatching
-    }
-
-    func toRule(preservingID id: UUID?) -> FAARule {
+    func toRule(id: UUID) -> FAARule {
         let trimmed: (String) -> String = { $0.trimmingCharacters(in: .whitespaces) }
         let nonEmpty: ([String]) -> [String] = { $0.map(trimmed).filter { !$0.isEmpty } }
         let parseSignature: (String) -> ProcessSignature? = { s in
@@ -299,7 +274,7 @@ private struct DraftRule {
             )
         }
         return FAARule(
-            id: id ?? UUID(),
+            id: id,
             protectedPathPrefix: trimmed(protectedPathPrefix),
             allowedProcessPaths: nonEmpty(allowedProcessPaths),
             allowedSignatures: nonEmpty(allowedSignatures).compactMap(parseSignature),

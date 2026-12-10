@@ -6,11 +6,6 @@
 import Foundation
 import Combine
 
-/// View-layer cache of the active policy.
-///
-/// The opfilter service (running as root) is the authoritative store. This class
-/// holds a local copy pushed down via XPC and forwards all mutations up to opfilter.
-/// There is no local disk I/O — opfilter owns persistence.
 /// The result of `PolicyStore.update(_:)`.
 enum RuleUpdateOutcome: Equatable {
     case updated
@@ -18,136 +13,146 @@ enum RuleUpdateOutcome: Equatable {
     case ruleNotFound
 }
 
+/// The app copy of the CEL rules. opfilter owns the rules: this store holds
+/// the lists from the CEL rule stream and sends every change to opfilter.
+/// A list changes only when opfilter pushes the next state.
 @MainActor
 final class PolicyStore: ObservableObject {
-    /// Compile-time baseline rules. These are enforced by opfilter first and
-    /// cannot be modified through the GUI.
-    @Published private(set) var baselineRules: [FAARule] = faaPolicy
-
-    /// Rules delivered via MDM or a .mobileconfig profile. Read-only in the GUI;
-    /// the authoritative snapshot is pushed by opfilter via `receivedManagedRules(_:)`.
-    @Published private(set) var managedRules: [FAARule] = []
-
-    /// User-configurable rules managed by opfilter. Mutations are sent over XPC;
-    /// the authoritative snapshot is pushed back via `receivedUserRules(_:)`.
-    @Published private(set) var userRules: [FAARule] = []
-    @Published private(set) var userRulesPushState: PushedListState = .awaitingFirstPush
-
-    func doubleStarCompatibilityRuleCount(builtInPresetRules: [FAARule]) -> Int {
-        countDoubleStarCompatibilityRules(in: baselineRules + managedRules + userRules, builtInPresetRules: builtInPresetRules)
+    private enum Reason {
+        static let add = "Add a policy rule"
+        static let update = "Update a policy rule"
+        static let remove = "Remove a policy rule"
+        static let allowProcess = "Allow this process"
+        static let allowAncestor = "Allow this ancestor process"
     }
 
-    private let service: RuleServiceProtocol
+    let builtinRules: [CELRuleDefinition] = builtinCELRules
+    @Published private(set) var userRules: [CELRuleDefinition] = []
+    @Published private(set) var managedRules: [CELRuleDefinition] = []
+    @Published private(set) var compileFailures: [CELRuleCompileFailure] = []
+    @Published private(set) var usesDeprecatedFAAPolicyKey = false
+
+    private let service: CELRuleServiceProtocol
     private let authenticate: Authenticate
 
-    init(service: RuleServiceProtocol, authenticate: @escaping Authenticate) {
+    init(service: CELRuleServiceProtocol, authenticate: @escaping Authenticate) {
         self.service = service
         self.authenticate = authenticate
     }
 
+    func doubleStarCompatibilityRuleCount(builtInPresetRules: [CELRuleDefinition]) -> Int {
+        countDoubleStarCompatibilityRules(in: builtinRules + managedRules + userRules, builtInPresetRules: builtInPresetRules)
+    }
+
     // MARK: - Service push
 
-    func receivedManagedRules(_ rules: [FAARule]) {
-        managedRules = rules
+    func receivedRuleList(_ list: PushedCELRuleList) {
+        userRules = list.userRules
+        managedRules = list.managedRules
+        compileFailures = list.compileFailures
+        usesDeprecatedFAAPolicyKey = list.usesDeprecatedFAAPolicyKey
     }
 
-    func receivedUserRules(_ rules: [FAARule]) {
-        userRules = rules
-        userRulesPushState = .received
+    // MARK: - Mutations (Touch ID, then XPC; the lists change only from the opfilter push)
+
+    func add(_ rule: CELRuleDefinition) async throws {
+        try await authenticate(Reason.add)
+        try await service.addCELRule(rule)
     }
 
-    // MARK: - Mutations (Touch ID required, then XPC; userRules changes only from the opfilter push)
-
-    func add(_ rule: FAARule) async throws {
-        try await authenticate("Add a policy rule")
-        try await service.addRule(rule)
-    }
-
-    func update(_ rule: FAARule) async throws -> RuleUpdateOutcome {
-        guard userRules.contains(where: { $0.id == rule.id }) else { return .ruleNotFound }
-        try await authenticate("Update a policy rule")
-        try await service.updateRule(rule)
+    func update(_ rule: CELRuleDefinition) async throws -> RuleUpdateOutcome {
+        guard isUserRule(rule.id) else { return .ruleNotFound }
+        try await authenticate(Reason.update)
+        try await service.updateCELRule(rule)
         return .updated
     }
 
-    func remove(_ rule: FAARule) async throws {
-        try await authenticate("Remove a policy rule")
-        try await service.removeRule(ruleID: rule.id)
+    func remove(_ rule: CELRuleDefinition) async throws {
+        try await authenticate(Reason.remove)
+        try await service.removeCELRule(ruleID: rule.id)
     }
 
     func allowProcess(teamID: String, signingID: String, inRule ruleID: UUID) async throws {
-        guard userRules.contains(where: { $0.id == ruleID }) else { return }
-        try await authenticate("Allow this process")
+        guard let rule = userRule(withID: ruleID) else { return }
+        try await authenticate(Reason.allowProcess)
         let signature = normalisedSignature(teamID: teamID, signingID: signingID)
-        guard let updated = ruleAppendingSignature(signature, toRuleWithID: ruleID, keyPath: \.allowedSignatures) else { return }
-        try await service.updateRule(updated)
-    }
-
-    // MARK: - Batch mutations (single Touch ID prompt for multiple rules)
-
-    func addAll(_ rules: [FAARule], reason: String) async throws {
-        let newRules = rules.filter { rule in !userRules.contains { $0.id == rule.id } }
-        guard !newRules.isEmpty else { return }
-        try await authenticate(reason)
-        for rule in newRules {
-            try await service.addRule(rule)
-        }
-    }
-
-    func removeAll(_ rules: [FAARule], reason: String) async throws {
-        let ids = Set(rules.map(\.id))
-        guard userRules.contains(where: { ids.contains($0.id) }) else { return }
-        try await authenticate(reason)
-        for rule in rules {
-            try await service.removeRule(ruleID: rule.id)
-        }
-    }
-
-    func updateAll(_ rules: [FAARule], reason: String) async throws {
-        let updates = rules.filter { rule in userRules.contains { $0.id == rule.id } }
-        guard !updates.isEmpty else { return }
-        try await authenticate(reason)
-        for rule in updates {
-            try await service.updateRule(rule)
-        }
-    }
-
-    func replaceAll(_ oldRules: [FAARule], with newRules: [FAARule], reason: String) async throws {
-        try await authenticate(reason)
-        for rule in oldRules {
-            try await service.removeRule(ruleID: rule.id)
-        }
-        for rule in newRules {
-            try await service.addRule(rule)
-        }
+        try await service.updateCELRule(rule.replacingEvaluation(CELAllowClause.allowingProcess(signature: signature, in: rule.evaluation)))
     }
 
     func allowAncestor(teamID: String, signingID: String, inRule ruleID: UUID) async throws {
-        guard userRules.contains(where: { $0.id == ruleID }) else { return }
-        try await authenticate("Allow this ancestor process")
+        guard let rule = userRule(withID: ruleID) else { return }
+        try await authenticate(Reason.allowAncestor)
         let signature = normalisedSignature(teamID: teamID, signingID: signingID)
-        guard let updated = ruleAppendingSignature(signature, toRuleWithID: ruleID, keyPath: \.allowedAncestorSignatures) else { return }
-        try await service.updateRule(updated)
+        try await service.updateCELRule(rule.replacingEvaluation(CELAllowClause.allowingAncestor(signature: signature, in: rule.evaluation)))
+    }
+
+    // MARK: - Batch mutations (one Touch ID prompt for several rules)
+
+    func addAll(_ rules: [CELRuleDefinition], reason: String) async throws {
+        let newRules = rules.filter { !isUserRule($0.id) }
+        guard !newRules.isEmpty else { return }
+        try await authenticate(reason)
+        for rule in newRules {
+            try await service.addCELRule(rule)
+        }
+    }
+
+    func removeAll(ruleIDs: [UUID], reason: String) async throws {
+        let presentIDs = ruleIDs.filter(isUserRule)
+        guard !presentIDs.isEmpty else { return }
+        try await authenticate(reason)
+        for ruleID in presentIDs {
+            try await service.removeCELRule(ruleID: ruleID)
+        }
+    }
+
+    func updateAll(_ rules: [CELRuleDefinition], reason: String) async throws {
+        let updates = rules.filter { isUserRule($0.id) }
+        guard !updates.isEmpty else { return }
+        try await authenticate(reason)
+        for rule in updates {
+            try await service.updateCELRule(rule)
+        }
+    }
+
+    func replaceAll(ruleIDs oldRuleIDs: [UUID], with newRules: [CELRuleDefinition], reason: String) async throws {
+        try await authenticate(reason)
+        for ruleID in oldRuleIDs.filter(isUserRule) {
+            try await service.removeCELRule(ruleID: ruleID)
+        }
+        for rule in newRules {
+            try await service.addCELRule(rule)
+        }
     }
 
     // MARK: - Private helpers
 
-    private func normalisedSignature(teamID: String, signingID: String) -> ProcessSignature {
-        ProcessSignature(
-            teamID: teamID.isEmpty ? appleTeamID : teamID,
-            signingID: signingID.isEmpty ? "*" : signingID
-        )
+    private func isUserRule(_ ruleID: UUID) -> Bool {
+        userRule(withID: ruleID) != nil
     }
 
-    private func ruleAppendingSignature(
-        _ signature: ProcessSignature,
-        toRuleWithID ruleID: UUID,
-        keyPath: WritableKeyPath<FAARule, [ProcessSignature]>
-    ) -> FAARule? {
-        guard var rule = userRules.first(where: { $0.id == ruleID }) else { return nil }
-        if !rule[keyPath: keyPath].contains(signature) {
-            rule[keyPath: keyPath].append(signature)
-        }
-        return rule
+    private func userRule(withID ruleID: UUID) -> CELRuleDefinition? {
+        userRules.first { $0.id == ruleID }
+    }
+
+    private func normalisedSignature(teamID: String, signingID: String) -> ProcessSignature {
+        ProcessSignature(teamID: teamID.isEmpty ? appleTeamID : teamID, signingID: signingID)
+    }
+}
+
+private extension CELRuleDefinition {
+    func replacingEvaluation(_ newEvaluation: String) -> CELRuleDefinition {
+        CELRuleDefinition(
+            id: id,
+            title: title,
+            ruleDescription: ruleDescription,
+            mitreTechniqueIDs: mitreTechniqueIDs,
+            appliesPath: appliesPath,
+            appliesCondition: appliesCondition,
+            evaluation: newEvaluation,
+            authorizationSessionDuration: authorizationSessionDuration,
+            doubleStarParentMatching: doubleStarParentMatching,
+            tests: tests
+        )
     }
 }

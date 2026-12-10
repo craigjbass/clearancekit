@@ -234,7 +234,7 @@ struct MCPDispatcher {
 
     // MARK: - Helpers
 
-    func doubleStarCompatibilityTag(for rule: FAARule) -> String {
+    func doubleStarCompatibilityTag(for rule: CELRuleDefinition) -> String {
         rule.usesDoubleStarCompatibilityMode ? " [** compatibility]" : ""
     }
 

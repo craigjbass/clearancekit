@@ -20,7 +20,7 @@ let spotlightProtectionPreset = AppPreset(
             ],
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "magnifyingglass.circle.fill",
     isExperimental: true
 )

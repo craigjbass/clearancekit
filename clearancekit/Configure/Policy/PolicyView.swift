@@ -7,98 +7,65 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-private enum PolicyListKind: String, CaseIterable, Identifiable {
-    case pathRules = "Rules"
-    case celRules = "CEL Rules"
-
-    var id: Self { self }
-}
-
 struct PolicyView: View {
     @EnvironmentObject private var policyStore: PolicyStore
+    @EnvironmentObject private var celRuleStore: CELRuleStore
     @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var protectionStore: AppProtectionStore
-    @State private var editingRule: FAARule? = nil
-    @State private var isAddingRule = false
-    @State private var isExporting = false
+    @State private var editorSession: CELRuleEditorSession? = nil
+    @State private var isAddingFormRule = false
+    @State private var readOnlyRule: ReadOnlyRuleItem? = nil
     @State private var importPreview: ImportPreviewItem? = nil
     @State private var importError: String? = nil
-    @State private var authError: Error? = nil
+    @State private var encodeFailureMessage: String? = nil
+    @State private var formWriteError: Error? = nil
+    @State private var listWriteError: Error? = nil
     @StateObject private var saveGate = WriteInProgressGate()
-    @State private var isShowingRuleNotFound = false
-    @State private var listKind = PolicyListKind.pathRules
-    @State private var jsonRule: FAARule? = nil
+
+    private var listContent: CELRuleListContent {
+        CELRuleListContent(
+            builtinRules: policyStore.builtinRules,
+            userRules: policyStore.userRules,
+            managedRules: policyStore.managedRules,
+            compileFailures: policyStore.compileFailures,
+            engineMode: CELEngineMode(celEngineDecides: xpcClient.celEngineDecides),
+            presetRules: builtInPresets.flatMap(\.rules)
+        )
+    }
+
+    private var isRuleListReceived: Bool {
+        xpcClient.celRuleListAvailability == .received
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Rule list", selection: $listKind) {
-                ForEach(PolicyListKind.allCases) { kind in
-                    Text(kind.rawValue).tag(kind)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding([.horizontal, .top])
-            switch listKind {
-            case .pathRules:
-                toolbar
-                Divider()
-                ruleList
-            case .celRules:
-                CELRulesView()
-            }
+            toolbar
+            Divider()
+            deprecatedFAAPolicyKeyNotice
+            availabilityContent
         }
         .navigationTitle("Policy")
-        .sheet(item: $jsonRule) { rule in
-            FAARuleJSONView(rule: rule) {
-                jsonRule = nil
+        .sheet(item: $editorSession) { session in
+            CELRuleEditorSheet(session: session) {
+                editorSession = nil
             }
         }
-        .sheet(item: $editingRule) { rule in
-            RuleEditView(editing: rule, isSaving: saveGate.isWriting) { updated in
-                Task {
-                    await saveGate.run {
-                        do {
-                            switch try await policyStore.update(updated) {
-                            case .updated:
-                                break
-                            case .ruleNotFound:
-                                isShowingRuleNotFound = true
-                            }
-                            editingRule = nil
-                        } catch {
-                            if !BiometricAuth.isUserCancellation(error) { authError = error }
-                        }
-                    }
-                }
+        .sheet(isPresented: $isAddingFormRule) {
+            RuleEditView(isSaving: saveGate.isWriting) { definition in
+                saveFormRule(definition)
             } onCancel: {
-                editingRule = nil
+                isAddingFormRule = false
             }
+            .celRuleWriteFailureAlert($formWriteError)
         }
-        .sheet(isPresented: $isAddingRule) {
-            RuleEditView(isSaving: saveGate.isWriting) { rule in
-                Task {
-                    await saveGate.run {
-                        do {
-                            try await policyStore.add(rule)
-                            isAddingRule = false
-                        } catch {
-                            if !BiometricAuth.isUserCancellation(error) { authError = error }
-                        }
-                    }
-                }
-            } onCancel: {
-                isAddingRule = false
-            }
-        }
-        .sheet(isPresented: $isExporting) {
-            PolicyExportView(rules: policyStore.userRules) {
-                isExporting = false
+        .sheet(item: $readOnlyRule) { item in
+            ReadOnlyRuleJSONView(definition: item.definition) {
+                readOnlyRule = nil
             }
         }
         .sheet(item: $importPreview) { preview in
             PolicyImportView(rules: preview.rules) { rules in
-                try await policyStore.addAll(rules, reason: "Import policy rules")
+                try await policyStore.addAll(rules.map(FAARuleTranslator.definition(for:)), reason: "Import policy rules")
                 importPreview = nil
             } onDismiss: {
                 importPreview = nil
@@ -112,33 +79,181 @@ struct PolicyView: View {
         } message: {
             Text(importError ?? "")
         }
-        .alert("Rule Not Found", isPresented: $isShowingRuleNotFound) {
-            Button("OK") { isShowingRuleNotFound = false }
-        } message: {
-            Text("This rule was removed before your change was saved, so nothing was changed.")
-        }
-        .alert(PolicyServiceError.alertTitle(for: authError), isPresented: Binding(
-            get: { authError != nil },
-            set: { if !$0 { authError = nil } }
+        .alert("Cannot Edit Rule", isPresented: Binding(
+            get: { encodeFailureMessage != nil },
+            set: { if !$0 { encodeFailureMessage = nil } }
         )) {
-            Button("OK") { authError = nil }
+            Button("OK") { encodeFailureMessage = nil }
         } message: {
-            if let error = authError {
-                Text(error.localizedDescription)
+            Text(encodeFailureMessage ?? "")
+        }
+        .celRuleWriteFailureAlert($listWriteError)
+    }
+
+    // MARK: - Toolbar
+
+    private var toolbar: some View {
+        HStack {
+            if isRuleListReceived && !xpcClient.celEngineDecides {
+                Label("The CEL engine is off, so CEL rules are not enforced.", systemImage: "pause.circle")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Import Rules…") { openImportPanel() }
+                .disabled(!isRuleListReceived)
+            Button("New Rule from Form") { isAddingFormRule = true }
+                .disabled(!isRuleListReceived)
+            Button("New Rule") { beginNewRule() }
+                .disabled(!isRuleListReceived)
+        }
+        .padding()
+        .background(Color(NSColor.windowBackgroundColor))
+    }
+
+    @ViewBuilder
+    private var deprecatedFAAPolicyKeyNotice: some View {
+        if isRuleListReceived && policyStore.usesDeprecatedFAAPolicyKey {
+            Label("The FAAPolicy managed preference key is deprecated and will be removed in a later version. Move these rules to the CELRules key.", systemImage: "exclamationmark.triangle")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            Divider()
+        }
+    }
+
+    // MARK: - List
+
+    @ViewBuilder
+    private var availabilityContent: some View {
+        switch xpcClient.celRuleListAvailability {
+        case .awaitingFirstState:
+            centredMessage {
+                ProgressView()
+                Text("Loading rules from the system extension…")
+                    .foregroundStyle(.secondary)
+            }
+        case .serviceBuildNotConfirmed:
+            centredMessage {
+                Text("Needs the same opfilter build")
+                    .font(.headline)
+                Text("Rules are available when the system extension is the same version as this app. Update or reactivate the system extension.")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        case .received:
+            ruleList
+        }
+    }
+
+    private func centredMessage<Content: View>(@ViewBuilder _ message: () -> Content) -> some View {
+        VStack(spacing: 8) {
+            Spacer()
+            message()
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+        .padding()
+    }
+
+    @ViewBuilder
+    private var ruleList: some View {
+        let content = listContent
+        if content.entries.isEmpty && content.otherCompileFailures.isEmpty {
+            centredMessage {
+                Text("No rules configured")
+                    .foregroundStyle(.secondary)
+            }
+        } else {
+            List {
+                ruleSection("Built-in Rules", entries: content.entries.filter { $0.source == .builtin })
+                ruleSection("Managed Profile Rules", entries: content.entries.filter { $0.source == .mdm })
+                ruleSection("User Rules", entries: content.entries.filter { $0.source == .user })
+                if !content.otherCompileFailures.isEmpty {
+                    Section("Compile Failures") {
+                        ForEach(Array(content.otherCompileFailures.enumerated()), id: \.offset) { _, failure in
+                            CELCompileFailureRow(failure: failure)
+                                .padding(.vertical, 4)
+                        }
+                    }
+                }
+            }
+            .listStyle(.inset)
+        }
+    }
+
+    @ViewBuilder
+    private func ruleSection(_ title: String, entries: [CELRuleListEntry]) -> some View {
+        if !entries.isEmpty {
+            Section(title) {
+                ForEach(entries) { entry in
+                    RuleRow(entry: entry, appSource: appSource(for: entry.definition.id)) {
+                        beginEditing(entry.definition)
+                    } onDelete: {
+                        remove(entry.definition)
+                    } onView: {
+                        readOnlyRule = ReadOnlyRuleItem(definition: entry.definition)
+                    }
+                    .padding(.vertical, 4)
+                }
             }
         }
     }
 
-    private var toolbar: some View {
-        HStack {
-            Button("Import Rules…") { openImportPanel() }
-            Spacer()
-            Button("Export Rules…") { isExporting = true }
-                .disabled(policyStore.userRules.isEmpty)
-            Button("Add Rule") { isAddingRule = true }
+    private func appSource(for ruleID: UUID) -> RuleAppSource? {
+        let allProtections = protectionStore.protections + protectionStore.managedProtections
+        if let protection = allProtections.first(where: { $0.ruleIDs.contains(ruleID) }) {
+            return RuleAppSource(name: protection.appName, icon: protection.icon)
         }
-        .padding()
-        .background(Color(NSColor.windowBackgroundColor))
+        if let preset = builtInPresets.first(where: { $0.rules.contains { $0.id == ruleID } }) {
+            return RuleAppSource(name: preset.appName, icon: preset.icon)
+        }
+        return nil
+    }
+
+    // MARK: - Actions
+
+    private func beginNewRule() {
+        openEditor(for: CELRuleTemplate.newRuleDefinition(id: UUID()), target: .newRule)
+    }
+
+    private func beginEditing(_ definition: CELRuleDefinition) {
+        openEditor(for: definition, target: .existingRule(definition.id))
+    }
+
+    private func openEditor(for definition: CELRuleDefinition, target: CELRuleEditTarget) {
+        switch CELRuleEditorSession.opening(definition, as: target) {
+        case .success(let session):
+            editorSession = session
+        case .failure(let error):
+            encodeFailureMessage = CELRuleJSONErrorText.encodeFailureMessage(for: error)
+        }
+    }
+
+    private func saveFormRule(_ definition: CELRuleDefinition) {
+        Task {
+            await saveGate.run {
+                do {
+                    try await celRuleStore.save(definition, mode: .add)
+                    isAddingFormRule = false
+                } catch {
+                    if !BiometricAuth.isUserCancellation(error) { formWriteError = error }
+                }
+            }
+        }
+    }
+
+    private func remove(_ definition: CELRuleDefinition) {
+        Task {
+            await saveGate.run {
+                do {
+                    try await celRuleStore.remove(definition)
+                } catch {
+                    if !BiometricAuth.isUserCancellation(error) { listWriteError = error }
+                }
+            }
+        }
     }
 
     private func openImportPanel() {
@@ -162,100 +277,14 @@ struct PolicyView: View {
             importError = "Could not read the selected file: \(error.localizedDescription)"
         }
     }
-
-    private func source(for rule: FAARule) -> (name: String, icon: NSImage)? {
-        let allProtections = protectionStore.protections + protectionStore.managedProtections
-        if let protection = allProtections.first(where: { $0.ruleIDs.contains(rule.id) }) {
-            return (protection.appName, protection.icon)
-        }
-        if let preset = builtInPresets.first(where: { $0.rules.contains { $0.id == rule.id } }) {
-            return (preset.appName, preset.icon)
-        }
-        return nil
-    }
-
-    private var userRulesAvailability: ServiceListAvailability {
-        ServiceListAvailability(isConnected: xpcClient.isConnected, pushState: policyStore.userRulesPushState)
-    }
-
-    @ViewBuilder
-    private var ruleList: some View {
-        if policyStore.baselineRules.isEmpty && policyStore.userRules.isEmpty {
-            VStack {
-                Spacer()
-                Text("No rules configured")
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-        } else {
-            List {
-                if !policyStore.baselineRules.isEmpty {
-                    Section("Baseline Rules") {
-                        ForEach(policyStore.baselineRules) { rule in
-                            RuleRow(rule: rule, source: nil, isEditable: false) { } onDelete: { } onViewJSON: {
-                                jsonRule = rule
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                }
-                if !policyStore.managedRules.isEmpty {
-                    Section("Managed Profile Rules") {
-                        ForEach(policyStore.managedRules) { rule in
-                            VStack(alignment: .leading, spacing: 4) {
-                                RuleRow(rule: rule, source: source(for: rule), isEditable: false) { } onDelete: { } onViewJSON: {
-                                    jsonRule = rule
-                                }
-                                let risk = allowRisk(for: rule)
-                                if risk != .noKnownRisk {
-                                    AllowRiskBadge(risk: risk)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                }
-                switch userRulesAvailability {
-                case .notConnected:
-                    Section("User Rules") {
-                        Text("ClearanceKit is not connected to its system extension, so it cannot show your rules.")
-                            .foregroundStyle(.secondary)
-                    }
-                case .loading:
-                    Section("User Rules") {
-                        ProgressView()
-                    }
-                case .available:
-                    if !policyStore.userRules.isEmpty {
-                        Section("User Rules") {
-                            ForEach(policyStore.userRules) { rule in
-                                RuleRow(rule: rule, source: source(for: rule), isEditable: true) {
-                                    editingRule = rule
-                                } onDelete: {
-                                    Task {
-                                        await saveGate.run {
-                                            do {
-                                                try await policyStore.remove(rule)
-                                            } catch {
-                                                if !BiometricAuth.isUserCancellation(error) { authError = error }
-                                            }
-                                        }
-                                    }
-                                } onViewJSON: {
-                                    jsonRule = rule
-                                }
-                                .padding(.vertical, 4)
-                            }
-                        }
-                    }
-                }
-            }
-            .listStyle(.inset)
-        }
-    }
 }
 
-// MARK: - ImportPreviewItem
+// MARK: - Sheet items
+
+private struct ReadOnlyRuleItem: Identifiable {
+    let id = UUID()
+    let definition: CELRuleDefinition
+}
 
 private struct ImportPreviewItem: Identifiable {
     let id = UUID()
@@ -264,43 +293,144 @@ private struct ImportPreviewItem: Identifiable {
 
 // MARK: - RuleRow
 
+private struct RuleAppSource {
+    let name: String
+    let icon: NSImage
+}
+
 private struct RuleRow: View {
-    let rule: FAARule
-    let source: (name: String, icon: NSImage)?
-    let isEditable: Bool
+    let entry: CELRuleListEntry
+    let appSource: RuleAppSource?
     let onEdit: () -> Void
     let onDelete: () -> Void
-    let onViewJSON: () -> Void
+    let onView: () -> Void
+
+    private var sourceTag: String? {
+        switch entry.source {
+        case .builtin: return "built-in"
+        case .mdm: return "managed"
+        case .user: return nil
+        }
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(rule.protectedPathPrefix)
-                    .font(.system(.body, design: .monospaced))
+                Text(entry.definition.title)
                     .fontWeight(.semibold)
-                if !isEditable {
-                    TagBadge("baseline")
+                CELEnforcementBadgeView(badge: entry.badge)
+                if let sourceTag {
+                    TagBadge(sourceTag)
+                }
+                if let driftLabel = entry.presetCopyState.label {
+                    Text(driftLabel)
+                        .font(.caption2)
+                        .foregroundStyle(.blue)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.blue.opacity(0.15))
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
                 }
                 Spacer()
-                if let source {
+                if let appSource {
                     HStack(spacing: 4) {
-                        Image(nsImage: source.icon)
+                        Image(nsImage: appSource.icon)
                             .resizable()
                             .frame(width: 16, height: 16)
-                        Text(source.name)
+                        Text(appSource.name)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-                Button("View as JSON", action: onViewJSON)
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                if isEditable {
-                    EditDeleteButtons(onEdit: onEdit, onDelete: onDelete)
-                }
+                actions
             }
+            Text(entry.definition.appliesPath)
+                .font(.system(.callout, design: .monospaced))
+            if !entry.definition.mitreTechniqueIDs.isEmpty {
+                Text(entry.definition.mitreTechniqueIDs.map { MITRETechniqueLine.label(for: $0) }.joined(separator: ", "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            managedRuleRisk
+            if let errorText = entry.compileErrorText {
+                Label(errorText, systemImage: "xmark.octagon.fill")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        }
+    }
 
-            RuleCriteriaList(rule: rule)
+    @ViewBuilder
+    private var actions: some View {
+        switch entry.source {
+        case .user:
+            EditDeleteButtons(onEdit: onEdit, onDelete: onDelete)
+        case .builtin, .mdm:
+            Button("View as JSON", action: onView)
+                .buttonStyle(.borderless)
+                .font(.caption)
+        }
+    }
+
+    @ViewBuilder
+    private var managedRuleRisk: some View {
+        switch entry.source {
+        case .mdm:
+            let risk = allowRisk(for: entry.definition)
+            if risk != .noKnownRisk {
+                AllowRiskBadge(risk: risk)
+            }
+        case .builtin, .user:
+            EmptyView()
+        }
+    }
+}
+
+private struct CELEnforcementBadgeView: View {
+    let badge: CELRuleEnforcementBadge
+
+    private var colour: Color {
+        switch badge {
+        case .enforced: return .green
+        case .deniesAllAccess: return .red
+        case .notEnforced: return .orange
+        }
+    }
+
+    var body: some View {
+        Text(badge.label)
+            .font(.caption2)
+            .foregroundStyle(colour)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(colour.opacity(0.15))
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+    }
+}
+
+// MARK: - CELCompileFailureRow
+
+private struct CELCompileFailureRow: View {
+    let failure: CELRuleCompileFailure
+
+    private var enforcementText: String {
+        switch failure.enforcement {
+        case .deniesAllAccess: return "Denies all access to this path."
+        case .notEnforced: return "Not enforced."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(failure.title)
+                .fontWeight(.semibold)
+            Text(failure.appliesPath)
+                .font(.system(.callout, design: .monospaced))
+            Label("\(failure.errorText) \(enforcementText)", systemImage: "xmark.octagon.fill")
+                .font(.caption)
+                .foregroundStyle(.red)
+                .textSelection(.enabled)
         }
     }
 }

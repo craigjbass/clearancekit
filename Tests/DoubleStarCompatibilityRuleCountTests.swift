@@ -19,7 +19,14 @@ struct DoubleStarCompatibilityRuleCountTests {
     }
 
     private func count(_ rules: [FAARule]) -> Int {
-        countDoubleStarCompatibilityRules(in: rules, builtInPresetRules: [presetRule])
+        count(rules, builtInPresetRules: [presetRule])
+    }
+
+    private func count(_ rules: [FAARule], builtInPresetRules: [FAARule]) -> Int {
+        countDoubleStarCompatibilityRules(
+            in: rules.map(FAARuleTranslator.definition(for:)),
+            builtInPresetRules: builtInPresetRules.map(FAARuleTranslator.definition(for:))
+        )
     }
 
     @Test("a user ** rule in compatibility mode counts")
@@ -69,7 +76,7 @@ struct DoubleStarCompatibilityRuleCountTests {
             doubleStarParentMatching: .stopAtDoubleStar
         )
 
-        let counted = countDoubleStarCompatibilityRules(in: [compatibilityCopy], builtInPresetRules: [allNestedPreset])
+        let counted = count([compatibilityCopy], builtInPresetRules: [allNestedPreset])
 
         #expect(counted == 1)
     }

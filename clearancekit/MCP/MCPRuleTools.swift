@@ -71,9 +71,9 @@ extension MCPDispatcher {
     private func listRules() -> JSONValue {
         let store = policyStore
         var lines: [String] = []
-        if !store.baselineRules.isEmpty {
-            lines.append("=== Baseline Rules (\(store.baselineRules.count)) ===")
-            store.baselineRules.forEach { lines.append(formatRule($0)) }
+        if !store.builtinRules.isEmpty {
+            lines.append("=== Baseline Rules (\(store.builtinRules.count)) ===")
+            store.builtinRules.forEach { lines.append(formatRule($0)) }
         }
         if !store.managedRules.isEmpty {
             lines.append("\n=== Managed Rules (\(store.managedRules.count)) ===")
@@ -91,7 +91,7 @@ extension MCPDispatcher {
     @MainActor
     private func addRule(_ arguments: MCPArguments) async throws -> JSONValue {
         let rule = try mcpRuleToAdd(arguments)
-        try await policyStore.add(rule)
+        try await policyStore.add(FAARuleTranslator.definition(for: rule))
         var lines = ["Rule added:", "  ID: \(rule.id.uuidString)", "  Path: \(rule.protectedPathPrefix)"]
         if !rule.allowedSignatures.isEmpty { lines.append("  Signatures: \(rule.allowedSignatures.map(\.description).joined(separator: ", "))") }
         if rule.enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
@@ -104,32 +104,25 @@ extension MCPDispatcher {
 
     @MainActor
     private func updateRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let updated = try mcpRuleToUpdate(arguments, userRules: policyStore.userRules)
-        switch try await policyStore.update(updated) {
-        case .updated:
-            break
-        case .ruleNotFound:
-            throw MCPToolFailure.userRuleNotFound(updated.id)
+        // The stored user rules are CEL rules, so there is no FAA rule to
+        // change field by field. update_rule takes CEL JSON in #207 Task 5c.
+        let id = try arguments.requiredUUID(.id)
+        guard policyStore.userRules.contains(where: { $0.id == id }) else {
+            throw MCPToolFailure.userRuleNotFound(id)
         }
-        var lines = [
-            "Rule updated:",
-            "  ID: \(updated.id.uuidString)",
-            "  Path: \(updated.protectedPathPrefix)",
-            "  Signatures: \(updated.allowedSignatures.map(\.description).joined(separator: ", "))",
-        ]
-        if updated.enforceOnWriteOnly { lines.append("  Enforcement: writes only") }
-        lines.append(contentsOf: doubleStarParentMatchingLines(for: updated))
-        lines.append(contentsOf: responsibleProcessChecksLines(for: updated))
-        return MCPToolResult.text(lines.joined(separator: "\n"))
+        throw MCPToolFailure.fieldUpdateOfCELRule(id)
     }
 
     // MARK: - remove_rule
 
     @MainActor
     private func removeRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let rule = try mcpRuleToRemove(arguments, userRules: policyStore.userRules)
+        let id = try arguments.requiredUUID(.id)
+        guard let rule = policyStore.userRules.first(where: { $0.id == id }) else {
+            throw MCPToolFailure.userRuleNotFound(id)
+        }
         try await policyStore.remove(rule)
-        return MCPToolResult.text("Rule removed: \(rule.id.uuidString) (\(rule.protectedPathPrefix))")
+        return MCPToolResult.text("Rule removed: \(rule.id.uuidString) (\(rule.appliesPath))")
     }
 
     // MARK: - Rule helpers
@@ -155,13 +148,12 @@ extension MCPDispatcher {
 
     private static let allowRiskParameterDescription = "Set to true only when the user accepts the risk of this rule. The risk is a Spotlight indexer (com.apple.mdworker, com.apple.mdworker_shared, com.apple.mds, com.apple.mdsync, or a wildcard that covers them), which lets any account read the protected files with mdimport, or a WebKit service (com.apple.WebKit.Networking, com.apple.WebKit.WebContent, com.apple.WebKit.GPU and the com.apple.WebKit.WebContent variants) allowed without a responsible process check, which lets any app that shows web content read the protected files, or a responsible_process_checks entry outside the default list, which lets any process that the responsible app starts use this rule's access. Without this flag such a rule is refused and not saved."
 
-    private func formatRule(_ rule: FAARule) -> String {
-        let writesOnlyTag = rule.enforceOnWriteOnly ? " [writes only]" : ""
-        var lines = ["  [\(rule.id.uuidString)] \(rule.protectedPathPrefix)\(writesOnlyTag)\(doubleStarCompatibilityTag(for: rule))"]
-        if !rule.allowedSignatures.isEmpty {
-            lines.append("    Signatures: \(rule.allowedSignatures.map(\.description).joined(separator: ", "))")
+    private func formatRule(_ rule: CELRuleDefinition) -> String {
+        var lines = ["  [\(rule.id.uuidString)] \(rule.title) — \(rule.appliesPath)\(doubleStarCompatibilityTag(for: rule))"]
+        if let appliesCondition = rule.appliesCondition {
+            lines.append("    Applies when: \(appliesCondition)")
         }
-        lines.append(contentsOf: responsibleProcessChecksLines(for: rule).map { "  " + $0 })
+        lines.append("    Evaluate: \(rule.evaluation)")
         return lines.joined(separator: "\n")
     }
 }

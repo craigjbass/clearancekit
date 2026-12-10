@@ -46,7 +46,7 @@ let launchItemProtectionPreset = AppPreset(
             allowedSignatures: [apple("*")],
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "arrow.up.circle.fill",
     isExperimental: true
 )

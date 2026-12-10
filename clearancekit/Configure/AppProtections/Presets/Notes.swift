@@ -27,5 +27,5 @@ let notesPreset = AppPreset(
                 apple("com.apple.photolibraryd"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

@@ -36,7 +36,7 @@ let awsCredentialProtectionPreset = AppPreset(
             ],
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "cloud.fill",
     isExperimental: true
 )

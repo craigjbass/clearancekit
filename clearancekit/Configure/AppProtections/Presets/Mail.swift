@@ -60,5 +60,5 @@ let mailPreset = AppPreset(
             protectedPathPrefix: "/Users/*/Library/Group Containers/group.com.apple.mail.shared",
             allowedSignatures: mailCoreSignatures
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

@@ -18,7 +18,7 @@ let passwordHashProtectionPreset = AppPreset(
                 apple("com.apple.dirhelper"),
             ]
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "person.badge.key.fill",
     isExperimental: true
 )

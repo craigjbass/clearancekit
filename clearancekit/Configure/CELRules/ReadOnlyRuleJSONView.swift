@@ -1,16 +1,16 @@
 //
-//  FAARuleJSONView.swift
+//  ReadOnlyRuleJSONView.swift
 //  clearancekit
 //
 
 import SwiftUI
 
-struct FAARuleJSONView: View {
-    let rule: FAARule
+struct ReadOnlyRuleJSONView: View {
+    let definition: CELRuleDefinition
     let onDone: () -> Void
 
     private var encodedRule: Result<String, CELRuleJSONError> {
-        CELRuleJSONCodec.encode(TranslatedRuleDisplay.definition(for: rule))
+        CELRuleJSONCodec.encode(definition)
     }
 
     var body: some View {
@@ -18,14 +18,14 @@ struct FAARuleJSONView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Rule as JSON")
                     .font(.headline)
-                Text(rule.protectedPathPrefix)
+                Text(definition.title)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             .padding()
             Divider()
             content
-            if let note = TranslatedRuleDisplay.legacyNote(for: rule) {
+            if let note = TranslatedRuleDisplay.legacyNote(for: definition) {
                 Divider()
                 Label(LocalizedStringKey(note), systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
@@ -34,7 +34,7 @@ struct FAARuleJSONView: View {
             }
             Divider()
             HStack {
-                Text("Read only. This rule is shown in the CEL rule format.")
+                Text("Read only. Built-in and managed rules cannot be changed.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()

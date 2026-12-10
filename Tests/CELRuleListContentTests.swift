@@ -42,7 +42,7 @@ struct CELRuleListContentTests {
         let managed = Self.definition(title: "Managed")
         let user = Self.definition(title: "User")
 
-        let content = CELRuleListContent(userRules: [user], managedRules: [managed], compileFailures: [], engineMode: .celDecides)
+        let content = CELRuleListContent(builtinRules: [], userRules: [user], managedRules: [managed], compileFailures: [], engineMode: .celDecides, presetRules: [])
 
         #expect(content.entries.map(\.definition) == [managed, user])
         #expect(content.entries.map(\.source) == [.mdm, .user])
@@ -55,7 +55,7 @@ struct CELRuleListContentTests {
         let user = Self.definition(title: "User")
         let failure = Self.failure(of: user, source: .user, enforcement: .deniesAllAccess)
 
-        let content = CELRuleListContent(userRules: [user], managedRules: [managed], compileFailures: [failure], engineMode: .currentEngineDecides)
+        let content = CELRuleListContent(builtinRules: [], userRules: [user], managedRules: [managed], compileFailures: [failure], engineMode: .currentEngineDecides, presetRules: [])
 
         #expect(content.entries.map(\.badge) == [.notEnforced, .notEnforced])
         #expect(content.entries.map(\.compileErrorText) == [nil, "unknown identifier"])
@@ -67,13 +67,15 @@ struct CELRuleListContentTests {
         let unenforced = Self.definition(title: "Bad path", path: "relative")
 
         let content = CELRuleListContent(
+            builtinRules: [],
             userRules: [deniesAll, unenforced],
             managedRules: [],
             compileFailures: [
                 Self.failure(of: deniesAll, source: .user, enforcement: .deniesAllAccess),
                 Self.failure(of: unenforced, source: .user, enforcement: .notEnforced),
             ],
-            engineMode: .celDecides
+            engineMode: .celDecides,
+            presetRules: []
         )
 
         #expect(content.entries.map(\.badge) == [.deniesAllAccess, .notEnforced])
@@ -95,14 +97,81 @@ struct CELRuleListContentTests {
         let sameIDOtherSource = Self.failure(of: user, source: .mdm, enforcement: .deniesAllAccess)
 
         let content = CELRuleListContent(
+            builtinRules: [],
             userRules: [user],
             managedRules: [],
             compileFailures: [translatedRuleFailure, sameIDOtherSource],
-            engineMode: .celDecides
+            engineMode: .celDecides,
+            presetRules: []
         )
 
         #expect(content.entries.map(\.badge) == [.enforced])
         #expect(content.otherCompileFailures == [translatedRuleFailure, sameIDOtherSource])
+    }
+
+    @Test("built-in rules come first, then managed rules, then user rules")
+    func builtinRulesComeFirst() {
+        let builtin = Self.definition(title: "Built-in")
+        let managed = Self.definition(title: "Managed")
+        let user = Self.definition(title: "User")
+
+        let content = CELRuleListContent(
+            builtinRules: [builtin],
+            userRules: [user],
+            managedRules: [managed],
+            compileFailures: [],
+            engineMode: .celDecides,
+            presetRules: []
+        )
+
+        #expect(content.entries.map(\.definition) == [builtin, managed, user])
+        #expect(content.entries.map(\.source) == [.builtin, .mdm, .user])
+    }
+
+    @Test("a user copy of a preset rule that differs from the shipped rule is out of date or edited")
+    func driftedPresetCopyIsMarked() {
+        let shipped = Self.definition(title: "Preset")
+        let edited = CELRuleDefinition(
+            id: shipped.id,
+            title: shipped.title,
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: shipped.appliesPath,
+            appliesCondition: nil,
+            evaluation: "ALLOW",
+            authorizationSessionDuration: shipped.authorizationSessionDuration,
+            tests: []
+        )
+        let other = Self.definition(title: "Other")
+
+        let content = CELRuleListContent(
+            builtinRules: [],
+            userRules: [edited, shipped, other].filter { $0 != shipped },
+            managedRules: [],
+            compileFailures: [],
+            engineMode: .celDecides,
+            presetRules: [shipped]
+        )
+
+        #expect(content.entries.map(\.presetCopyState) == [.outOfDateOrEdited, .notPresetCopy])
+        #expect(PresetCopyState.outOfDateOrEdited.label == "Out of date or edited")
+    }
+
+    @Test("a user copy equal to the shipped preset rule is current")
+    func currentPresetCopyIsNotMarked() {
+        let shipped = Self.definition(title: "Preset")
+
+        let content = CELRuleListContent(
+            builtinRules: [],
+            userRules: [shipped],
+            managedRules: [shipped],
+            compileFailures: [],
+            engineMode: .celDecides,
+            presetRules: [shipped]
+        )
+
+        #expect(content.entries.map(\.presetCopyState) == [.notPresetCopy, .matchesPreset])
+        #expect(PresetCopyState.matchesPreset.label == nil)
     }
 
     @Test("badge labels")

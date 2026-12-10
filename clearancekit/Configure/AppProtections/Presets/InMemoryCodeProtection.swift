@@ -19,7 +19,7 @@ let inMemoryCodeProtectionPreset = AppPreset(
             enforceOnWriteOnly: true,
             doubleStarParentMatching: .stopAtDoubleStar
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "memorychip.fill",
     isExperimental: true
 )

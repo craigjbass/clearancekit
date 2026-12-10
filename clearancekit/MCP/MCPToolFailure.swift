@@ -17,6 +17,7 @@ enum MCPToolFailure: Error, Equatable {
     case unknownDoubleStarParentMatching(received: String)
     case limitOutOfRange(requested: Int)
     case userRuleNotFound(UUID)
+    case fieldUpdateOfCELRule(UUID)
     case wildcardResponsibleProcessCheck(ProcessSignature)
     case allowRiskNotAcknowledged(AllowRisk)
     case quietEntryWithoutTarget
@@ -49,6 +50,8 @@ enum MCPToolFailure: Error, Equatable {
             return "Invalid parameter \(MCPParameter.limit.rawValue): must be between \(MCPListLimit.allowedRange.lowerBound) and \(MCPListLimit.allowedRange.upperBound), got \(requested)."
         case .userRuleNotFound(let id):
             return "No user rule with id \(id.uuidString). Only user rules can be changed through MCP."
+        case .fieldUpdateOfCELRule(let id):
+            return "The rule \(id.uuidString) was not changed. User rules are CEL rules, and update_rule cannot change a CEL rule field by field. Change the rule in the ClearanceKit Policy screen."
         case .wildcardResponsibleProcessCheck(let entry):
             return "The rule was not saved. The \(MCPParameter.responsibleProcessChecks.rawValue) entry \"\(entry.description)\" contains a wildcard. List each process by team ID and signing ID."
         case .allowRiskNotAcknowledged(let risk):

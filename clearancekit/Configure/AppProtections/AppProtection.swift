@@ -30,6 +30,7 @@ enum AppProtectionError: LocalizedError {
     case inspectionFailed
     case alreadyExists
     case notConnected
+    case rulesChangedInRuleEditor
 
     var errorDescription: String? {
         switch self {
@@ -39,6 +40,8 @@ enum AppProtectionError: LocalizedError {
             return "A protection for this application already exists."
         case .notConnected:
             return "The policy service is not ready. Please wait a moment and try again."
+        case .rulesChangedInRuleEditor:
+            return "A rule of this protection was changed in the rule editor. Turning the protection off would lose that change. Remove the protection, or edit the rule in Policy."
         }
     }
 }

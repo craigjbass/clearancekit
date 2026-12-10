@@ -63,7 +63,7 @@ final class AppProtectionStore: ObservableObject {
             snapshotRules: rules
         )
 
-        try await policyStore.addAll(rules, reason: "Protect \(info.appName)")
+        try await policyStore.addAll(Self.definitions(for: rules), reason: "Protect \(info.appName)")
         protections.append(protection)
         save()
     }
@@ -81,7 +81,7 @@ final class AppProtectionStore: ObservableObject {
             snapshotRules: rules.isEmpty ? nil : rules
         )
         if !rules.isEmpty {
-            try await policyStore.addAll(rules, reason: "Protect \(info.appName)")
+            try await policyStore.addAll(Self.definitions(for: rules), reason: "Protect \(info.appName)")
         }
         protections.append(protection)
         save()
@@ -101,7 +101,7 @@ final class AppProtectionStore: ObservableObject {
             snapshotRules: rules
         )
 
-        try await policyStore.addAll(rules, reason: "Protect \(session.appInfo.appName)")
+        try await policyStore.addAll(Self.definitions(for: rules), reason: "Protect \(session.appInfo.appName)")
         protections.append(protection)
         save()
         session.complete()
@@ -114,10 +114,11 @@ final class AppProtectionStore: ObservableObject {
         let newRules = draft.toRules()
 
         if protections[index].isEnabled {
-            let oldRules = protections[index].ruleIDs.compactMap { ruleID in
-                policyStore.userRules.first { $0.id == ruleID }
-            }
-            try await policyStore.replaceAll(oldRules, with: newRules, reason: "Update \(protection.appName) protection")
+            try await policyStore.replaceAll(
+                ruleIDs: protections[index].ruleIDs,
+                with: Self.definitions(for: newRules),
+                reason: "Update \(protection.appName) protection"
+            )
         } else {
             try await BiometricAuth.authenticate(reason: "Update \(protection.appName) protection")
         }
@@ -136,7 +137,7 @@ final class AppProtectionStore: ObservableObject {
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
         guard let snapshot = protections[index].snapshotRules else { return }
 
-        try await policyStore.addAll(snapshot, reason: "Enable \(protection.appName) protection")
+        try await policyStore.addAll(Self.definitions(for: snapshot), reason: "Enable \(protection.appName) protection")
         protections[index].isEnabled = true
         save()
     }
@@ -145,16 +146,15 @@ final class AppProtectionStore: ObservableObject {
         guard xpcClient.isConnected else { throw AppProtectionError.notConnected }
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
 
-        // Snapshot current rules to preserve any modifications (e.g. signing IDs added from events)
-        let currentRules = protections[index].ruleIDs.compactMap { ruleID in
-            policyStore.userRules.first { $0.id == ruleID }
+        try requireStoredRules(of: protections[index])
+        // The drafts are the only copy kept while the protection is off. A rule
+        // changed in the CEL editor cannot go back into a draft, so turning the
+        // protection off would lose the change.
+        guard protections[index].changedRules(in: policyStore.userRules).isEmpty else {
+            throw AppProtectionError.rulesChangedInRuleEditor
         }
-        guard currentRules.count == protections[index].ruleIDs.count else {
-            throw AppProtectionError.notConnected
-        }
-        protections[index].snapshotRules = currentRules
 
-        try await policyStore.removeAll(currentRules, reason: "Disable \(protection.appName) protection")
+        try await policyStore.removeAll(ruleIDs: protections[index].ruleIDs, reason: "Disable \(protection.appName) protection")
         protections[index].isEnabled = false
         save()
     }
@@ -164,17 +164,25 @@ final class AppProtectionStore: ObservableObject {
         guard let index = protections.firstIndex(where: { $0.id == protection.id }) else { return }
 
         if protections[index].isEnabled {
-            let currentRules = protections[index].ruleIDs.compactMap { ruleID in
-                policyStore.userRules.first { $0.id == ruleID }
-            }
-            guard currentRules.count == protections[index].ruleIDs.count else {
-                throw AppProtectionError.notConnected
-            }
-            try await policyStore.removeAll(currentRules, reason: "Remove \(protection.appName) protection")
+            try requireStoredRules(of: protections[index])
+            try await policyStore.removeAll(ruleIDs: protections[index].ruleIDs, reason: "Remove \(protection.appName) protection")
         }
 
         protections.remove(at: index)
         save()
+    }
+
+    // Every rule of an enabled protection is in the user rules once opfilter
+    // has sent the rule list. A missing rule means the list is not loaded yet.
+    private func requireStoredRules(of protection: AppProtection) throws {
+        let storedIDs = Set(policyStore.userRules.map(\.id))
+        guard protection.ruleIDs.allSatisfy(storedIDs.contains) else {
+            throw AppProtectionError.notConnected
+        }
+    }
+
+    private static func definitions(for drafts: [FAARule]) -> [CELRuleDefinition] {
+        drafts.map(FAARuleTranslator.definition(for:))
     }
 
     private func save() {

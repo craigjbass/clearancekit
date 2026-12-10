@@ -73,6 +73,52 @@ struct CELRuleJSONCodecTests {
         #expect(try CELRuleJSONCodec.decode(CELRuleJSONCodec.encode(withoutWhen).get()).get() == withoutWhen)
     }
 
+    private static let stopAtDoubleStarDefinition = CELRuleDefinition(
+        id: UUID(uuidString: "B0267342-C6B1-4348-8412-C188DF765752")!,
+        title: "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",
+        ruleDescription: "",
+        mitreTechniqueIDs: [],
+        appliesPath: "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",
+        appliesCondition: "access == WRITE",
+        evaluation: "DENY",
+        authorizationSessionDuration: 300,
+        doubleStarParentMatching: .stopAtDoubleStar,
+        tests: []
+    )
+
+    @Test("a stopAtDoubleStar rule round-trips through the editor JSON and the split editor document")
+    func stopAtDoubleStarRoundTrips() throws {
+        let definition = Self.stopAtDoubleStarDefinition
+        let text = try CELRuleJSONCodec.encode(definition).get()
+        let metadata = try CELRuleJSONCodec.encodeMetadata(definition).get()
+
+        #expect(text.contains("\"doubleStarParentMatching\" : \"stop_at_double_star\""))
+        #expect(try CELRuleJSONCodec.decode(text).get() == definition)
+        #expect(try CELRuleJSONCodec.decodeCompiled(metadata: metadata, appliesWhen: "access == WRITE", evaluate: "DENY").get().definition == definition)
+    }
+
+    @Test("an allNestedDirectories rule writes no doubleStarParentMatching key")
+    func allNestedDirectoriesWritesNoKey() throws {
+        let definition = try CELRuleJSONCodec.decode(Self.specExample).get()
+
+        #expect(definition.doubleStarParentMatching == .allNestedDirectories)
+        #expect(try !CELRuleJSONCodec.encode(definition).get().contains("doubleStarParentMatching"))
+        #expect(try !CELRuleJSONCodec.encodeMetadata(definition).get().contains("doubleStarParentMatching"))
+    }
+
+    @Test("doubleStarParentMatching accepts all_nested_directories and rejects other text")
+    func doubleStarParentMatchingValues() throws {
+        let allNested = try CELRuleJSONCodec.decode(Self.document(extraTopLevel: ", \"doubleStarParentMatching\": \"all_nested_directories\"")).get()
+
+        #expect(allNested.doubleStarParentMatching == .allNestedDirectories)
+        guard case .invalidValue(let path, _)? = Self.failure(Self.document(extraTopLevel: ", \"doubleStarParentMatching\": \"stop\"")) else {
+            Issue.record("expected an invalid value")
+            return
+        }
+        #expect(path == "doubleStarParentMatching")
+        #expect(Self.failure(Self.document(extraTopLevel: ", \"doubleStarParentMatching\": 1")) == .wrongType(path: "doubleStarParentMatching", expected: .string))
+    }
+
     @Test("encode sorts keys, does not escape slashes and omits a missing when")
     func encodeFormat() throws {
         let withWhen = try CELRuleJSONCodec.decode(Self.specExample).get()

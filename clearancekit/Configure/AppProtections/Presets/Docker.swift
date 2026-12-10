@@ -21,6 +21,6 @@ let dockerPreset = AppPreset(
             protectedPathPrefix: "/Users/*/.docker",
             allowedSignatures: [sig("9BNSXJN65R", "*")]
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     isExperimental: true
 )

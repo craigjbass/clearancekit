@@ -29,5 +29,5 @@ let calendarPreset = AppPreset(
             protectedPathPrefix: "/Users/*/Library/Group Containers/group.com.apple.calendar",
             allowedSignatures: calendarGroupContainerSignatures
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

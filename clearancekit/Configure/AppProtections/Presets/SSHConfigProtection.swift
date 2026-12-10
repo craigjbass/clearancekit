@@ -20,7 +20,7 @@ let sshConfigProtectionPreset = AppPreset(
             ],
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "lock.shield",
     isExperimental: true
 )

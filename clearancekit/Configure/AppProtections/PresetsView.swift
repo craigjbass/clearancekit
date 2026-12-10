@@ -346,7 +346,9 @@ private struct CustomProtectionRow: View {
     let protection: AppProtection
     @State private var isToggling = false
     @State private var isUpdating = false
-    @State private var showFettle = false
+    @State private var fettleDrafts: FettleDrafts? = nil
+    @State private var editorSession: CELRuleEditorSession? = nil
+    @State private var encodeFailureMessage: String? = nil
     @State private var authError: Error? = nil
 
     var body: some View {
@@ -366,7 +368,7 @@ private struct CustomProtectionRow: View {
             Spacer()
 
             Button {
-                showFettle = true
+                beginEditing()
             } label: {
                 Image(systemName: "pencil")
             }
@@ -393,9 +395,22 @@ private struct CustomProtectionRow: View {
             .labelsHidden()
             .disabled(isToggling)
         }
-        .sheet(isPresented: $showFettle) {
-            ProtectionFettleView(initialDraft: draftForEditing, saveLabel: "Save") { updatedDraft in
-                showFettle = false
+        .sheet(item: $editorSession) { session in
+            CELRuleEditorSheet(session: session) {
+                editorSession = nil
+            }
+        }
+        .alert("Cannot Edit Rule", isPresented: Binding(
+            get: { encodeFailureMessage != nil },
+            set: { if !$0 { encodeFailureMessage = nil } }
+        )) {
+            Button("OK") { encodeFailureMessage = nil }
+        } message: {
+            Text(encodeFailureMessage ?? "")
+        }
+        .sheet(item: $fettleDrafts) { drafts in
+            ProtectionFettleView(initialDraft: draft(from: drafts.rules), saveLabel: "Save") { updatedDraft in
+                fettleDrafts = nil
                 isUpdating = true
                 Task {
                     defer { isUpdating = false }
@@ -406,7 +421,7 @@ private struct CustomProtectionRow: View {
                     }
                 }
             } onCancel: {
-                showFettle = false
+                fettleDrafts = nil
             }
         }
         .alert(PolicyServiceError.alertTitle(for: authError), isPresented: Binding(
@@ -426,11 +441,23 @@ private struct CustomProtectionRow: View {
         return count == 1 ? "1 protected path" : "\(count) protected paths"
     }
 
-    private var draftForEditing: ProtectionDraft {
-        let currentRules = protection.ruleIDs.compactMap { ruleID in
-            policyStore.userRules.first { $0.id == ruleID }
+    // The wizard edits the stored drafts. A rule that the user changed in the
+    // CEL editor opens in the CEL editor, because the wizard cannot show it.
+    private func beginEditing() {
+        switch protection.editSource(in: policyStore.userRules) {
+        case .wizard(let drafts):
+            fettleDrafts = FettleDrafts(rules: drafts)
+        case .celEditor(let definition):
+            switch CELRuleEditorSession.opening(definition, as: .existingRule(definition.id)) {
+            case .success(let session):
+                editorSession = session
+            case .failure(let error):
+                encodeFailureMessage = CELRuleJSONErrorText.encodeFailureMessage(for: error)
+            }
         }
-        let rules = currentRules.isEmpty ? (protection.snapshotRules ?? []) : currentRules
+    }
+
+    private func draft(from rules: [FAARule]) -> ProtectionDraft {
         let info = AppBundleInfo(
             appName: protection.appName,
             bundleID: protection.bundleID,
@@ -508,7 +535,7 @@ private struct ManagedProtectionRow: View {
 private struct PresetRow: View {
     @EnvironmentObject private var policyStore: PolicyStore
     let preset: AppPreset
-    let userRules: [FAARule]
+    let userRules: [CELRuleDefinition]
 
     @State private var isToggling = false
     @State private var isUpdating = false
@@ -540,7 +567,7 @@ private struct PresetRow: View {
                         badge("partially enabled", color: .orange)
                     }
                     if hasDrifted {
-                        badge("update available", color: .blue)
+                        badge(PresetCopyState.outOfDateOrEditedLabel, color: .blue)
                     }
                     if preset.isExperimental {
                         badge("experimental", color: .purple)
@@ -598,7 +625,7 @@ private struct PresetRow: View {
                 if on {
                     try await policyStore.addAll(preset.rules, reason: "Enable \(preset.appName) data protection")
                 } else {
-                    try await policyStore.removeAll(preset.rules, reason: "Disable \(preset.appName) data protection")
+                    try await policyStore.removeAll(ruleIDs: preset.rules.map(\.id), reason: "Disable \(preset.appName) data protection")
                 }
             } catch {
                 if !BiometricAuth.isUserCancellation(error) { authError = error }
@@ -617,4 +644,11 @@ private struct PresetRow: View {
             }
         }
     }
+}
+
+// MARK: - FettleDrafts
+
+private struct FettleDrafts: Identifiable {
+    let id = UUID()
+    let rules: [FAARule]
 }

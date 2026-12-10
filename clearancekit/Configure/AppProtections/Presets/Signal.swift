@@ -21,5 +21,5 @@ let signalPreset = AppPreset(
                 apple("com.apple.usernoted"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

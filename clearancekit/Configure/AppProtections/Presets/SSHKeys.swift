@@ -24,7 +24,7 @@ let sshKeysPreset = AppPreset(
             ],
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "key.fill",
     isExperimental: true
 )

@@ -16,6 +16,7 @@ enum CELRuleJSONCodec {
         static let appliesWhen = "applies.when"
         static let evaluate = "evaluate"
         static let authorizationSessionSeconds = "authorizationSessionSeconds"
+        static let doubleStarParentMatching = "doubleStarParentMatching"
         static let tests = "tests"
         static let document = "$"
     }
@@ -36,8 +37,10 @@ enum CELRuleJSONCodec {
     }
 
     private static let topLevelKeys: Set<String> = [
-        Field.id, Field.title, Field.description, Field.mitre, Field.applies, Field.evaluate, Field.authorizationSessionSeconds, Field.tests
+        Field.id, Field.title, Field.description, Field.mitre, Field.applies, Field.evaluate, Field.authorizationSessionSeconds,
+        Field.doubleStarParentMatching, Field.tests
     ]
+    private static let doubleStarParentMatchingValues: [DoubleStarParentMatching] = [.allNestedDirectories, .stopAtDoubleStar]
     private static let appliesKeys: Set<String> = [Key.path, Key.when]
     private static let testCaseKeys: Set<String> = [Key.name, Key.event, Key.process, Key.responsible, Key.expect]
     private static let testEventKeys: Set<String> = [Key.path, Key.access, Key.operation]
@@ -104,7 +107,7 @@ enum CELRuleJSONCodec {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, title, description, mitre, applies, evaluate, authorizationSessionSeconds, tests
+            case id, title, description, mitre, applies, evaluate, authorizationSessionSeconds, doubleStarParentMatching, tests
         }
 
         let id: String
@@ -114,6 +117,7 @@ enum CELRuleJSONCodec {
         let applies: Applies
         let evaluate: String
         let authorizationSessionSeconds: Double
+        let doubleStarParentMatching: DoubleStarParentMatching
         let tests: [UserTestCase]
 
         init(_ definition: CELRuleDefinition) {
@@ -124,6 +128,7 @@ enum CELRuleJSONCodec {
             applies = Applies(path: definition.appliesPath, when: definition.appliesCondition)
             evaluate = definition.evaluation
             authorizationSessionSeconds = definition.authorizationSessionDuration
+            doubleStarParentMatching = definition.doubleStarParentMatching
             tests = definition.tests.map(UserTestCase.init)
         }
 
@@ -136,6 +141,7 @@ enum CELRuleJSONCodec {
             try container.encode(applies, forKey: .applies)
             try container.encode(evaluate, forKey: .evaluate)
             try container.encode(authorizationSessionSeconds, forKey: .authorizationSessionSeconds)
+            try encodeUnlessDefault(doubleStarParentMatching, forKey: .doubleStarParentMatching, in: &container)
             try encodeUnlessEmpty(tests, forKey: .tests, in: &container)
         }
     }
@@ -146,7 +152,7 @@ enum CELRuleJSONCodec {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, title, description, mitre, applies, authorizationSessionSeconds, tests
+            case id, title, description, mitre, applies, authorizationSessionSeconds, doubleStarParentMatching, tests
         }
 
         let id: String
@@ -155,6 +161,7 @@ enum CELRuleJSONCodec {
         let mitre: [String]
         let applies: Applies
         let authorizationSessionSeconds: Double
+        let doubleStarParentMatching: DoubleStarParentMatching
         let tests: [UserTestCase]
 
         init(_ definition: CELRuleDefinition) {
@@ -164,6 +171,7 @@ enum CELRuleJSONCodec {
             mitre = definition.mitreTechniqueIDs.map(\.identifier)
             applies = Applies(path: definition.appliesPath)
             authorizationSessionSeconds = definition.authorizationSessionDuration
+            doubleStarParentMatching = definition.doubleStarParentMatching
             tests = definition.tests.map(UserTestCase.init)
         }
 
@@ -175,7 +183,21 @@ enum CELRuleJSONCodec {
             try container.encode(mitre, forKey: .mitre)
             try container.encode(applies, forKey: .applies)
             try container.encode(authorizationSessionSeconds, forKey: .authorizationSessionSeconds)
+            try encodeUnlessDefault(doubleStarParentMatching, forKey: .doubleStarParentMatching, in: &container)
             try encodeUnlessEmpty(tests, forKey: .tests, in: &container)
+        }
+    }
+
+    // A rule that protects all nested directories writes the same JSON as
+    // before the key existed. Only the compatibility mode writes the key.
+    private static func encodeUnlessDefault<Keys: CodingKey>(
+        _ matching: DoubleStarParentMatching,
+        forKey key: Keys,
+        in container: inout KeyedEncodingContainer<Keys>
+    ) throws {
+        switch matching {
+        case .allNestedDirectories: return
+        case .stopAtDoubleStar: try container.encode(matching, forKey: key)
         }
     }
 
@@ -413,6 +435,7 @@ enum CELRuleJSONCodec {
             let appliesWhen = try optionalString(applies[Key.when], at: Field.appliesWhen)
             let evaluate = try requiredString(object[Field.evaluate], at: Field.evaluate)
             let seconds = try sessionSeconds(object[Field.authorizationSessionSeconds])
+            let doubleStarParentMatching = try optionalDoubleStarParentMatching(object[Field.doubleStarParentMatching])
             let tests = try testCases(object[Field.tests])
             return .success(CELRuleDefinition(
                 id: id,
@@ -423,11 +446,18 @@ enum CELRuleJSONCodec {
                 appliesCondition: appliesWhen,
                 evaluation: evaluate,
                 authorizationSessionDuration: seconds,
+                doubleStarParentMatching: doubleStarParentMatching,
                 tests: tests
             ))
         } catch {
             return .failure(error)
         }
+    }
+
+    // An absent key means all nested directories: the editor writes the key only for the compatibility mode.
+    private static func optionalDoubleStarParentMatching(_ value: Any?) throws(CELRuleJSONError) -> DoubleStarParentMatching {
+        guard value != nil else { return .allNestedDirectories }
+        return try enumeratedString(value, at: Field.doubleStarParentMatching, accepted: doubleStarParentMatchingValues, name: \.rawValue)
     }
 
     private static func required(_ value: Any?, at path: String) throws(CELRuleJSONError) -> Any {

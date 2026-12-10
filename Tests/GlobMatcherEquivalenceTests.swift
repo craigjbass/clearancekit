@@ -113,8 +113,8 @@ private enum Corpus {
     ]
 
     static let patterns: [String] = {
-        let shipped = (faaPolicy + safariPreset.rules + FAARuleTranslationEquivalenceTests.handBuiltRules)
-            .map(\.protectedPathPrefix)
+        let shipped = (faaPolicy + FAARuleTranslationEquivalenceTests.handBuiltRules).map(\.protectedPathPrefix)
+            + safariPreset.rules.map(\.appliesPath)
         let presetPatternsFromPathTests = [
             "/Library/Audio/Plug-Ins/Components", "/Library/Audio/Plug-Ins/HAL", "/Library/Keychains",
             "/Library/LaunchDaemons", "/private/var/at", "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",

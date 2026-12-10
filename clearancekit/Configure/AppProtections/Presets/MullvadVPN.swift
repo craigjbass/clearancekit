@@ -19,5 +19,5 @@ let mullvadPreset = AppPreset(
                 sig("CKG9MXH72F", "net.mullvad.vpn.helper"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

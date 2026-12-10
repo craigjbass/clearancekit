@@ -32,7 +32,7 @@ let keychainProtectionPreset = AppPreset(
             allowedSignatures: keychainDaemonSignatures,
             enforceOnWriteOnly: true
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     symbolName: "lock.fill",
     isExperimental: true
 )

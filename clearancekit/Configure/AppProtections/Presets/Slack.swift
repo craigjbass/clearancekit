@@ -29,5 +29,5 @@ let slackPreset = AppPreset(
                 sig("BQR82RBBHL", "com.tinyspeck.slackmacgap"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

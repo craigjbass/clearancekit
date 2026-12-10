@@ -35,14 +35,14 @@ extension MCPDispatcher {
         return MCPToolResult.text(lines.joined(separator: "\n"))
     }
 
-    private func presetLines(for preset: AppPreset, userRules: [FAARule]) -> [String] {
+    private func presetLines(for preset: AppPreset, userRules: [CELRuleDefinition]) -> [String] {
         [
             "\n[\(presetStateLabel(for: preset, userRules: userRules))] \(preset.appName) — \(preset.id)",
             "  Installed: \(preset.isInstalled)",
         ] + preset.rules.flatMap(presetRuleLines(for:))
     }
 
-    private func presetStateLabel(for preset: AppPreset, userRules: [FAARule]) -> String {
+    private func presetStateLabel(for preset: AppPreset, userRules: [CELRuleDefinition]) -> String {
         switch preset.enabledState(in: userRules) {
         case .enabled:          return preset.hasDrifted(in: userRules) ? "enabled (drifted)" : "enabled"
         case .partiallyEnabled: return "partial"
@@ -50,10 +50,7 @@ extension MCPDispatcher {
         }
     }
 
-    private func presetRuleLines(for rule: FAARule) -> [String] {
-        let writesOnlyTag = rule.enforceOnWriteOnly ? " [writes only]" : ""
-        let ruleLine = "  Rule [\(rule.id.uuidString)]: \(rule.protectedPathPrefix)\(writesOnlyTag)\(doubleStarCompatibilityTag(for: rule))"
-        guard !rule.allowedSignatures.isEmpty else { return [ruleLine] }
-        return [ruleLine, "    Sigs: \(rule.allowedSignatures.map(\.description).joined(separator: ", "))"]
+    private func presetRuleLines(for rule: CELRuleDefinition) -> [String] {
+        ["  Rule [\(rule.id.uuidString)]: \(rule.appliesPath)\(doubleStarCompatibilityTag(for: rule))", "    Evaluate: \(rule.evaluation)"]
     }
 }

@@ -30,12 +30,8 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var bundleProtectionEnabled = true
     @Published private(set) var advancedModeEnabled = false
     @Published private(set) var celShadowModeEnabled = false
-    @Published private(set) var userCELRules: [CELRuleDefinition] = []
-    @Published private(set) var managedCELRules: [CELRuleDefinition] = []
-    @Published private(set) var celRuleCompileFailures: [CELRuleCompileFailure] = []
     @Published private(set) var celEngineDecides = true
     @Published private(set) var celEngineManagement = CELEngineManagement.userSetting
-    @Published private(set) var usesDeprecatedFAAPolicyKey = false
     @Published private(set) var celRuleListAvailability = CELRuleListAvailability.awaitingFirstState
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
@@ -112,12 +108,8 @@ final class XPCClient: NSObject, ObservableObject {
         celShadowCompileFailures = []
         celRuleStreamSession.connectionStarted()
         celRuleListStateGate.connectionReset()
-        userCELRules = []
-        managedCELRules = []
-        celRuleCompileFailures = []
         celEngineDecides = true
         celEngineManagement = .userSetting
-        usesDeprecatedFAAPolicyKey = false
         celRuleListAvailability = .awaitingFirstState
     }
 
@@ -517,22 +509,6 @@ final class XPCClient: NSObject, ObservableObject {
             logger.error("XPCClient: \(operation, privacy: .public) encoding failed: \(String(describing: error), privacy: .private)")
             throw PolicyServiceError.encodingFailed
         }
-    }
-
-    // MARK: - Rule writes
-
-    func addRule(_ rule: FAARule) async throws {
-        let data = try encodeForWrite(rule, operation: "addRule")
-        try await sendWrite("addRule") { $0.addRule(data, withReply: $1) }
-    }
-
-    func updateRule(_ rule: FAARule) async throws {
-        let data = try encodeForWrite(rule, operation: "updateRule")
-        try await sendWrite("updateRule") { $0.updateRule(data, withReply: $1) }
-    }
-
-    func removeRule(ruleID: UUID) async throws {
-        try await sendWrite("removeRule") { $0.removeRule(ruleID as NSUUID, withReply: $1) }
     }
 
     // MARK: - Allowlist writes
@@ -935,12 +911,14 @@ final class XPCClient: NSObject, ObservableObject {
         } catch {
             preconditionFailure("JSONDecoder.decode threw a non-DecodingError: \(error)")
         }
-        userCELRules = userRules
-        managedCELRules = managedRules
-        celRuleCompileFailures = compileFailures
+        requirePushReceivers().policyStore.receivedRuleList(PushedCELRuleList(
+            userRules: userRules,
+            managedRules: managedRules,
+            compileFailures: compileFailures,
+            usesDeprecatedFAAPolicyKey: state.usesDeprecatedFAAPolicyKey
+        ))
         celEngineDecides = state.celEngineDecides
         celEngineManagement = state.celEngineManagement
-        usesDeprecatedFAAPolicyKey = state.usesDeprecatedFAAPolicyKey
         celRuleListAvailability = CELRuleListAvailability(readiness: state.readiness)
     }
 
@@ -1049,7 +1027,6 @@ final class XPCClient: NSObject, ObservableObject {
 
 // MARK: - Store service protocols
 
-extension XPCClient: RuleServiceProtocol {}
 extension XPCClient: CELRuleServiceProtocol {}
 extension XPCClient: AllowlistServiceProtocol {}
 extension XPCClient: QuietListServiceProtocol {}
@@ -1107,16 +1084,14 @@ extension XPCClient: ClientProtocol {
         }
     }
 
+    // AR-16: the selectors stay for an older opfilter. The app reads rules
+    // only from the CEL rule stream, so these pushes change nothing.
     nonisolated func managedRulesUpdated(_ rulesData: NSData) {
-        decodePush([FAARule].self, from: rulesData, describedAs: "managed rules") { rules in
-            self.requirePushReceivers().policyStore.receivedManagedRules(rules)
-        }
+        logger.debug("XPCClient: ignored an FAA managed rules push; rules come from the CEL rule stream")
     }
 
     nonisolated func userRulesUpdated(_ rulesData: NSData) {
-        decodePush([FAARule].self, from: rulesData, describedAs: "user rules") { rules in
-            self.requirePushReceivers().policyStore.receivedUserRules(rules)
-        }
+        logger.debug("XPCClient: ignored an FAA user rules push; rules come from the CEL rule stream")
     }
 
     nonisolated func managedAllowlistUpdated(_ allowlistData: NSData) {

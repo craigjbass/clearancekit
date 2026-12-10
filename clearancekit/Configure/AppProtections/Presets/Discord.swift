@@ -41,5 +41,5 @@ let discordPreset = AppPreset(
                 sig("53Q6R32WPB", "ShipIt"),
             ]
         ),
-    ]
+    ].map { FAARuleTranslator.definition(for: $0) }
 )

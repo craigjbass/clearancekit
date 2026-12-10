@@ -28,6 +28,6 @@ let firefoxPreset = AppPreset(
             protectedPathPrefix: "/Users/*/Library/Caches/Firefox",
             allowedSignatures: firefoxSignatures
         ),
-    ],
+    ].map { FAARuleTranslator.definition(for: $0) },
     isExperimental: true
 )

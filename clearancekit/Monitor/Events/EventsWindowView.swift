@@ -147,7 +147,7 @@ struct EventRow: View {
     @State private var writeError: Error? = nil
     @StateObject private var allowGate = WriteInProgressGate()
 
-    private static let baselineRuleIDs: Set<UUID> = Set(faaPolicy.map(\.id))
+    private static let baselineRuleIDs: Set<UUID> = Set(builtinCELRules.map(\.id))
 
     private var isBaselineEvent: Bool {
         guard let ruleID = event.matchedRuleID else { return false }
@@ -194,11 +194,11 @@ struct EventRow: View {
         return jailStore.userRules.contains { $0.id == ruleID }
     }
 
-    private var matchedRule: FAARule? {
+    private var matchedRule: CELRuleDefinition? {
         guard let ruleID = event.matchedRuleID else { return nil }
         return policyStore.userRules.first { $0.id == ruleID }
             ?? policyStore.managedRules.first { $0.id == ruleID }
-            ?? faaPolicy.first { $0.id == ruleID }
+            ?? policyStore.builtinRules.first { $0.id == ruleID }
     }
 
     private var matchedSource: (name: String, icon: NSImage)? {
@@ -334,7 +334,7 @@ struct EventRow: View {
                     Text(source.name)
                         .font(.caption)
                         .fontWeight(.medium)
-                    Text(rule.protectedPathPrefix)
+                    Text(rule.appliesPath)
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
