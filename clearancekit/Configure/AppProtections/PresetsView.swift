@@ -414,7 +414,7 @@ private struct CustomProtectionRow: View {
             }
         }
         .confirmationDialog(
-            "This protection was changed in the rule editor. Turning it off removes those changes.",
+            "This protection was changed after it was turned on. Turning it off removes those changes.",
             isPresented: $isConfirmingTurnOff
         ) {
             Button("Turn Off", role: .destructive) { turnOff() }
