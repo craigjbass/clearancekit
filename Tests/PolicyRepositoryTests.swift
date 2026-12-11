@@ -834,6 +834,27 @@ struct PolicyRepositoryTests {
         #expect(db.savedResolutions.first.map { replacedIDs($0.userAllowlist) } == .replace([suspectEntry.id]))
     }
 
+    @Test("approve of a suspect user_rules row with the ID of a verified user_cel_rules row keeps the CEL row in the user rule position")
+    func approveOfSuspectUserRuleSharingIDWithCELRuleKeepsCELRow() {
+        let sharedID = UUID()
+        let suspectFirst = makeRule(prefix: "/suspect/first")
+        let suspectShared = makeRule(id: sharedID, prefix: "/suspect/shared")
+        let verifiedShared = makeCELRule(id: sharedID, appliesPath: "/verified/shared")
+        let verifiedOther = makeCELRule(appliesPath: "/verified/other")
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([suspectFirst, suspectShared])
+        db.userCELRulesResult = .ok([verifiedShared, verifiedOther])
+        let repo = PolicyRepository(database: db)
+
+        repo.resolveSignatureIssue(.approve)
+
+        let expected = [FAARuleTranslator.definition(for: suspectFirst), verifiedShared, verifiedOther]
+        #expect(db.savedResolutions.count == 1)
+        #expect(db.savedResolutions.first?.userRules == .replace([]))
+        #expect(db.savedResolutions.first?.userCELRules == .replace(expected))
+        #expect(repo.userCELRules() == expected)
+    }
+
     @Test("resolveSignatureIssue approved restores suspect allowlist")
     func resolveSignatureIssueApprovedRestoresAllowlist() {
         let suspect = makeEntry()
