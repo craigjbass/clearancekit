@@ -239,6 +239,13 @@ struct CELRuleJSONCodecTests {
         #expect(path == "mitre[1]")
     }
 
+    // The MDM parser skips a rule with an empty title, so an exported rule
+    // with a blank title would be lost on every managed Mac.
+    @Test("rejects a title that holds only white space", arguments: ["\"   \"", "\"\\t\\n\""])
+    func rejectsWhiteSpaceTitle(title: String) {
+        #expect(Self.failure(Self.document(title: title)) == .invalidValue(path: "title", reason: "the title is empty"))
+    }
+
     @Test("rejects an empty title, a bad UUID and a session length of zero or less")
     func invalidScalars() {
         let paths = [

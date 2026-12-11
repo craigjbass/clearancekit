@@ -75,6 +75,15 @@ struct CELRuleSaveOutcomeMappingTests {
         #expect(outcome.errorText?.isEmpty == false)
     }
 
+    @Test("an empty title maps to a rejection of title")
+    func emptyTitleNamesTitle() {
+        let outcome = CELRuleSaveOutcome(saveResult: .emptyTitle)
+
+        #expect(outcome.kind == .rejected)
+        #expect(outcome.field == "title")
+        #expect(outcome.errorText == "the title is empty")
+    }
+
     @Test("a saved outcome does not throw in the app")
     func savedOutcomeDoesNotThrow() throws {
         try CELRuleSaveOutcome(kind: .saved).requireSaved()

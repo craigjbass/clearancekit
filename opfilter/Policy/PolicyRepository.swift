@@ -207,6 +207,7 @@ enum CELRuleSaveResult: Equatable {
     case rejected(CELRuleCompileError)
     case invalidAuthorizationSessionDuration
     case reservedRuleID
+    case emptyTitle
 }
 
 final class PolicyRepository: @unchecked Sendable {
@@ -526,6 +527,10 @@ final class PolicyRepository: @unchecked Sendable {
         guard !builtinCELRules.contains(where: { $0.id == definition.id }) else {
             logger.error("PolicyRepository: CEL rule \(definition.id.uuidString, privacy: .public) uses the ID of a built-in rule")
             return .reservedRuleID
+        }
+        guard !definition.hasBlankTitle else {
+            logger.error("PolicyRepository: CEL rule \(definition.id.uuidString, privacy: .public) has an empty title")
+            return .emptyTitle
         }
         let duration = definition.authorizationSessionDuration
         guard duration.isFinite && duration > 0 else {

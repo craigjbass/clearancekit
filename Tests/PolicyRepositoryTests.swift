@@ -1412,6 +1412,7 @@ private func enforcedRules(of repository: PolicyRepository) -> [CELRuleDefinitio
 
 private func makeCELRule(
     id: UUID = UUID(),
+    title: String = "Protect PAM configuration",
     appliesPath: String = "/etc/pam.d",
     appliesCondition: String? = "access == WRITE",
     evaluation: String = "process.signature in ['apple:com.apple.installer'] ? ALLOW : DENY",
@@ -1419,7 +1420,7 @@ private func makeCELRule(
 ) -> CELRuleDefinition {
     CELRuleDefinition(
         id: id,
-        title: "Protect PAM configuration",
+        title: title,
         ruleDescription: "Only Apple installers may change /etc/pam.d.",
         mitreTechniqueIDs: [],
         appliesPath: appliesPath,
@@ -1493,6 +1494,32 @@ struct PolicyRepositoryCELRuleTests {
 
         #expect(outcome == .invalidAuthorizationSessionDuration)
         #expect(repo.userCELRules().isEmpty)
+        #expect(db.celRuleSaveCount == 0)
+    }
+
+    @Test("addCELRule rejects an empty or white-space title", arguments: ["", "   ", "\t\n"])
+    func addRejectsEmptyTitle(title: String) {
+        let db = FakeDatabase()
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.addCELRule(makeCELRule(title: title))
+
+        #expect(outcome == .emptyTitle)
+        #expect(repo.userCELRules().isEmpty)
+        #expect(db.celRuleSaveCount == 0)
+    }
+
+    @Test("updateCELRule rejects an empty title and keeps the stored rule")
+    func updateRejectsEmptyTitle() {
+        let existing = makeCELRule()
+        let db = FakeDatabase()
+        db.userCELRulesResult = .ok([existing])
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.updateCELRule(makeCELRule(id: existing.id, title: " "))
+
+        #expect(outcome == .emptyTitle)
+        #expect(repo.userCELRules() == [existing])
         #expect(db.celRuleSaveCount == 0)
     }
 

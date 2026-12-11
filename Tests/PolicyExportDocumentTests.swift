@@ -102,6 +102,29 @@ struct PolicyExportDocumentTests {
         #expect(decoded.rules == [FAARuleTranslator.definition(for: sampleLegacyRule)])
     }
 
+    @Test("a version 2 rule with an empty or white-space title is a reported decode error", arguments: ["", "  "])
+    func version2EmptyTitleIsReported(title: String) throws {
+        let rule = CELRuleDefinition(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000AC")!,
+            title: title, ruleDescription: "", mitreTechniqueIDs: [],
+            appliesPath: "/tmp/untitled", appliesCondition: nil, evaluation: "DENY",
+            authorizationSessionDuration: 300, tests: []
+        )
+        let data = try PolicyExportDocument.encode(PolicyExportDocument(rules: [rule], exportedAt: exportTime))
+
+        #expect(throws: PolicyExportDecodeError.emptyRuleTitle(rule.id)) {
+            try PolicyExportDocument.decode(from: data)
+        }
+    }
+
+    @Test("the empty title error names the rule")
+    func emptyTitleErrorText() {
+        let id = UUID(uuidString: "00000000-0000-0000-0000-0000000000AC")!
+
+        #expect(PolicyExportDecodeError.emptyRuleTitle(id).errorDescription
+            == "The rule 00000000-0000-0000-0000-0000000000AC has no title. Each rule needs a title.")
+    }
+
     @Test("an unknown schema version is a reported decode error")
     func unknownSchemaVersionIsReported() {
         let futureDocument = Data(#"{"schemaVersion":3,"exportedAt":"2026-01-01T00:00:00Z","rules":[]}"#.utf8)

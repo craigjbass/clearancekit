@@ -169,3 +169,16 @@ struct CELRuleDefinition: Equatable, Sendable, Codable {
         }
     }
 }
+
+extension CELRuleDefinition {
+    /// The MDM parser skips a rule with no title. A title of only white space
+    /// shows as no title. The save path, the rule editor and the policy import
+    /// refuse such a rule, so an exported profile never loses it.
+    static func isBlankTitle(_ title: String) -> Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var hasBlankTitle: Bool {
+        Self.isBlankTitle(title)
+    }
+}

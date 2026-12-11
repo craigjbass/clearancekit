@@ -11,9 +11,11 @@ extension CELRuleSaveOutcome {
         static let appliesWhen = "applies.when"
         static let evaluate = "evaluate"
         static let authorizationSessionSeconds = "authorizationSessionSeconds"
+        static let title = "title"
     }
 
     private static let invalidSessionDurationText = "the session length must be a finite number greater than zero"
+    private static let emptyTitleText = "the title is empty"
 
     convenience init(saveResult: CELRuleSaveResult) {
         switch saveResult {
@@ -35,6 +37,8 @@ extension CELRuleSaveOutcome {
             self.init(kind: .rejected, field: Field.evaluate, errorText: String(describing: error))
         case .invalidAuthorizationSessionDuration:
             self.init(kind: .rejected, field: Field.authorizationSessionSeconds, errorText: Self.invalidSessionDurationText)
+        case .emptyTitle:
+            self.init(kind: .rejected, field: Field.title, errorText: Self.emptyTitleText)
         }
     }
 }

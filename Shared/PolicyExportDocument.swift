@@ -7,11 +7,14 @@ import Foundation
 
 enum PolicyExportDecodeError: Error, Equatable, LocalizedError {
     case unsupportedSchemaVersion(Int)
+    case emptyRuleTitle(UUID)
 
     var errorDescription: String? {
         switch self {
         case .unsupportedSchemaVersion(let version):
             return "The file uses schema version \(version). This app reads versions 1 and 2."
+        case .emptyRuleTitle(let id):
+            return "The rule \(id.uuidString) has no title. Each rule needs a title."
         }
     }
 }
@@ -46,7 +49,11 @@ struct PolicyExportDocument: Codable {
             let legacyRules = try container.decode([FAARule].self, forKey: .rules)
             rules = legacyRules.map(FAARuleTranslator.definition(for:))
         case Self.currentSchemaVersion:
-            rules = try container.decode([CELRuleDefinition].self, forKey: .rules)
+            let decodedRules = try container.decode([CELRuleDefinition].self, forKey: .rules)
+            if let untitled = decodedRules.first(where: \.hasBlankTitle) {
+                throw PolicyExportDecodeError.emptyRuleTitle(untitled.id)
+            }
+            rules = decodedRules
         default:
             throw PolicyExportDecodeError.unsupportedSchemaVersion(version)
         }

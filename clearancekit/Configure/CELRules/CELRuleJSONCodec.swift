@@ -427,7 +427,7 @@ enum CELRuleJSONCodec {
                 throw CELRuleJSONError.invalidValue(path: Field.id, reason: "\"\(identifier)\" is not a UUID")
             }
             let title = try requiredString(object[Field.title], at: Field.title)
-            guard !title.isEmpty else { throw CELRuleJSONError.invalidValue(path: Field.title, reason: "the title is empty") }
+            guard !CELRuleDefinition.isBlankTitle(title) else { throw CELRuleJSONError.invalidValue(path: Field.title, reason: "the title is empty") }
             let description = try optionalString(object[Field.description], at: Field.description) ?? defaultDescription
             let mitre = try techniqueIDs(object[Field.mitre])
             let applies = try requireObject(at: Field.applies)(try required(object[Field.applies], at: Field.applies)).get()
