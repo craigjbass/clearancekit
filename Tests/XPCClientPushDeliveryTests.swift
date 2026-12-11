@@ -64,6 +64,37 @@ struct XPCClientPushDeliveryTests {
         #expect(receivers.mcpQuietListToolsStore.access == .enabled)
     }
 
+    @Test("a disconnect clears the CEL rule lists and waits for the first state again")
+    func disconnectClearsCELRuleLists() {
+        let rule = CELRuleDefinition(
+            id: UUID(),
+            title: "Rule",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/tmp/**",
+            appliesCondition: nil,
+            evaluation: "DENY",
+            authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
+            tests: []
+        )
+        receivers.policyStore.receivedRuleList(PushedCELRuleList(userRules: [rule], managedRules: [rule], compileFailures: [], usesDeprecatedFAAPolicyKey: false, readiness: .configured))
+
+        client.disconnect()
+
+        #expect(receivers.policyStore.ruleListAvailability == .unavailable(.awaitingFirstState))
+        #expect(receivers.policyStore.userRules.isEmpty)
+        #expect(receivers.policyStore.managedRules.isEmpty)
+    }
+
+    @Test("a different service build clears the CEL rule lists")
+    func differentBuildClearsCELRuleLists() async {
+        receivers.policyStore.receivedRuleList(PushedCELRuleList(userRules: [], managedRules: [], compileFailures: [], usesDeprecatedFAAPolicyKey: false, readiness: .configured))
+
+        await client.serviceBuildReported(serviceBuild: "def456", appBuild: "abc123")
+
+        #expect(receivers.policyStore.ruleListAvailability == .unavailable(.serviceBuildNotConfirmed))
+    }
+
     @Test("a disconnect resets the service build compatibility until the new build is reported")
     func disconnectResetsServiceBuildCompatibility() async {
         await client.serviceBuildReported(serviceBuild: "abc123", appBuild: "abc123")

@@ -11,6 +11,8 @@ enum RuleUpdateOutcome: Equatable {
     case updated
     /// The rule is no longer in the user rules, so nothing was sent to opfilter.
     case ruleNotFound
+    /// The app does not have the rule lists, so nothing was sent to opfilter.
+    case ruleListUnavailable(CELRuleListUnavailability)
 }
 
 /// The process that an allow from an event names. A WebKit service that acts
@@ -26,9 +28,32 @@ enum RuleAllowOutcome: Equatable {
     case allowed
     /// The rule is no longer in the user rules, so nothing was sent to opfilter.
     case ruleNotFound
+    /// The app does not have the rule lists, so nothing was sent to opfilter.
+    case ruleListUnavailable(CELRuleListUnavailability)
     /// The rule shape has no place for the clause. Nothing was sent: the
     /// user changes the rule in the CEL rule editor.
     case needsRuleEditor
+}
+
+/// A batch change cannot run because the app does not have the rule lists.
+struct CELRuleListUnavailableError: LocalizedError, Equatable {
+    let reason: CELRuleListUnavailability
+
+    var errorDescription: String? {
+        CELRuleListUnavailableText.message(for: reason)
+    }
+}
+
+/// The user and managed rule lists from the last configured opfilter state.
+struct ReceivedCELRuleLists: Equatable {
+    let userRules: [CELRuleDefinition]
+    let managedRules: [CELRuleDefinition]
+}
+
+/// The rule lists, or the reason the app does not have them (AR-34).
+enum CELRuleListRead: Equatable {
+    case received(ReceivedCELRuleLists)
+    case unavailable(CELRuleListUnavailability)
 }
 
 /// The app copy of the CEL rules. opfilter owns the rules: this store holds
@@ -49,6 +74,7 @@ final class PolicyStore: ObservableObject {
     @Published private(set) var managedRules: [CELRuleDefinition] = []
     @Published private(set) var compileFailures: [CELRuleCompileFailure] = []
     @Published private(set) var usesDeprecatedFAAPolicyKey = false
+    @Published private(set) var ruleListAvailability = CELRuleListAvailability.unavailable(.awaitingFirstState)
 
     private let service: CELRuleServiceProtocol
     private let authenticate: Authenticate
@@ -69,6 +95,26 @@ final class PolicyStore: ObservableObject {
         managedRules = list.managedRules
         compileFailures = list.compileFailures
         usesDeprecatedFAAPolicyKey = list.usesDeprecatedFAAPolicyKey
+        ruleListAvailability = CELRuleListAvailability(readiness: list.readiness)
+    }
+
+    /// The connection closed or opfilter is not the same build: the lists of
+    /// the last connection are no longer known, so the store drops them.
+    func ruleListNotReceived(_ reason: CELRuleListUnavailability) {
+        userRules = []
+        managedRules = []
+        compileFailures = []
+        usesDeprecatedFAAPolicyKey = false
+        ruleListAvailability = .unavailable(reason)
+    }
+
+    func readRuleLists() -> CELRuleListRead {
+        switch ruleListAvailability {
+        case .received:
+            return .received(ReceivedCELRuleLists(userRules: userRules, managedRules: managedRules))
+        case .unavailable(let reason):
+            return .unavailable(reason)
+        }
     }
 
     // MARK: - Mutations (Touch ID, then XPC; the lists change only from the opfilter push)
@@ -79,7 +125,12 @@ final class PolicyStore: ObservableObject {
     }
 
     func update(_ rule: CELRuleDefinition) async throws -> RuleUpdateOutcome {
-        guard isUserRule(rule.id) else { return .ruleNotFound }
+        let lists: ReceivedCELRuleLists
+        switch readRuleLists() {
+        case .received(let received): lists = received
+        case .unavailable(let reason): return .ruleListUnavailable(reason)
+        }
+        guard lists.userRules.contains(where: { $0.id == rule.id }) else { return .ruleNotFound }
         try await authenticate(Reason.update)
         try await service.updateCELRule(rule)
         return .updated
@@ -115,7 +166,12 @@ final class PolicyStore: ObservableObject {
     }
 
     private func allow(inRule ruleID: UUID, reason: String, editing edit: (String) -> CELAllowClauseEdit) async throws -> RuleAllowOutcome {
-        guard let rule = userRule(withID: ruleID) else { return .ruleNotFound }
+        let lists: ReceivedCELRuleLists
+        switch readRuleLists() {
+        case .received(let received): lists = received
+        case .unavailable(let reason): return .ruleListUnavailable(reason)
+        }
+        guard let rule = lists.userRules.first(where: { $0.id == ruleID }) else { return .ruleNotFound }
         guard case .edited(let evaluation) = edit(rule.evaluation) else { return .needsRuleEditor }
         try await authenticate(reason)
         try await service.updateCELRule(rule.replacingEvaluation(evaluation))
@@ -125,7 +181,8 @@ final class PolicyStore: ObservableObject {
     // MARK: - Batch mutations (one Touch ID prompt for several rules)
 
     func addAll(_ rules: [CELRuleDefinition], reason: String) async throws {
-        let newRules = rules.filter { !isUserRule($0.id) }
+        let userRuleIDs = try receivedUserRuleIDs()
+        let newRules = rules.filter { !userRuleIDs.contains($0.id) }
         guard !newRules.isEmpty else { return }
         try await authenticate(reason)
         for rule in newRules {
@@ -134,7 +191,8 @@ final class PolicyStore: ObservableObject {
     }
 
     func removeAll(ruleIDs: [UUID], reason: String) async throws {
-        let presentIDs = ruleIDs.filter(isUserRule)
+        let userRuleIDs = try receivedUserRuleIDs()
+        let presentIDs = ruleIDs.filter(userRuleIDs.contains)
         guard !presentIDs.isEmpty else { return }
         try await authenticate(reason)
         for ruleID in presentIDs {
@@ -143,7 +201,8 @@ final class PolicyStore: ObservableObject {
     }
 
     func updateAll(_ rules: [CELRuleDefinition], reason: String) async throws {
-        let updates = rules.filter { isUserRule($0.id) }
+        let userRuleIDs = try receivedUserRuleIDs()
+        let updates = rules.filter { userRuleIDs.contains($0.id) }
         guard !updates.isEmpty else { return }
         try await authenticate(reason)
         for rule in updates {
@@ -152,8 +211,9 @@ final class PolicyStore: ObservableObject {
     }
 
     func replaceAll(ruleIDs oldRuleIDs: [UUID], with newRules: [CELRuleDefinition], reason: String) async throws {
+        let userRuleIDs = try receivedUserRuleIDs()
         try await authenticate(reason)
-        for ruleID in oldRuleIDs.filter(isUserRule) {
+        for ruleID in oldRuleIDs.filter(userRuleIDs.contains) {
             try await service.removeCELRule(ruleID: ruleID)
         }
         for rule in newRules {
@@ -163,12 +223,15 @@ final class PolicyStore: ObservableObject {
 
     // MARK: - Private helpers
 
-    private func isUserRule(_ ruleID: UUID) -> Bool {
-        userRule(withID: ruleID) != nil
-    }
-
-    private func userRule(withID ruleID: UUID) -> CELRuleDefinition? {
-        userRules.first { $0.id == ruleID }
+    /// A batch decides which rules to send from the user rules, so it
+    /// refuses to run on a list that has not arrived (AR-34).
+    private func receivedUserRuleIDs() throws(CELRuleListUnavailableError) -> Set<UUID> {
+        switch readRuleLists() {
+        case .received(let lists):
+            return Set(lists.userRules.map(\.id))
+        case .unavailable(let reason):
+            throw CELRuleListUnavailableError(reason: reason)
+        }
     }
 
     private func normalisedSignature(teamID: String, signingID: String) -> ProcessSignature {

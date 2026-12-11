@@ -42,3 +42,14 @@ func mcpRuleJSON(_ definition: CELRuleDefinition) -> String {
         return "Rule \(definition.id.uuidString): \(CELRuleJSONErrorText.encodeFailureMessage(for: error))"
     }
 }
+
+/// The rule tools read the rule lists only after they arrive. A list that has
+/// not arrived is a declared failure, never an empty list (AR-34, AR-10).
+func mcpReceivedRuleLists(_ read: CELRuleListRead) throws -> ReceivedCELRuleLists {
+    switch read {
+    case .received(let lists):
+        return lists
+    case .unavailable(let reason):
+        throw MCPToolFailure.ruleListUnavailable(reason)
+    }
+}

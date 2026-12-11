@@ -58,7 +58,7 @@ private func makeRule(
 }
 
 private func pushedList(user: [CELRuleDefinition] = [], managed: [CELRuleDefinition] = []) -> PushedCELRuleList {
-    PushedCELRuleList(userRules: user, managedRules: managed, compileFailures: [], usesDeprecatedFAAPolicyKey: false)
+    PushedCELRuleList(userRules: user, managedRules: managed, compileFailures: [], usesDeprecatedFAAPolicyKey: false, readiness: .configured)
 }
 
 // MARK: - PolicyStoreTests
@@ -138,6 +138,7 @@ struct PolicyStoreTests {
     func updateReportsUnknownRule() async throws {
         let service = FakeCELRuleService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
+        store.receivedRuleList(pushedList())
 
         let outcome = try await store.update(makeRule())
 
@@ -299,10 +300,110 @@ struct PolicyStoreTests {
     func allowProcessOnUnknownRuleReportsNotFound() async throws {
         let service = FakeCELRuleService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
+        store.receivedRuleList(pushedList())
 
         let outcome = try await store.allowProcess(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: UUID())
 
         #expect(outcome == .ruleNotFound)
+        #expect(service.updatedRules.isEmpty)
+    }
+
+    // MARK: rule list availability (AR-34)
+
+    @Test("a new store has not received the rule list")
+    func newStoreAwaitsFirstState() {
+        let store = PolicyStore(service: FakeCELRuleService(), authenticate: approvedAuth)
+
+        #expect(store.ruleListAvailability == .unavailable(.awaitingFirstState))
+        #expect(store.readRuleLists() == .unavailable(.awaitingFirstState))
+    }
+
+    @Test("a configured rule list push makes the lists available")
+    func configuredPushMakesListsAvailable() {
+        let store = PolicyStore(service: FakeCELRuleService(), authenticate: approvedAuth)
+        let user = makeRule(path: "/user")
+        let managed = makeRule(path: "/managed")
+
+        store.receivedRuleList(pushedList(user: [user], managed: [managed]))
+
+        #expect(store.ruleListAvailability == .received)
+        #expect(store.readRuleLists() == .received(ReceivedCELRuleLists(userRules: [user], managedRules: [managed])))
+    }
+
+    @Test("a push from an opfilter that is not configured keeps the lists unavailable")
+    func notConfiguredPushKeepsListsUnavailable() {
+        let store = PolicyStore(service: FakeCELRuleService(), authenticate: approvedAuth)
+
+        store.receivedRuleList(PushedCELRuleList(userRules: [], managedRules: [], compileFailures: [], usesDeprecatedFAAPolicyKey: false, readiness: .serviceNotConfigured))
+
+        #expect(store.ruleListAvailability == .unavailable(.awaitingFirstState))
+    }
+
+    @Test("a rule list reset clears every list and waits for the first state again")
+    func ruleListResetClearsLists() {
+        let store = PolicyStore(service: FakeCELRuleService(), authenticate: approvedAuth)
+        let user = makeRule(path: "/user")
+        store.receivedRuleList(PushedCELRuleList(
+            userRules: [user],
+            managedRules: [makeRule(path: "/managed")],
+            compileFailures: [CELRuleCompileFailure(ruleID: user.id, source: .user, title: user.title, appliesPath: user.appliesPath, errorText: "unknown identifier", enforcement: .deniesAllAccess)],
+            usesDeprecatedFAAPolicyKey: true,
+            readiness: .configured
+        ))
+
+        store.ruleListNotReceived(.awaitingFirstState)
+
+        #expect(store.ruleListAvailability == .unavailable(.awaitingFirstState))
+        #expect(store.userRules.isEmpty)
+        #expect(store.managedRules.isEmpty)
+        #expect(store.compileFailures.isEmpty)
+        #expect(!store.usesDeprecatedFAAPolicyKey)
+    }
+
+    @Test("a different opfilter build clears the lists and names the build as the reason")
+    func differentBuildClearsLists() {
+        let store = PolicyStore(service: FakeCELRuleService(), authenticate: approvedAuth)
+        store.receivedRuleList(pushedList(user: [makeRule()]))
+
+        store.ruleListNotReceived(.serviceBuildNotConfirmed)
+
+        #expect(store.readRuleLists() == .unavailable(.serviceBuildNotConfirmed))
+        #expect(store.userRules.isEmpty)
+    }
+
+    @Test("allow process before the rule list arrives reports the list as unavailable and sends nothing")
+    func allowProcessBeforeListArrivesSendsNothing() async throws {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: failingAuth)
+
+        let outcome = try await store.allowProcess(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.a", inRule: UUID())
+
+        #expect(outcome == .ruleListUnavailable(.awaitingFirstState))
+        #expect(service.updatedRules.isEmpty)
+    }
+
+    @Test("allow ancestor with a different opfilter build reports the list as unavailable and sends nothing")
+    func allowAncestorWithDifferentBuildSendsNothing() async throws {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+        let rule = makeRule()
+        store.receivedRuleList(pushedList(user: [rule]))
+        store.ruleListNotReceived(.serviceBuildNotConfirmed)
+
+        let outcome = try await store.allowAncestor(role: .checkedProcess, teamID: "TEAM1", signingID: "com.example.launcher", inRule: rule.id)
+
+        #expect(outcome == .ruleListUnavailable(.serviceBuildNotConfirmed))
+        #expect(service.updatedRules.isEmpty)
+    }
+
+    @Test("update before the rule list arrives reports the list as unavailable and sends nothing")
+    func updateBeforeListArrivesSendsNothing() async throws {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+
+        let outcome = try await store.update(makeRule())
+
+        #expect(outcome == .ruleListUnavailable(.awaitingFirstState))
         #expect(service.updatedRules.isEmpty)
     }
 
@@ -312,6 +413,7 @@ struct PolicyStoreTests {
     func addAllForwardsNewRules() async throws {
         let service = FakeCELRuleService()
         let store = PolicyStore(service: service, authenticate: approvedAuth)
+        store.receivedRuleList(pushedList())
         let rules = [makeRule(path: "/a"), makeRule(path: "/b")]
 
         try await store.addAll(rules, reason: "import")
@@ -325,6 +427,7 @@ struct PolicyStoreTests {
         let service = FakeCELRuleService()
         service.failure = .notConnected
         let store = PolicyStore(service: service, authenticate: approvedAuth)
+        store.receivedRuleList(pushedList())
 
         await #expect(throws: PolicyServiceError.notConnected) {
             try await store.addAll([makeRule(path: "/a"), makeRule(path: "/b")], reason: "import")
@@ -377,6 +480,7 @@ struct PolicyStoreTests {
     func removeAllDoesNothingWhenNonePresent() async throws {
         let service = FakeCELRuleService()
         let store = PolicyStore(service: service, authenticate: failingAuth)
+        store.receivedRuleList(pushedList())
 
         try await store.removeAll(ruleIDs: [UUID()], reason: "clear")
 
@@ -403,9 +507,27 @@ struct PolicyStoreTests {
     func updateAllDoesNothingWhenNonePresent() async throws {
         let service = FakeCELRuleService()
         let store = PolicyStore(service: service, authenticate: failingAuth)
+        store.receivedRuleList(pushedList())
 
         try await store.updateAll([makeRule()], reason: "update")
 
+        #expect(service.updatedRules.isEmpty)
+    }
+
+    @Test("each batch change before the rule list arrives throws the unavailable reason and sends nothing")
+    func batchChangesBeforeListArrivesSendNothing() async {
+        let service = FakeCELRuleService()
+        let store = PolicyStore(service: service, authenticate: approvedAuth)
+        let rule = makeRule()
+        let expected = CELRuleListUnavailableError(reason: .awaitingFirstState)
+
+        await #expect(throws: expected) { try await store.addAll([rule], reason: "add") }
+        await #expect(throws: expected) { try await store.removeAll(ruleIDs: [rule.id], reason: "remove") }
+        await #expect(throws: expected) { try await store.updateAll([rule], reason: "update") }
+        await #expect(throws: expected) { try await store.replaceAll(ruleIDs: [rule.id], with: [rule], reason: "replace") }
+
+        #expect(service.addedRules.isEmpty)
+        #expect(service.removedRuleIDs.isEmpty)
         #expect(service.updatedRules.isEmpty)
     }
 
@@ -446,7 +568,8 @@ struct PolicyStoreTests {
             userRules: [user],
             managedRules: [managed],
             compileFailures: [failure],
-            usesDeprecatedFAAPolicyKey: true
+            usesDeprecatedFAAPolicyKey: true,
+            readiness: .configured
         ))
 
         #expect(store.userRules == [user])

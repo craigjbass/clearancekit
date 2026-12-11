@@ -10,7 +10,6 @@ import UniformTypeIdentifiers
 struct PolicyView: View {
     @EnvironmentObject private var policyStore: PolicyStore
     @EnvironmentObject private var celRuleStore: CELRuleStore
-    @EnvironmentObject private var xpcClient: XPCClient
     @EnvironmentObject private var protectionStore: AppProtectionStore
     @State private var editorSession: CELRuleEditorSession? = nil
     @State private var isAddingFormRule = false
@@ -34,7 +33,7 @@ struct PolicyView: View {
     }
 
     private var isRuleListReceived: Bool {
-        xpcClient.celRuleListAvailability == .received
+        policyStore.ruleListAvailability == .received
     }
 
     var body: some View {
@@ -129,20 +128,10 @@ struct PolicyView: View {
 
     @ViewBuilder
     private var availabilityContent: some View {
-        switch xpcClient.celRuleListAvailability {
-        case .awaitingFirstState:
+        switch policyStore.ruleListAvailability {
+        case .unavailable(let reason):
             centredMessage {
-                ProgressView()
-                Text("Loading rules from the system extension…")
-                    .foregroundStyle(.secondary)
-            }
-        case .serviceBuildNotConfirmed:
-            centredMessage {
-                Text("Needs the same opfilter build")
-                    .font(.headline)
-                Text("Rules are available when the system extension is the same version as this app. Update or reactivate the system extension.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+                CELRuleListUnavailableView(reason: reason)
             }
         case .received:
             ruleList

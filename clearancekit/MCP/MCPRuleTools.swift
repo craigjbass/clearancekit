@@ -63,10 +63,10 @@ extension MCPDispatcher {
     @MainActor
     private func listRules(_ arguments: MCPArguments) throws -> JSONValue {
         let limit = try resolvedListLimit(arguments)
-        let store = policyStore
-        let rules = store.builtinRules.map { MCPListedRule(source: .builtIn, definition: $0) }
-            + store.managedRules.map { MCPListedRule(source: .managed, definition: $0) }
-            + store.userRules.map { MCPListedRule(source: .user, definition: $0) }
+        let lists = try mcpReceivedRuleLists(policyStore.readRuleLists())
+        let rules = policyStore.builtinRules.map { MCPListedRule(source: .builtIn, definition: $0) }
+            + lists.managedRules.map { MCPListedRule(source: .managed, definition: $0) }
+            + lists.userRules.map { MCPListedRule(source: .user, definition: $0) }
         return MCPToolResult.text(mcpRuleList(rules, limit: limit))
     }
 
@@ -83,12 +83,15 @@ extension MCPDispatcher {
 
     @MainActor
     private func updateRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let definition = try mcpRuleToUpdate(arguments, userRules: policyStore.userRules)
+        let lists = try mcpReceivedRuleLists(policyStore.readRuleLists())
+        let definition = try mcpRuleToUpdate(arguments, userRules: lists.userRules)
         switch try await policyStore.update(definition) {
         case .updated:
             return MCPToolResult.text("Rule updated: \(definition.id.uuidString) (\(definition.title), \(definition.appliesPath))")
         case .ruleNotFound:
             throw MCPToolFailure.userRuleNotFound(definition.id)
+        case .ruleListUnavailable(let reason):
+            throw MCPToolFailure.ruleListUnavailable(reason)
         }
     }
 
@@ -96,7 +99,8 @@ extension MCPDispatcher {
 
     @MainActor
     private func removeRule(_ arguments: MCPArguments) async throws -> JSONValue {
-        let rule = try mcpRuleToRemove(arguments, userRules: policyStore.userRules)
+        let lists = try mcpReceivedRuleLists(policyStore.readRuleLists())
+        let rule = try mcpRuleToRemove(arguments, userRules: lists.userRules)
         try await policyStore.remove(rule)
         return MCPToolResult.text("Rule removed: \(rule.id.uuidString) (\(rule.appliesPath))")
     }

@@ -67,14 +67,31 @@ struct ClearanceKitExportView: View {
     private var policyStep: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader("Rules")
-            sourceRow(label: "User Rules",      count: policyStore.userRules.count,    isOn: $includeUserRules)
-            Divider().padding(.leading)
-            sourceRow(label: "Managed Rules",   count: policyStore.managedRules.count, isOn: $includeManagedRules)
+            ruleSourceRows
             sectionHeader("App Protections")
             sourceRow(label: "User Protections",      count: protectionStore.protections.count,     isOn: $includeUserProtections)
             Divider().padding(.leading)
             sourceRow(label: "Managed Protections",   count: protectionStore.managedProtections.count, isOn: $includeManagedProtections)
             Spacer()
+        }
+    }
+
+    @ViewBuilder
+    private var ruleSourceRows: some View {
+        switch policyStore.readRuleLists() {
+        case .received(let lists):
+            sourceRow(label: "User Rules",      count: lists.userRules.count,    isOn: $includeUserRules)
+            Divider().padding(.leading)
+            sourceRow(label: "Managed Rules",   count: lists.managedRules.count, isOn: $includeManagedRules)
+        case .unavailable(let reason):
+            VStack(alignment: .leading, spacing: 4) {
+                Text(CELRuleListUnavailableText.title(for: reason))
+                    .font(.callout)
+                Text("Rules cannot be exported until ClearanceKit has the rule list. \(CELRuleListUnavailableText.message(for: reason))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding()
         }
     }
 
@@ -113,6 +130,18 @@ struct ClearanceKitExportView: View {
                 reviewRow(label: "Ancestor Allowlist",          count: exportedAncestorAllowlistEntries.count, icon: "person.2.badge.gearshape")
             }
             .padding()
+
+            if case .unavailable(let reason) = policyStore.ruleListAvailability {
+                Divider()
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text("No rules are in this export. \(CELRuleListUnavailableText.message(for: reason))")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+            }
 
             if detachedProtectionCount > 0 {
                 Divider()
@@ -206,9 +235,10 @@ struct ClearanceKitExportView: View {
     // MARK: - Derived export sets
 
     private var exportedRules: [CELRuleDefinition] {
+        guard case .received(let lists) = policyStore.readRuleLists() else { return [] }
         var rules: [CELRuleDefinition] = []
-        if includeUserRules    { rules += policyStore.userRules }
-        if includeManagedRules { rules += policyStore.managedRules }
+        if includeUserRules    { rules += lists.userRules }
+        if includeManagedRules { rules += lists.managedRules }
         return rules
     }
 

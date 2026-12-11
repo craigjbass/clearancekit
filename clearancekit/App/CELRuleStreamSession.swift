@@ -79,15 +79,23 @@ struct CELRuleListStateGate {
     }
 }
 
-enum CELRuleListAvailability: Equatable {
+/// Why the app does not have the CEL rule lists. Every consumer shows this
+/// reason, never an empty list (AR-34).
+enum CELRuleListUnavailability: Equatable {
+    /// No configured state from opfilter since the connection started.
     case awaitingFirstState
-    case received
+    /// opfilter is not confirmed as the same build as the app.
     case serviceBuildNotConfirmed
+}
+
+enum CELRuleListAvailability: Equatable {
+    case received
+    case unavailable(CELRuleListUnavailability)
 
     init(readiness: CELRuleListReadiness) {
         switch readiness {
         case .configured: self = .received
-        case .serviceNotConfigured: self = .awaitingFirstState
+        case .serviceNotConfigured: self = .unavailable(.awaitingFirstState)
         }
     }
 }

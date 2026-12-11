@@ -9,9 +9,9 @@ import Foundation
 
 extension MCPDispatcher {
     @MainActor
-    func runPresetTool(_ tool: MCPPresetToolName) -> JSONValue {
+    func runPresetTool(_ tool: MCPPresetToolName) throws -> JSONValue {
         switch tool {
-        case .listPresets: return listPresets()
+        case .listPresets: return try listPresets()
         }
     }
 
@@ -29,8 +29,8 @@ extension MCPDispatcher {
     // MARK: - list_presets
 
     @MainActor
-    private func listPresets() -> JSONValue {
-        let userRules = policyStore.userRules
+    private func listPresets() throws -> JSONValue {
+        let userRules = try mcpReceivedRuleLists(policyStore.readRuleLists()).userRules
         let lines = ["App Protection Presets:"] + builtInPresets.flatMap { presetLines(for: $0, userRules: userRules) }
         return MCPToolResult.text(lines.joined(separator: "\n"))
     }

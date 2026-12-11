@@ -12,7 +12,27 @@ import Foundation
 @Suite("XPCClient CEL rule gate")
 @MainActor
 struct XPCClientCELRuleGateTests {
-    private let client = XPCClient()
+    private let client: XPCClient
+    private let policyStore: PolicyStore
+
+    init() {
+        let client = XPCClient()
+        let approvedAuth: Authenticate = { _ in }
+        let policyStore = PolicyStore(service: client, authenticate: approvedAuth)
+        client.attachPushReceivers(XPCPushReceivers(
+            policyStore: policyStore,
+            allowlistStore: AllowlistStore(service: client, authenticate: approvedAuth),
+            quietListStore: QuietListStore(service: client, authenticate: approvedAuth),
+            jailStore: JailStore(service: client, authenticate: approvedAuth),
+            bundleUpdaterStore: BundleUpdaterStore(service: client, authenticate: approvedAuth),
+            auditLogPrivacyStore: AuditLogPrivacyStore(service: client, authenticate: approvedAuth),
+            auditLogAllowDecisionsStore: AuditLogAllowDecisionsStore(service: client, authenticate: approvedAuth),
+            mcpQuietListToolsStore: MCPQuietListToolsStore(service: client, authenticate: approvedAuth),
+            authorizationRequestWindow: AuthorizationRequestWindow()
+        ))
+        self.client = client
+        self.policyStore = policyStore
+    }
 
     @Test("addCELRule throws serviceBuildNotConfirmed and sends nothing before the build is confirmed")
     func addCELRuleBeforeBuildIsConfirmed() async {
@@ -50,14 +70,14 @@ struct XPCClientCELRuleGateTests {
 
     @Test("the CEL rule list waits for the first state before the build is reported")
     func listAwaitsFirstState() {
-        #expect(client.celRuleListAvailability == .awaitingFirstState)
+        #expect(policyStore.ruleListAvailability == .unavailable(.awaitingFirstState))
     }
 
     @Test("a different build marks the CEL rule list as not confirmed")
     func differentBuildMarksListNotConfirmed() async {
         await client.serviceBuildReported(serviceBuild: "def456", appBuild: "abc123")
 
-        #expect(client.celRuleListAvailability == .serviceBuildNotConfirmed)
+        #expect(policyStore.ruleListAvailability == .unavailable(.serviceBuildNotConfirmed))
     }
 
     private func makeDefinition() -> CELRuleDefinition {

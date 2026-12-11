@@ -229,7 +229,7 @@ struct MCPDispatcher {
         switch tool {
         case .events(let eventTool):        return try runEventTool(eventTool, arguments: arguments)
         case .rules(let ruleTool):          return try await runRuleTool(ruleTool, arguments: arguments)
-        case .presets(let presetTool):      return runPresetTool(presetTool)
+        case .presets(let presetTool):      return try runPresetTool(presetTool)
         case .quietList(let quietListTool): return try await runQuietListTool(quietListTool, arguments: arguments)
         }
     }

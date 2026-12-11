@@ -27,7 +27,6 @@ final class XPCClient: NSObject, ObservableObject {
     @Published private(set) var mcpEnabled = false
     @Published private(set) var bundleProtectionEnabled = true
     @Published private(set) var advancedModeEnabled = false
-    @Published private(set) var celRuleListAvailability = CELRuleListAvailability.awaitingFirstState
     @Published private(set) var reconnectStatus: ReconnectBackoff.Status = .retrying
 
     private(set) lazy var activeJailedProcessesStore = ActiveJailedProcessesStore(
@@ -84,7 +83,7 @@ final class XPCClient: NSObject, ObservableObject {
         serviceBuildCompatibility = .unknown
         celRuleStreamSession.connectionStarted()
         celRuleListStateGate.connectionReset()
-        celRuleListAvailability = .awaitingFirstState
+        requirePushReceivers().policyStore.ruleListNotReceived(.awaitingFirstState)
     }
 
     private func flushPendingTamperEvents() {
@@ -410,7 +409,7 @@ final class XPCClient: NSObject, ObservableObject {
         let compatibility = ServiceBuildCompatibility(serviceBuild: serviceBuild, appBuild: appBuild)
         serviceBuildCompatibility = compatibility
         if compatibility != .sameBuild {
-            celRuleListAvailability = .serviceBuildNotConfirmed
+            requirePushReceivers().policyStore.ruleListNotReceived(.serviceBuildNotConfirmed)
         }
         celRuleStreamSession.serviceBuildReported(compatibility)
         await activeJailedProcessesStore.load(from: ActiveJailedProcessSource(compatibility))
@@ -839,9 +838,9 @@ final class XPCClient: NSObject, ObservableObject {
             userRules: userRules,
             managedRules: managedRules,
             compileFailures: compileFailures,
-            usesDeprecatedFAAPolicyKey: state.usesDeprecatedFAAPolicyKey
+            usesDeprecatedFAAPolicyKey: state.usesDeprecatedFAAPolicyKey,
+            readiness: state.readiness
         ))
-        celRuleListAvailability = CELRuleListAvailability(readiness: state.readiness)
     }
 
     // MARK: - Signature issue resolution

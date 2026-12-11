@@ -11,4 +11,5 @@ struct PushedCELRuleList: Equatable {
     let managedRules: [CELRuleDefinition]
     let compileFailures: [CELRuleCompileFailure]
     let usesDeprecatedFAAPolicyKey: Bool
+    let readiness: CELRuleListReadiness
 }

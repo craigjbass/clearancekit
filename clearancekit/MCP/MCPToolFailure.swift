@@ -28,6 +28,7 @@ enum MCPToolFailure: Error, Equatable {
     case quietListToolsDisabled
     case authenticationFailed
     case writeNotSaved(PolicyServiceError)
+    case ruleListUnavailable(CELRuleListUnavailability)
 
     var message: String {
         switch self {
@@ -71,6 +72,17 @@ enum MCPToolFailure: Error, Equatable {
             return "The change was not saved. The user did not confirm it with Touch ID or the password."
         case .writeNotSaved(let failure):
             return Self.writeNotSavedMessage(failure)
+        case .ruleListUnavailable(let reason):
+            return Self.ruleListUnavailableMessage(reason)
+        }
+    }
+
+    private static func ruleListUnavailableMessage(_ reason: CELRuleListUnavailability) -> String {
+        switch reason {
+        case .awaitingFirstState:
+            return "The rules are not known yet. ClearanceKit has not received the rule list from its system extension. Try again in a moment."
+        case .serviceBuildNotConfirmed:
+            return "The rules are not known. The system extension is not confirmed as the same version as ClearanceKit. Update or reactivate the system extension."
         }
     }
 

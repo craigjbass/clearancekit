@@ -67,7 +67,7 @@ struct AppProtectionStoreTests {
         storage.set(try JSONEncoder().encode([Self.protection]), forKey: Self.storageKey)
         let service = FakeCELRuleService()
         let policyStore = PolicyStore(service: service, authenticate: { _ in })
-        policyStore.receivedRuleList(PushedCELRuleList(userRules: storedRules, managedRules: [], compileFailures: [], usesDeprecatedFAAPolicyKey: false))
+        policyStore.receivedRuleList(PushedCELRuleList(userRules: storedRules, managedRules: [], compileFailures: [], usesDeprecatedFAAPolicyKey: false, readiness: .configured))
         let protectionStore = AppProtectionStore(
             policyStore: policyStore,
             xpcClient: XPCClient(),

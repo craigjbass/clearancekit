@@ -148,6 +148,7 @@ struct EventRow: View {
     @StateObject private var allowGate = WriteInProgressGate()
     @State private var editorSession: CELRuleEditorSession? = nil
     @State private var editorOpenFailureMessage: String? = nil
+    @State private var allowNotAppliedMessage: String? = nil
 
     private static let baselineRuleIDs: Set<UUID> = Set(builtinCELRules.map(\.id))
 
@@ -248,6 +249,14 @@ struct EventRow: View {
         } message: {
             Text(editorOpenFailureMessage ?? "")
         }
+        .alert("Rule Not Changed", isPresented: Binding(
+            get: { allowNotAppliedMessage != nil },
+            set: { if !$0 { allowNotAppliedMessage = nil } }
+        )) {
+            Button("OK") { allowNotAppliedMessage = nil }
+        } message: {
+            Text(allowNotAppliedMessage ?? "")
+        }
     }
 
     private var allowedProcessRole: AllowedProcessRole {
@@ -259,6 +268,10 @@ struct EventRow: View {
         case .allowed:
             return .applied
         case .ruleNotFound:
+            allowNotAppliedMessage = "This rule is not in your user rules, so nothing was changed. The rule may have been removed."
+            return .notApplied
+        case .ruleListUnavailable(let reason):
+            allowNotAppliedMessage = CELRuleListUnavailableText.message(for: reason)
             return .notApplied
         case .needsRuleEditor:
             openRuleEditor(forRule: ruleID)

@@ -66,7 +66,7 @@ struct CELRuleStreamSessionTests {
 
     @Test("a not-configured state keeps the list waiting for the first state")
     func notConfiguredStateKeepsWaiting() {
-        #expect(CELRuleListAvailability(readiness: .serviceNotConfigured) == .awaitingFirstState)
+        #expect(CELRuleListAvailability(readiness: .serviceNotConfigured) == .unavailable(.awaitingFirstState))
     }
 
     @Test("a configured state marks the list as received")

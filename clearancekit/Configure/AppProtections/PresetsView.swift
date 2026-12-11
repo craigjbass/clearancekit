@@ -35,40 +35,19 @@ struct PresetsView: View {
                 BundleProtectionToggleRow()
                     .padding(.vertical, 6)
             }
-            Section("Custom") {
-                ForEach(protectionStore.protections) { protection in
-                    CustomProtectionRow(protection: protection)
-                        .padding(.vertical, 6)
-                }
-                addApplicationButton
-            }
-            if !protectionStore.managedProtections.isEmpty {
-                Section("Managed") {
-                    ForEach(protectionStore.managedProtections) { protection in
-                        ManagedProtectionRow(protection: protection)
-                            .padding(.vertical, 6)
-                    }
-                }
-            }
-            Section("Built-in") {
-                ForEach(appPresets) { preset in
-                    PresetRow(preset: preset, userRules: policyStore.userRules)
-                        .padding(.vertical, 6)
-                }
-            }
-            if !systemPresets.isEmpty {
-                Section("System Hardening") {
-                    ForEach(systemPresets) { preset in
-                        PresetRow(preset: preset, userRules: policyStore.userRules)
-                            .padding(.vertical, 6)
-                    }
+            switch policyStore.ruleListAvailability {
+            case .received:
+                protectionSections
+            case .unavailable(let reason):
+                Section("Protections") {
+                    CELRuleListUnavailableView(reason: reason)
                 }
             }
         }
         .listStyle(.inset)
         .navigationTitle("App Protections")
         .toolbar {
-            if !driftedPresets.isEmpty {
+            if policyStore.ruleListAvailability == .received && !driftedPresets.isEmpty {
                 ToolbarItem {
                     Button {
                         updateAll()
@@ -87,6 +66,39 @@ struct PresetsView: View {
             Button("OK") { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private var protectionSections: some View {
+        Section("Custom") {
+            ForEach(protectionStore.protections) { protection in
+                CustomProtectionRow(protection: protection)
+                    .padding(.vertical, 6)
+            }
+            addApplicationButton
+        }
+        if !protectionStore.managedProtections.isEmpty {
+            Section("Managed") {
+                ForEach(protectionStore.managedProtections) { protection in
+                    ManagedProtectionRow(protection: protection)
+                        .padding(.vertical, 6)
+                }
+            }
+        }
+        Section("Built-in") {
+            ForEach(appPresets) { preset in
+                PresetRow(preset: preset, userRules: policyStore.userRules)
+                    .padding(.vertical, 6)
+            }
+        }
+        if !systemPresets.isEmpty {
+            Section("System Hardening") {
+                ForEach(systemPresets) { preset in
+                    PresetRow(preset: preset, userRules: policyStore.userRules)
+                        .padding(.vertical, 6)
+                }
+            }
         }
     }
 
