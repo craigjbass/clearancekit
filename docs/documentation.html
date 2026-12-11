@@ -836,6 +836,7 @@ EQHXZ8M8AV:*                                    # Any Google-signed binary</code
 </table>
 
 <h3>CELRules schema</h3>
+<p><strong>Warning:</strong> a profile with the <code>CELRules</code> key needs opfilter 5.0.18 or later. The first build that reads the key is <code>v5.0.18-beta-a9d6ecb</code>. An older opfilter ignores the key and reports no error, so the Mac does not enforce these rules. Before #207, opfilter enforces <code>CELRules</code> only when the CEL engine decides (the <code>cel_engine_decides</code> setting, on by default). If that setting is off, these builds ignore the <code>CELRules</code> rules. Upgrade ClearanceKit on every Mac before you deploy a profile with <code>CELRules</code>.</p>
 <p>Each entry in the <code>CELRules</code> array:</p>
 <pre><code>{
     "ID": "optional-uuid-string",

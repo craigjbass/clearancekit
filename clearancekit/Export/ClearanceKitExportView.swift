@@ -131,6 +131,18 @@ struct ClearanceKitExportView: View {
             }
             .padding()
 
+            if !exportedRules.isEmpty {
+                Divider()
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text("Exported rules use the CELRules key. Macs need ClearanceKit 5.0.18 or later to read it. Older versions ignore these rules without an error. The 5.0.18 and 5.1.0 beta builds released so far also ignore them when the CEL engine setting is off. Upgrade ClearanceKit on every Mac before you deploy this profile.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+            }
+
             if case .unavailable(let reason) = policyStore.ruleListAvailability {
                 Divider()
                 HStack(alignment: .top, spacing: 8) {

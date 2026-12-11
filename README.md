@@ -233,6 +233,8 @@ Run this once for each UUID you need. The output is already in the correct upper
 
 Delivered as an array under the `CELRules` preference key. Each entry creates a CEL rule in the MDM tier (read-only in the GUI). Every rule that ClearanceKit enforces is a CEL rule.
 
+**WARNING: A profile with the `CELRules` key needs opfilter 5.0.18 or later. The first build that reads the key is `v5.0.18-beta-a9d6ecb`. An older opfilter ignores the key and reports no error, so the Mac does not enforce these rules. Before #207, opfilter enforces `CELRules` only when the CEL engine decides (the `cel_engine_decides` setting, on by default). If that setting is off, these builds ignore the `CELRules` rules. Upgrade ClearanceKit on every Mac before you deploy a profile with `CELRules`.**
+
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
 | `ID` | string | No | Stable UUID for this rule. Omit to auto-derive from `AppliesPath` and `Title`. Always generate with `uuidgen`. A UUID that belongs to a built-in rule is reserved: ClearanceKit lists the rule and does not enforce it. |
