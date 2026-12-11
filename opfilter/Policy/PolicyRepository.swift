@@ -887,22 +887,19 @@ final class PolicyRepository: @unchecked Sendable {
 
     // MARK: - Encoded views for broadcasting
 
-    /// The managed and user rules are CEL rules, so the FAARule lists are
-    /// always empty. The selectors that send them stay for apps of an earlier
-    /// version (AR-16).
+    /// The managed and user rules are CEL rules, so the lists that these
+    /// selectors send are always empty JSON arrays. The selectors stay for
+    /// apps of an earlier version (AR-16).
     func encodedManagedRules() -> NSData {
-        encodedEmptyFAARuleList()
+        Self.emptyRuleList
     }
 
     func encodedUserRules() -> NSData {
-        encodedEmptyFAARuleList()
+        Self.emptyRuleList
     }
 
-    private func encodedEmptyFAARuleList() -> NSData {
-        guard let data = try? JSONEncoder().encode([FAARule]()) else {
-            fatalError("PolicyRepository: Failed to encode an empty FAARule list — this is a bug")
-        }
-        return data as NSData
+    private static var emptyRuleList: NSData {
+        Data("[]".utf8) as NSData
     }
 
     func encodedUserCELRules() -> NSData {

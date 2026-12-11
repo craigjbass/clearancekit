@@ -384,16 +384,6 @@ public struct FAARule: Identifiable, Codable, Equatable {
     }
 }
 
-extension FAARule {
-    public var usesDoubleStarCompatibilityMode: Bool {
-        guard patternContainsDoubleStarComponent(protectedPathPrefix) else { return false }
-        switch doubleStarParentMatching {
-        case .allNestedDirectories: return false
-        case .stopAtDoubleStar: return true
-        }
-    }
-}
-
 // MARK: - Policy
 
 public let clearancekitTeamID = XPCConstants.teamID

@@ -205,13 +205,6 @@ struct DoubleStarParentMatchingTests {
     func initUsesAllNestedDirectories() {
         #expect(FAARule(protectedPathPrefix: "/a/**/secret").doubleStarParentMatching == .allNestedDirectories)
     }
-
-    @Test("compatibility mode applies only to double-star patterns set to stopAtDoubleStar")
-    func compatibilityModeAppliesOnlyToDoubleStarPatterns() {
-        #expect(FAARule(protectedPathPrefix: "/a/**/secret", doubleStarParentMatching: .stopAtDoubleStar).usesDoubleStarCompatibilityMode)
-        #expect(!FAARule(protectedPathPrefix: "/a/secret", doubleStarParentMatching: .stopAtDoubleStar).usesDoubleStarCompatibilityMode)
-        #expect(!FAARule(protectedPathPrefix: "/a/**/secret").usesDoubleStarCompatibilityMode)
-    }
 }
 
 // MARK: - ProcessSignature

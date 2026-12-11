@@ -34,7 +34,7 @@ extension PolicyQuery {
 
 enum PolicyDecider {
     // The global allowlist and the ancestor allowlist apply before the CEL
-    // policy, the same as evaluateAccess.
+    // policy.
     static func decide(
         _ query: PolicyQuery,
         policy: EnforcedPolicy,

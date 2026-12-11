@@ -41,4 +41,5 @@ final class CELRuleStore: ObservableObject {
     func remove(_ definition: CELRuleDefinition) async throws {
         try await authenticate(Reason.remove)
         try await service.removeCELRule(ruleID: definition.id)
-    }}
+    }
+}

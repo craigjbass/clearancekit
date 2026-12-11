@@ -10,7 +10,7 @@
 import Foundation
 
 enum TranslatedRulePolicy {
-    private static let operation = "open"
+    static let operation = "open"
 
     // Each rule keeps its source. The deciding policy orders the sources as
     // built-in, managed, then user, and keeps the order inside one source.
@@ -48,6 +48,24 @@ enum TranslatedRulePolicy {
         return PolicyDecider.decide(query, policy: enforced(rules), allowlist: allowlist, ancestorAllowlist: ancestorAllowlist).decision
     }
 
+    static func celAccessKind(of accessKind: AccessKind) -> CELAccessKind {
+        switch accessKind {
+        case .read: return .read
+        case .write: return .write
+        }
+    }
+
+    static func celResponsibleFacts(of responsibleProcess: ResponsibleProcess) -> CELProcessFacts? {
+        switch responsibleProcess {
+        case .known(let facts): return CELEventBinding.celProcessFacts(of: facts)
+        case .unknown: return nil
+        }
+    }
+
+    static func celProcessFacts(of ancestor: AncestorInfo) -> CELProcessFacts {
+        CELProcessFacts(path: ancestor.path, teamID: ancestor.teamID, signingID: ancestor.signingID)
+    }
+
     private static func definitions(of rules: [FAARule], source: RuleSource) -> [CELRuleDefinition] {
         rules.filter { $0.source == source }.map(FAARuleTranslator.definition(for:))
     }
@@ -75,6 +93,8 @@ func decideTranslatedRules(
     )
 }
 
+// The ancestry providers go to the CEL policy as closures, so a test that
+// counts the provider calls sees the reads that the policy makes.
 func decideTranslatedRules(
     rules: [FAARule],
     allowlist: [AllowlistEntry],
@@ -83,16 +103,27 @@ func decideTranslatedRules(
     process: ProcessFacts,
     responsibleProcess: ResponsibleProcess,
     accessKind: AccessKind,
-    ancestryProvider: @Sendable () async -> [AncestorInfo],
-    responsibleAncestryProvider: @Sendable () async -> [AncestorInfo]
+    ancestryProvider: @escaping @Sendable () -> [AncestorInfo],
+    responsibleAncestryProvider: @escaping @Sendable () -> [AncestorInfo]
 ) async -> PolicyDecision {
-    let subject = PolicySubject(
-        process: process,
-        ancestors: await ancestryProvider(),
-        responsibleProcess: responsibleProcess,
-        responsibleAncestors: await responsibleAncestryProvider()
+    if isGloballyAllowed(allowlist: allowlist, processPath: process.processPath, signingID: process.signingID, teamID: process.teamID) {
+        return .globallyAllowed
+    }
+    if !ancestorAllowlist.isEmpty, isGloballyAllowedByAncestry(ancestorAllowlist: ancestorAllowlist, ancestors: ancestryProvider()) {
+        return .globallyAllowed
+    }
+    let request = CELPolicyRequest(
+        path: path,
+        secondaryPath: nil,
+        reach: .singlePath,
+        access: TranslatedRulePolicy.celAccessKind(of: accessKind),
+        operation: TranslatedRulePolicy.operation,
+        process: CELEventBinding.celProcessFacts(of: process),
+        responsible: TranslatedRulePolicy.celResponsibleFacts(of: responsibleProcess),
+        processAncestors: { ancestryProvider().map(TranslatedRulePolicy.celProcessFacts(of:)) },
+        responsibleAncestors: { responsibleAncestryProvider().map(TranslatedRulePolicy.celProcessFacts(of:)) }
     )
-    return decideTranslatedRules(rules: rules, allowlist: allowlist, ancestorAllowlist: ancestorAllowlist, path: path, reach: .singlePath, subject: subject, accessKind: accessKind)
+    return CELPolicyDecisionMapping.policyDecision(TranslatedRulePolicy.deciding(rules).policy.decide(request))
 }
 
 func decideTranslatedRules(
@@ -112,8 +143,8 @@ func decideTranslatedRules(
     process: ProcessFacts,
     responsibleProcess: ResponsibleProcess,
     accessKind: AccessKind,
-    ancestryProvider: @Sendable () async -> [AncestorInfo],
-    responsibleAncestryProvider: @Sendable () async -> [AncestorInfo]
+    ancestryProvider: @escaping @Sendable () -> [AncestorInfo],
+    responsibleAncestryProvider: @escaping @Sendable () -> [AncestorInfo]
 ) async -> PolicyDecision {
     await decideTranslatedRules(
         rules: rules,
