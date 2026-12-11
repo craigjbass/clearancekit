@@ -766,7 +766,7 @@ private final class FakeEmptyDatabase: PolicyDatabaseProtocol {
     func saveFeatureFlags(_ flags: [FeatureFlag]) { recordUnexpectedSave("feature_flags") }
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) { recordUnexpectedSave("bundle_updater_signatures") }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { recordUnexpectedSave("user_disabled_baseline_allowlist") }
-    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) { recordUnexpectedSave("signature issue resolution") }
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) -> TransactionOutcome { recordUnexpectedSave("signature issue resolution"); return .committed }
 
     private func recordUnexpectedSave(_ table: String) {
         Issue.record("FakeEmptyDatabase: unexpected save to \(table)")

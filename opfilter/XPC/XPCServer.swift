@@ -519,7 +519,10 @@ final class XPCServer: NSObject, @unchecked Sendable {
 
     fileprivate func resolveSignatureIssue(_ decision: SignatureIssueDecision) {
         guard let context else { return logNotConfigured("resolveSignatureIssue") }
-        context.policyRepository.resolveSignatureIssue(decision)
+        guard case .resolved = context.policyRepository.resolveSignatureIssue(decision) else {
+            logger.error("XPCServer: resolveSignatureIssue did not save — the signature issue stays pending")
+            return
+        }
         applyPolicyToFilter()
         applyAllowlistToFilter()
         applyJailRulesToFilter()

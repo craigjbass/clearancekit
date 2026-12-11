@@ -82,7 +82,10 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
         guard Set(ids).count != ids.count else { return }
         Issue.record("FakeDatabase: duplicate id saved to \(table)")
     }
-    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
+    // A rolled back resolution changes no row, like the real transaction.
+    var signatureIssueResolutionOutcome: TransactionOutcome = .committed
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) -> TransactionOutcome {
+        guard signatureIssueResolutionOutcome == .committed else { return signatureIssueResolutionOutcome }
         savedResolutions.append(resolution)
         userRuleRows = resolution.userRules.rows(replacing: userRuleRows)
         savedAllowlist = resolution.userAllowlist.rows(replacing: savedAllowlist)
@@ -93,6 +96,7 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
         savedBundleUpdaterSignatures = resolution.bundleUpdaterSignatures.rows(replacing: savedBundleUpdaterSignatures)
         savedUserDisabledBaseline = resolution.userDisabledBaselineSigningIDs.rows(replacing: savedUserDisabledBaseline)
         savedFeatureFlags = resolution.featureFlags.rows(replacing: savedFeatureFlags)
+        return .committed
     }
     func loadUserDisabledBaselineSigningIDsResult() -> DatabaseLoadResult<String> { userDisabledBaselineResult }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { savedUserDisabledBaseline = signingIDs }
@@ -1969,6 +1973,38 @@ struct PolicyRepositoryUserRuleMigrationTests {
         #expect(repo.policySources().userRules.map(\.id) == [faaA.id, celC.id])
         #expect(repo.userCELRules() == [celC])
         #expect(db.userRuleRows == [faaA])
+    }
+
+    @Test("a signature issue resolution that the database rolls back leaves the state unchanged and reports the failure")
+    func rolledBackResolutionLeavesStateUnchanged() {
+        let suspectRule = makeRule(prefix: "/suspect")
+        let suspectEntry = makeEntry()
+        let verifiedCEL = makeCELRule()
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([suspectRule])
+        db.userAllowlistResult = .suspect([suspectEntry])
+        db.userCELRulesResult = .ok([verifiedCEL])
+        db.signatureIssueResolutionOutcome = .rolledBack
+        let repo = PolicyRepository(database: db)
+
+        let outcome = repo.resolveSignatureIssue(.approve)
+
+        #expect(outcome == .failed)
+        #expect(repo.hasPendingSignatureIssue)
+        #expect(repo.userCELRules() == [verifiedCEL])
+        #expect(!repo.mergedAllowlist().contains { $0.id == suspectEntry.id })
+        #expect(db.userRuleRows == [suspectRule])
+        #expect(db.savedResolutions.isEmpty)
+    }
+
+    @Test("a committed signature issue resolution reports success")
+    func committedResolutionReportsResolved() {
+        let db = FakeDatabase()
+        db.userRulesResult = .suspect([makeRule()])
+        let repo = PolicyRepository(database: db)
+
+        #expect(repo.resolveSignatureIssue(.reject) == .resolved)
+        #expect(!repo.hasPendingSignatureIssue)
     }
 
     @Test("approve after a delayed migration writes both sets")

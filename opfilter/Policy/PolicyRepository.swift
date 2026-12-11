@@ -38,7 +38,7 @@ protocol UserAllowlistStore: AnyObject {
 
 /// Resolving a signature issue replaces every suspect table in one transaction.
 protocol SignatureIssueResolutionStore: AnyObject {
-    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution)
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) -> TransactionOutcome
 }
 
 protocol UserAncestorAllowlistStore: AnyObject {
@@ -197,6 +197,13 @@ enum UserRuleMigrationOutcome: Equatable {
     case nothingToMigrate
     case migrated(count: Int)
     case waitingForSignatureResolution
+    case failed
+}
+
+/// The result of `PolicyRepository.resolveSignatureIssue(_:)`.
+enum SignatureIssueResolutionOutcome: Equatable {
+    case resolved
+    /// The database rolled back the write. Nothing changed.
     case failed
 }
 
@@ -847,7 +854,10 @@ final class PolicyRepository: @unchecked Sendable {
 
     /// Approve writes each suspect table back with a new signature. Reject
     /// writes each suspect table as empty. A table that verified keeps its rows.
-    func resolveSignatureIssue(_ decision: SignatureIssueDecision) {
+    /// The state changes only after the database commits, so a rolled back
+    /// write keeps the issue pending and the suspect tables as before (AR-30).
+    @discardableResult
+    func resolveSignatureIssue(_ decision: SignatureIssueDecision) -> SignatureIssueResolutionOutcome {
         persistenceLock.lock()
         defer { persistenceLock.unlock() }
         let suspectCELRules = storage.withLock { $0.pendingSuspectUserCELRules }.map { rows in
@@ -869,10 +879,16 @@ final class PolicyRepository: @unchecked Sendable {
                 userDisabledBaselineSigningIDs: tableReplacement(forSuspect: state.pendingSuspectUserDisabledBaselineSigningIDs, decision: decision),
                 featureFlags: tableReplacement(forSuspect: state.pendingSuspectFeatureFlags, decision: decision)
             )
-            state.apply(resolution)
             return resolution
         }
-        database.saveSignatureIssueResolution(resolution)
+        switch database.saveSignatureIssueResolution(resolution) {
+        case .rolledBack:
+            logger.error("PolicyRepository: The signature issue resolution rolled back — the issue stays pending")
+            return .failed
+        case .committed:
+            storage.withLock { $0.apply(resolution) }
+            return .resolved
+        }
     }
 
     /// A suspect CEL rule passes the same check as a new save before approve

@@ -289,7 +289,7 @@ final class XPCClient: NSObject, ObservableObject {
                     self?.resetReconnectBackoff()
                     self?.fetchVersionInfo()
                     self?.requestResync()
-                    self?.fetchPendingSignatureIssueAfterConnect()
+                    self?.fetchPendingSignatureIssue()
                     if self?.shouldResumeAllowEventStream() == true {
                         self?.beginAllowEventStream()
                     }
@@ -849,7 +849,10 @@ final class XPCClient: NSObject, ObservableObject {
     /// it via `pendingSignatureIssue`. Called after every successful
     /// `registerClient` so the suspect dialog appears reliably across opfilter
     /// restarts, including while the GUI is already running and reconnects.
-    private func fetchPendingSignatureIssueAfterConnect() {
+    /// Also called after an approve or reject reply: the reply carries no
+    /// result (AR-16), so a resolution that opfilter did not save shows the
+    /// issue again.
+    private func fetchPendingSignatureIssue() {
         guard let service = connection?.remoteObjectProxyWithErrorHandler({ error in
             logger.error("XPCClient: fetchPendingSignatureIssue error: \(error.localizedDescription, privacy: .public)")
         }) as? ServiceProtocol else { return }
@@ -866,6 +869,7 @@ final class XPCClient: NSObject, ObservableObject {
         service.approveSignatureIssue { [weak self] in
             Task { @MainActor in
                 self?.pendingSignatureIssue = nil
+                self?.fetchPendingSignatureIssue()
             }
         }
     }
@@ -877,6 +881,7 @@ final class XPCClient: NSObject, ObservableObject {
         service.rejectSignatureIssue { [weak self] in
             Task { @MainActor in
                 self?.pendingSignatureIssue = nil
+                self?.fetchPendingSignatureIssue()
             }
         }
     }

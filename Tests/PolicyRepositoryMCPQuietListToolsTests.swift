@@ -36,7 +36,7 @@ private final class FakeFeatureFlagDatabase: PolicyDatabaseProtocol {
     func saveUserCELRules(_ rules: [CELRuleDefinition]) { recordUnexpectedSave("user_cel_rules") }
     func saveBundleUpdaterSignatures(_ signatures: [BundleUpdaterSignature]) { recordUnexpectedSave("bundle_updater_signatures") }
     func saveUserDisabledBaselineSigningIDs(_ signingIDs: [String]) { recordUnexpectedSave("user_disabled_baseline_allowlist") }
-    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) { savedResolutions.append(resolution) }
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) -> TransactionOutcome { savedResolutions.append(resolution); return .committed }
 
     private func recordUnexpectedSave(_ table: String) {
         Issue.record("FakeFeatureFlagDatabase: unexpected save to \(table)")

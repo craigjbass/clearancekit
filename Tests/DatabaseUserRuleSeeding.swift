@@ -7,7 +7,8 @@
 // moved to `user_cel_rules` (#207). A signature issue resolution is the one
 // write left that stores FAARule rows, so the tests seed the table through it.
 extension Database {
-    func seedUserRules(_ rules: [FAARule]) {
+    @discardableResult
+    func seedUserRules(_ rules: [FAARule]) -> TransactionOutcome {
         saveSignatureIssueResolution(SignatureIssueResolution(
             userRules: .replace(rules),
             userAllowlist: .keep,

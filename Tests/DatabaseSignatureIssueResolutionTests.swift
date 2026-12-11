@@ -176,7 +176,7 @@ struct DatabaseSignatureIssueResolutionTests {
         database.execute("UPDATE feature_flags SET enabled = 1")
         let suspectFlags = loadedRows(database.loadFeatureFlagsResult())
 
-        database.saveSignatureIssueResolution(SignatureIssueResolution(
+        #expect(database.saveSignatureIssueResolution(SignatureIssueResolution(
             userRules: .keep,
             userAllowlist: .keep,
             userAncestorAllowlist: .keep,
@@ -186,7 +186,7 @@ struct DatabaseSignatureIssueResolutionTests {
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .replace(suspectFlags)
-        ))
+        )) == .committed)
         let reloaded = fixture.openDatabase().loadFeatureFlagsResult()
 
         #expect(isOK(reloaded))
@@ -200,7 +200,7 @@ struct DatabaseSignatureIssueResolutionTests {
         let database = fixture.openDatabase()
         let resolution = ResolutionOfEveryTable()
 
-        database.saveSignatureIssueResolution(resolution.signatureIssueResolution)
+        #expect(database.saveSignatureIssueResolution(resolution.signatureIssueResolution) == .committed)
         let reopened = fixture.openDatabase()
 
         #expect(isOK(reopened.loadUserRulesResult()))
@@ -232,7 +232,7 @@ struct DatabaseSignatureIssueResolutionTests {
         let database = fixture.openDatabase()
         let payloadCountBefore = fixture.signingKey.signedPayloads.count
 
-        database.saveSignatureIssueResolution(ResolutionOfEveryTable().signatureIssueResolution)
+        #expect(database.saveSignatureIssueResolution(ResolutionOfEveryTable().signatureIssueResolution) == .committed)
         let markers = fixture.signingKey.signedPayloads.dropFirst(payloadCountBefore).map(ResolutionOfEveryTable.marker(in:))
 
         #expect(markers == [
@@ -257,7 +257,7 @@ struct DatabaseSignatureIssueResolutionTests {
         let signaturesBefore = storedSignatureRows(database)
         let payloadCountBefore = fixture.signingKey.signedPayloads.count
 
-        database.saveSignatureIssueResolution(SignatureIssueResolution(
+        #expect(database.saveSignatureIssueResolution(SignatureIssueResolution(
             userRules: .keep,
             userAllowlist: .keep,
             userAncestorAllowlist: .keep,
@@ -267,7 +267,7 @@ struct DatabaseSignatureIssueResolutionTests {
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .keep
-        ))
+        )) == .committed)
 
         #expect(storedSignatureRows(database) == signaturesBefore)
         #expect(fixture.signingKey.signedPayloads.count == payloadCountBefore)
@@ -282,7 +282,7 @@ struct DatabaseSignatureIssueResolutionTests {
         database.execute("DELETE FROM data_signatures WHERE table_name = 'user_cel_rules'")
         let suspectRules = loadedRows(database.loadUserCELRulesResult())
 
-        database.saveSignatureIssueResolution(SignatureIssueResolution(
+        #expect(database.saveSignatureIssueResolution(SignatureIssueResolution(
             userRules: .keep,
             userAllowlist: .keep,
             userAncestorAllowlist: .keep,
@@ -292,7 +292,7 @@ struct DatabaseSignatureIssueResolutionTests {
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .keep
-        ))
+        )) == .committed)
         let reloaded = fixture.openDatabase().loadUserCELRulesResult()
 
         #expect(isOK(reloaded))

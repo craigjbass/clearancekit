@@ -729,7 +729,7 @@ final class Database {
 
     // MARK: - Signature issue resolution
 
-    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) {
+    func saveSignatureIssueResolution(_ resolution: SignatureIssueResolution) -> TransactionOutcome {
         inTransaction { () throws(SignedWriteFailure) in
             try replaceRows(of: .userRules, with: resolution.userRules, content: { canonicalJSON($0, id: \.id) }, insert: insertRule)
             try replaceRows(of: .userAllowlist, with: resolution.userAllowlist, content: { canonicalJSON($0, id: \.id) }, insert: insertAllowlistEntry)

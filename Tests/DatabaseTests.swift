@@ -244,7 +244,7 @@ struct DatabaseTests {
         let epochBefore = fixture.ratchetStore.epoch(forTable: "user_rules")
 
         fixture.signingKey.failSigning()
-        database.seedUserRules([makeRule(prefix: "/replacement")])
+        #expect(database.seedUserRules([makeRule(prefix: "/replacement")]) == .rolledBack)
 
         #expect(loadedRows(database.loadUserRulesResult()) == original)
         #expect(fixture.ratchetStore.epoch(forTable: "user_rules") == epochBefore)
@@ -396,7 +396,7 @@ struct DatabaseTests {
         database.seedUserRules(originalRules)
 
         fixture.signingKey.failSigning(afterSuccessfulSignatures: 1)
-        database.saveSignatureIssueResolution(SignatureIssueResolution(
+        #expect(database.saveSignatureIssueResolution(SignatureIssueResolution(
             userRules: .replace([makeRule(prefix: "/replacement")]),
             userAllowlist: .replace([AllowlistEntry(id: UUID(), signingID: "com.example.a", processPath: "", platformBinary: false, teamID: "TEAM123456")]),
             userAncestorAllowlist: .keep,
@@ -406,7 +406,7 @@ struct DatabaseTests {
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .keep
-        ))
+        )) == .rolledBack)
 
         #expect(loadedRows(database.loadUserRulesResult()) == originalRules)
         #expect(loadedRows(database.loadUserAllowlistResult()).isEmpty)
@@ -423,7 +423,7 @@ struct DatabaseTests {
         let updaters = [BundleUpdaterSignature(id: UUID(), teamID: "TEAM123456", signingID: "com.example.updater")]
         database.execute("INSERT INTO user_disabled_baseline_allowlist (signing_id) VALUES ('com.apple.suspect')")
 
-        database.saveSignatureIssueResolution(SignatureIssueResolution(
+        #expect(database.saveSignatureIssueResolution(SignatureIssueResolution(
             userRules: .keep,
             userAllowlist: .keep,
             userAncestorAllowlist: .replace([]),
@@ -433,7 +433,7 @@ struct DatabaseTests {
             bundleUpdaterSignatures: .replace(updaters),
             userDisabledBaselineSigningIDs: .replace([]),
             featureFlags: .keep
-        ))
+        )) == .committed)
         let reopened = fixture.openDatabase()
 
         #expect(loadedRows(reopened.loadUserRulesResult()) == keptRules)
@@ -455,7 +455,7 @@ struct DatabaseTests {
         database.seedUserRules(rules)
         database.execute("DELETE FROM data_signatures WHERE table_name = 'user_rules'")
 
-        database.saveSignatureIssueResolution(SignatureIssueResolution(
+        #expect(database.saveSignatureIssueResolution(SignatureIssueResolution(
             userRules: .replace(rules),
             userAllowlist: .keep,
             userAncestorAllowlist: .keep,
@@ -465,7 +465,7 @@ struct DatabaseTests {
             bundleUpdaterSignatures: .keep,
             userDisabledBaselineSigningIDs: .keep,
             featureFlags: .keep
-        ))
+        )) == .committed)
 
         #expect(isOK(fixture.openDatabase().loadUserRulesResult()))
     }
