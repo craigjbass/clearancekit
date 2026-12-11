@@ -53,13 +53,13 @@ The XPC server is intentionally started first (see `main.swift`) so the GUI can 
 
 ## Lazy ancestry lookup
 
-The filter never fetches ancestors eagerly. `FileAuthPipeline` classifies every event via `classifyPath` (from `Shared/FAAPolicy.swift`); classification returns one of:
+The filter never fetches ancestors eagerly. `FileAuthPipeline` classifies every event via `CELDecidingPolicy.classify` (from `Shared/CEL/CELDecidingPolicy.swift`); classification returns one of:
 
 - `.noRuleApplies` — respond immediately, no tree read.
 - `.processLevelOnly` — evaluate inline on the hot path, no tree read.
 - `.ancestryRequired` — route to the slow path.
 
-Only the slow path ever passes an `@Sendable () async -> [AncestorInfo]` closure to `evaluateAccess`, and the async variant of `checkFAAPolicy` inside it calls the closure only if the allowlist needs ancestry or if a matching rule's `requiresAncestry` is true. A slow-path worker also spins on `processTree.contains` until the identity is present or the kernel deadline is 100 ms away — this closes the race where a just-spawned child triggers an AUTH event before its `NOTIFY_EXEC` has been processed. See [[ADRs/architecture/ADR-A07-two-stage-file-auth-pipeline]] and [[ADRs/features/ADR-F01-process-ancestry-tracking]].
+Only the slow path ever passes an `@Sendable () async -> [AncestorInfo]` closure to the policy request (`CELPolicyRequest.processAncestors`), and `CELPolicy.decide` calls the closure only when a matching rule's CEL expression reads ancestry, or when the allowlist needs it. A slow-path worker also spins on `processTree.contains` until the identity is present or the kernel deadline is 100 ms away — this closes the race where a just-spawned child triggers an AUTH event before its `NOTIFY_EXEC` has been processed. See [[ADRs/architecture/ADR-A07-two-stage-file-auth-pipeline]] and [[ADRs/features/ADR-F01-process-ancestry-tracking]].
 
 ## `ProcessTreeProtocol` — the seam
 

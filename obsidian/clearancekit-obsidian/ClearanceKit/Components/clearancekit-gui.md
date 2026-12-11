@@ -61,4 +61,4 @@ The GUI can serialise the active policy into an external format:
 
 - **ClearanceKit mobileconfig** — `ClearanceKitMobileconfigExporter` emits a `uk.craigbass.clearancekit`-domain Configuration Profile that the same opfilter build re-ingests through `ManagedPolicyLoader`. Useful for MDM rollout or sharing a tested rule set between machines.
 
-Both exporters consume `PolicyExportDocument` from `Shared/`, so formatting logic is reusable between the GUI and any future CLI export.
+The exporter consumes `PolicyExportDocument` from `Shared/`, so formatting logic is reusable between the GUI and any future CLI export.

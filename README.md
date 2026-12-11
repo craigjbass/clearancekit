@@ -229,9 +229,45 @@ uuidgen
 
 Run this once for each UUID you need. The output is already in the correct uppercase format.
 
-### FAAPolicy — file access control rules
+### CELRules — file access control rules
 
-Delivered as an array under the `FAAPolicy` preference key. Each entry creates a file access rule in the MDM tier (read-only in the GUI).
+Delivered as an array under the `CELRules` preference key. Each entry creates a CEL rule in the MDM tier (read-only in the GUI). Every rule that ClearanceKit enforces is a CEL rule.
+
+| Key | Type | Required | Description |
+|-----|------|----------|-------------|
+| `ID` | string | No | Stable UUID for this rule. Omit to auto-derive from `AppliesPath` and `Title`. Always generate with `uuidgen`. A UUID that belongs to a built-in rule is reserved: ClearanceKit lists the rule and does not enforce it. |
+| `Title` | string | **Yes** | Non-empty display name. |
+| `Description` | string | No | Text that explains the rule. |
+| `MITRE` | array of strings | No | MITRE ATT&CK technique IDs, for example `T1556.003`. |
+| `AppliesPath` | string | **Yes** | Absolute path or glob pattern to protect. Supports `*` (within a component), `**` (across levels), and `?`. ClearanceKit lists a rule with an invalid pattern (for example `/`) and does not enforce it. |
+| `AppliesWhen` | string | No | CEL condition. The rule applies only when the condition is true. |
+| `Evaluate` | string | **Yes** | CEL expression that decides the access. |
+| `AuthorizationSessionSeconds` | number | No | Length of the authorization session. The value must be finite and above zero. Any other value gives 300. |
+| `DoubleStarParentMatching` | string | No | `all_nested_directories` or `stop_at_double_star`. Omit the key to use `all_nested_directories`. In a `CELRules` entry, an unknown value writes an error log line and uses `all_nested_directories`. An unknown value in a `FAAPolicy` entry writes a warning log line and uses the same fallback. |
+
+```xml
+<key>CELRules</key>
+<array>
+    <dict>
+        <key>ID</key>
+        <string><!-- uuidgen --></string>
+        <key>Title</key>
+        <string>Company secrets</string>
+        <key>AppliesPath</key>
+        <string>/Users/*/Documents/company-secrets/**</string>
+        <key>Evaluate</key>
+        <string><!-- CEL expression --></string>
+    </dict>
+</array>
+```
+
+Build and test a rule in the app, then export it as a `.mobileconfig` file. The export writes the `CELRules` key.
+
+### FAAPolicy — file access control rules (deprecated)
+
+**The `FAAPolicy` managed preference key is deprecated and will be removed in a later version. Move these rules to the `CELRules` key.**
+
+opfilter still reads the `FAAPolicy` array. opfilter translates each entry to a CEL rule and puts these rules before the `CELRules` rules. The GUI shows a deprecation notice. ClearanceKit lists an entry whose `ProtectedPathPrefix` is not a valid pattern (for example `/`, `/Users/*//Secrets` or a relative path) and does not enforce it.
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
@@ -282,7 +318,7 @@ apple:com.apple.Safari                    — Safari signed by Apple
 
 ### GlobalAllowlist — process bypass list
 
-Delivered as an array under the `GlobalAllowlist` preference key. Each entry adds an **immediate** process to the global allowlist. When the process making a file-system access request matches an entry, it bypasses all FAAPolicy rules regardless of which path it is accessing.
+Delivered as an array under the `GlobalAllowlist` preference key. Each entry adds an **immediate** process to the global allowlist. When the process making a file-system access request matches an entry, it bypasses all rules regardless of which path it is accessing.
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
@@ -296,7 +332,7 @@ Delivered as an array under the `GlobalAllowlist` preference key. Each entry add
 
 ClearanceKit has a built-in (baseline) global allowlist of Apple system processes. Some of these processes take requests from other programs. For example, any program with Automation permission can tell Finder to copy a protected file to an unprotected path.
 
-Deliver an array of signing IDs under the `DisabledBaselineAllowlist` preference key to remove baseline entries. Each removed process gets the normal FAAPolicy checks.
+Deliver an array of signing IDs under the `DisabledBaselineAllowlist` preference key to remove baseline entries. Each removed process gets the normal rule checks.
 
 | Type | Description |
 |------|-------------|
@@ -345,24 +381,13 @@ When the profile sets the key, the profile value overrides the **Log Allowed Acc
 <true/>
 ```
 
-### CELEngineDecides — keep the CEL rule engine on
+### CELEngineDecides — no effect
 
-Deliver a boolean under the `CELEngineDecides` preference key to keep the CEL rule engine on. The CEL rule engine decides file access and enforces CEL rules.
-
-| Type | Description |
-|------|-------------|
-| bool | `true` keeps the CEL engine on. opfilter refuses a request to turn it off, and the app disables the **CEL engine decides** setting and shows it as managed by your organization. |
-
-A profile can only keep the engine on. `false`, a value that is not a boolean (for example the integer `1`) and an absent key all leave the app setting in force, and its default is on.
-
-```xml
-<key>CELEngineDecides</key>
-<true/>
-```
+The `CELEngineDecides` preference key has no effect. The CEL rule engine is the only engine, and no setting turns it off. Remove the key from your profile.
 
 ### GlobalAncestorAllowlist — ancestor process bypass list
 
-Ancestor allowlist entries bypass all FAAPolicy rules when **any process in the calling chain** — parent, grandparent, and so on — matches the entry. The immediate process identity is irrelevant; what matters is whether an ancestor was trusted.
+Ancestor allowlist entries bypass all rules when **any process in the calling chain** — parent, grandparent, and so on — matches the entry. The immediate process identity is irrelevant; what matters is whether an ancestor was trusted.
 
 This is useful when you want to allow any process to launch processes and gain their permissions. Most likely to be used when allowing background tasks, other security tools or MDM processes to function correctly.
 
@@ -412,14 +437,14 @@ Delivered as an array under the `JailRules` preference key. Each entry confines 
 
 ### AppProtections — named rule groupings
 
-Delivered as an array under the `AppProtections` preference key. Each entry groups one or more `FAAPolicy` rules under a named app protection, which appears read-only in the GUI under **App Protections → Managed**.
+Delivered as an array under the `AppProtections` preference key. Each entry groups one or more rules under a named app protection, which appears read-only in the GUI under **App Protections → Managed**.
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
 | `ID` | string | No | Stable UUID for this protection. Omit to auto-derive from `AppName`. Always generate with `uuidgen`. |
 | `AppName` | string | **Yes** | Display name shown in the clearancekit GUI. |
 | `BundleID` | string | No | Application bundle identifier, used to look up the app icon when the app is installed locally. |
-| `RuleIDs` | array of strings | **Yes** | UUIDs of `FAAPolicy` entries (from the `FAAPolicy` array) that belong to this protection. These must match the `ID` values specified in those rules. |
+| `RuleIDs` | array of strings | **Yes** | UUIDs of rules (from the `CELRules` or `FAAPolicy` array) that belong to this protection. These must match the `ID` values specified in those rules. |
 
 #### Example
 
@@ -435,8 +460,8 @@ Delivered as an array under the `AppProtections` preference key. Each entry grou
         <string>com.yourcompany.app</string>
         <key>RuleIDs</key>
         <array>
-            <!-- Must match the ID of a FAAPolicy entry above -->
-            <string><!-- uuidgen (same as FAAPolicy ID) --></string>
+            <!-- Must match the ID of a rule above -->
+            <string><!-- uuidgen (same as the rule ID) --></string>
         </array>
     </dict>
 </array>

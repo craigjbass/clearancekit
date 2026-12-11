@@ -398,7 +398,11 @@
 <!-- ═══════════════════════════════════════════ -->
 <h2 id="policy-rules">Policy rules</h2>
 
-<p>Policy rules are the core building block of ClearanceKit. Each rule protects a path prefix and specifies which processes are allowed to access files under it.</p>
+<p>Policy rules are the core building block of ClearanceKit. Each rule protects a path and specifies which processes are allowed to access files under it. Every rule is a CEL rule. The Policy tab shows one merged list of built-in, managed and user rules.</p>
+
+<p>The form editor (<strong>New Rule from Form</strong>) saves a CEL rule. The <strong>New Rule</strong> button opens the CEL editor. The built-in rules have reserved UUIDs: ClearanceKit does not save a user rule with a built-in UUID. A user rule with a preset UUID but a different definition shows <strong>Out of date or edited</strong>. Use <strong>Update to latest definition</strong> to write the shipped definition.</p>
+
+<p>The old file access engine and shadow mode are removed. Rules that you stored before this change move to the CEL rule table when opfilter starts.</p>
 
 <h3>Rule tiers</h3>
 <table>
@@ -426,7 +430,7 @@
 <h3>Creating a rule</h3>
 <ol>
   <li>Navigate to <strong>Policy</strong> in the sidebar.</li>
-  <li>Click <strong>Add Rule</strong>.</li>
+  <li>Click <strong>New Rule from Form</strong>.</li>
   <li>Enter the protected path prefix (e.g. <code>/Users/*/Library/Safari</code>).</li>
   <li>Add allowed processes by typing signatures manually or clicking <strong>Pick from running processes</strong> to select from the live process list.</li>
   <li>Optionally add ancestor criteria (see <a href="#process-ancestry">process ancestry</a>).</li>
@@ -434,7 +438,7 @@
 </ol>
 
 <h3>Importing and exporting rules</h3>
-<p>The Policy tab toolbar has <strong>Import Rules</strong> and <strong>Export Rules</strong> buttons. Rules are serialised as JSON. This lets you share rule sets between machines without MDM, or back up your configuration.</p>
+<p>The Policy tab toolbar has <strong>Import Rules</strong> and <strong>Export Rules</strong> buttons. Rules are serialised as JSON (policy export schema v2, CEL rules). Import reads schema v1 and v2. This lets you share rule sets between machines without MDM, or back up your configuration.</p>
 
 <!-- ═══════════════════════════════════════════ -->
 <h2 id="app-protections">App Protections</h2>
@@ -823,13 +827,36 @@ EQHXZ8M8AV:*                                    # Any Google-signed binary</code
 
 <table>
   <tr><th>Key</th><th>Type</th><th>Description</th></tr>
-  <tr><td><code>FAAPolicy</code></td><td>Array</td><td>File access policy rules</td></tr>
+  <tr><td><code>CELRules</code></td><td>Array</td><td>File access rules (CEL)</td></tr>
+  <tr><td><code>FAAPolicy</code></td><td>Array</td><td>Deprecated. Use <code>CELRules</code></td></tr>
   <tr><td><code>GlobalAllowlist</code></td><td>Array</td><td>Global allowlist entries</td></tr>
   <tr><td><code>JailRules</code></td><td>Array</td><td>Jail rules</td></tr>
   <tr><td><code>AppProtections</code></td><td>Array</td><td>App protection groupings (for GUI display)</td></tr>
+  <tr><td><code>CELEngineDecides</code></td><td>Boolean</td><td>No effect. The CEL engine is the only engine</td></tr>
 </table>
 
-<h3>FAAPolicy schema</h3>
+<h3>CELRules schema</h3>
+<p>Each entry in the <code>CELRules</code> array:</p>
+<pre><code>{
+    "ID": "optional-uuid-string",
+    "Title": "Company secrets",
+    "Description": "optional text",
+    "MITRE": ["T1556.003"],
+    "AppliesPath": "/Users/*/Documents/company-secrets/**",
+    "AppliesWhen": "optional CEL condition",
+    "Evaluate": "CEL expression",
+    "AuthorizationSessionSeconds": 300,
+    "DoubleStarParentMatching": "all_nested_directories"
+}</code></pre>
+
+<p><code>Title</code>, <code>AppliesPath</code> and <code>Evaluate</code> are required. If <code>ID</code> is omitted, it is derived deterministically from <code>AppliesPath</code> and <code>Title</code>. A UUID that belongs to a built-in rule is reserved: ClearanceKit lists the rule and does not enforce it. ClearanceKit also lists a rule whose <code>AppliesPath</code> is not a valid pattern (for example <code>/</code>) and does not enforce it.</p>
+
+<p><code>DoubleStarParentMatching</code> applies only to patterns with a <code>**</code> component. With <code>all_nested_directories</code>, a rename, clone or copy of any directory that can hold a protected path needs this rule's permission. With <code>stop_at_double_star</code> (compatibility mode), directories below <code>**</code> can be moved or copied without this rule's permission. If the key is omitted, ClearanceKit uses <code>all_nested_directories</code>. In a <code>CELRules</code> entry, an unknown value writes an error log line and uses <code>all_nested_directories</code>. An unknown value in a <code>FAAPolicy</code> entry writes a warning log line and uses the same fallback.</p>
+
+<p>The <code>CELEngineDecides</code> key has no effect. Remove it from your profile.</p>
+
+<h3>FAAPolicy schema (deprecated)</h3>
+<p>The <code>FAAPolicy</code> managed preference key is deprecated and will be removed in a later version. Move these rules to the <code>CELRules</code> key. ClearanceKit still reads the key, translates each entry to a CEL rule, and places these rules before the <code>CELRules</code> rules. ClearanceKit lists an entry whose <code>ProtectedPathPrefix</code> is not a valid pattern (for example <code>/</code> or a relative path) and does not enforce it.</p>
 <p>Each entry in the <code>FAAPolicy</code> array:</p>
 <pre><code>{
     "ID": "optional-uuid-string",
@@ -846,7 +873,7 @@ EQHXZ8M8AV:*                                    # Any Google-signed binary</code
 
 <p>When <code>EnforceOnWriteOnly</code> is <code>true</code>, the rule only fires for write operations (rename, unlink, link, create, truncate, copyfile, exchangedata, clone, and opens with <code>FWRITE</code> / <code>O_APPEND</code> / <code>O_TRUNC</code>). Read-only opens fall through to the next rule. Use this for tamper-protection of config files like <code>/etc/pam.d</code>, <code>/etc/ssh</code>, or audio plugin bundles, where any process should be able to read the file but only specific processes should be able to modify it. Defaults to <code>false</code>.</p>
 
-<p><code>DoubleStarParentMatching</code> applies only to patterns with a <code>**</code> component. With <code>all_nested_directories</code>, a rename, clone or copy of any directory that can hold a protected path needs this rule's permission. With <code>stop_at_double_star</code> (compatibility mode), directories below <code>**</code> can be moved or copied without this rule's permission, so protected files can be moved out of the protected location this way. If the key is omitted, rules with <code>**</code> use <code>stop_at_double_star</code>.</p>
+<p><code>DoubleStarParentMatching</code> applies only to patterns with a <code>**</code> component. With <code>all_nested_directories</code>, a rename, clone or copy of any directory that can hold a protected path needs this rule's permission. With <code>stop_at_double_star</code> (compatibility mode), directories below <code>**</code> can be moved or copied without this rule's permission, so protected files can be moved out of the protected location this way. If the key is omitted, rules with <code>**</code> use <code>stop_at_double_star</code> in the <code>FAAPolicy</code> array.</p>
 
 <h3>GlobalAllowlist schema</h3>
 <pre><code>{
@@ -877,7 +904,7 @@ EQHXZ8M8AV:*                                    # Any Google-signed binary</code
     "RuleIDs": ["uuid-of-rule-1", "uuid-of-rule-2"]
 }</code></pre>
 
-<p><code>RuleIDs</code> must reference IDs of rules defined in the <code>FAAPolicy</code> array.</p>
+<p><code>RuleIDs</code> must reference IDs of rules defined in the <code>CELRules</code> or <code>FAAPolicy</code> array.</p>
 
 <h3>Profile structure</h3>
 <p>The preferences must be delivered inside a <code>com.apple.ManagedClient.preferences</code> payload targeting the <code>uk.craigbass.clearancekit</code> domain. See the <a href="https://github.com/craigjbass/clearancekit">GitHub repository</a> for a complete example mobileconfig file.</p>
@@ -896,7 +923,6 @@ EQHXZ8M8AV:*                                    # Any Google-signed binary</code
   <li><strong>Enforcement</strong> — which jail rules and allowlist entries to include.</li>
   <li><strong>Review</strong> — summary of the export with warnings if protections reference rules not included in the export.</li>
 </ol>
-
 
 <!-- ═══════════════════════════════════════════ -->
 <h2 id="mcp">MCP agents</h2>

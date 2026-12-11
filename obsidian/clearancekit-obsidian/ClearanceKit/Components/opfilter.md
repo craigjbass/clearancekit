@@ -5,7 +5,7 @@ The system extension (`uk.craigbass.clearancekit.opfilter`) that holds the Endpo
 ## Role
 
 - Receives every file-system AUTH and NOTIFY event the kernel delivers to its ES clients.
-- Evaluates `evaluateAccess` from `Shared/FAAPolicy.swift` against merged rules (baseline + MDM + user) plus the global allowlist.
+- Evaluates `CELPolicy.decide` from `Shared/CEL/CELPolicy.swift` against the merged CEL rules (built-in + MDM + user) plus the global allowlist.
 - Responds to the kernel before the deadline via `es_respond_auth_result` / `es_respond_flags_result`.
 - Persists user rules, allowlist, jail rules, and feature flags to SQLite at `/Library/Application Support/clearancekit` with EC-P256 signatures.
 - Serves the GUI over XPC at the Mach service name `uk.craigbass.clearancekit.opfilter`.
@@ -85,4 +85,4 @@ Filter orchestration, the two-stage pipeline, and audit output.
 - No direct interaction with the logged-in user. It runs in the system context and has no access to the per-user Keychain or Secure Enclave.
 - No network I/O. ClearanceKit has no phone-home, telemetry, or auto-update path.
 - No mutation of managed policy — MDM entries are read-only.
-- No policy decisions based on anything other than the `evaluateAccess` contract in `Shared/`. Every decision is traceable to a `FAARule` or `AllowlistEntry` that can be inspected in the GUI.
+- No policy decisions based on anything other than the `CELPolicy.decide` contract in `Shared/`. Every decision is traceable to a `CELRuleDefinition` or `AllowlistEntry` that can be inspected in the GUI.

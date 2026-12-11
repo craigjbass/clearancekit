@@ -1,6 +1,6 @@
 # CEL Rule Migration and Old Engine Removal — Design
 
-**Status:** Draft
+**Status:** Implemented
 **Date:** 2026-12-10
 **Issue:** #207 (tracking: #208)
 
@@ -122,7 +122,7 @@ This work completes the move to CEL:
 - Remove `checkFAAPolicy` and the decision code in `Shared/FAAPolicy.swift` that only it uses. Keep the glob matchers, `ProcessSignature`, `RuleSource`, `DoubleStarParentMatching` and `FAARule` (as a draft type).
 - Remove `FeatureFlagID.celEngineDecides`, `setCELEngineDecides`, the engine toggle, `CELEngineMode`, and the fallback branch in `FileAuthPipeline` and `PolicyDecider`. Stored flag rows stay in `feature_flags` and are ignored.
 - Remove shadow mode: `CELShadowEvaluator`, `CELShadowMetrics`, `CELShadowMismatchBuffer`, `CELShadowMismatchBroadcaster`, the shadow stream XPC methods, `CELShadowView`, `CELShadowStreamSession`, `CELShadowMismatchAccumulator`, the shared shadow types and `FeatureFlagID.celShadowModeEnabled`.
-- Remove the XPC methods `addRule`, `updateRule`, `removeRule`, `managedRulesUpdated`, `userRulesUpdated`. The app reads rules from the CEL rule stream only.
+- The `@objc` XPC selectors `addRule`, `updateRule`, `removeRule`, `managedRulesUpdated` and `userRulesUpdated` stay in `XPCProtocol.swift` (AR-16). opfilter replies false or "not configured" and no longer sends the pushes. The app reads rules from the CEL rule stream only.
 
 ### 7. App
 
@@ -158,11 +158,26 @@ Each step builds and passes `./scripts/check-test-imports.sh && xcodebuild test 
 - Coding: `CELRuleDefinition` with and without `doubleStarParentMatching` round-trips, and an existing row encodes to the same bytes.
 - Reserved ID: `addCELRule` with a built-in UUID returns `.reservedRuleID`.
 
+## As built
+
+- Reserved IDs: a built-in UUID is reserved. opfilter refuses a user save with a built-in UUID (`CELRuleSaveOutcomeKind.reservedRuleID`, text "This ID belongs to a built-in rule."). A stored or MDM rule with a built-in UUID is listed and not enforced.
+- Invalid paths: a stored or MDM `FAAPolicy` rule whose path `PathPatternValidator` rejects (for example `/`, `/Users/*//Secrets` or a relative path) is listed and not enforced. The old engine enforced these rules.
+- Migration: the move of `user_rules` rows to `user_cel_rules` is one signed transaction, in front of existing CEL rows. A suspect table makes the move wait for the user's signature decision. A rolled-back write leaves state unchanged and logs `.failed`. `user_rules` stays as an empty table.
+- Presets: a user rule with a preset UUID that differs from the shipped definition shows "Out of date or edited". "Update to latest definition" writes the shipped definition.
+- MDM: `FAAPolicy` is deprecated, still read, translated to CEL and placed before `CELRules`. `CELEngineDecides` has no effect. `CELRules` accepts the optional `DoubleStarParentMatching` key. In a `CELRules` entry, an unknown value writes an error log line and uses `all_nested_directories`. An unknown value in a `FAAPolicy` entry writes a warning log line and uses the same fallback.
+- Allow cache: the allow cache uses a per-rule responsible guard (#218).
+- Allow clause placement: "Allow this process" in the Events window adds an allow clause in the correct branch of the rule's CEL expression.
+- App Protection: turning off a protection whose CEL rule was edited asks for confirmation.
+- MCP: `add_rule` and `update_rule` take `rule` as CEL rule JSON text. `list_rules` takes an optional `limit` request parameter and returns plain text: a header line "Rules: N total, M shown, K left out by limit L." followed by each rule as its `[source]` and its CEL rule JSON. MCP runs the rule's tests before it saves the rule.
+
 ## Release note
 
 - Stored rules move to the CEL rule table on first start.
 - The `FAAPolicy` managed preference key is deprecated and will be removed in a later version. Use `CELRules`.
 - The `CELEngineDecides` managed preference key has no effect.
+- Shadow mode is removed.
+- A stored or MDM rule with a path that is not valid (for example `/`) is listed and no longer enforced.
+- MCP rule tools take CEL rule JSON.
 - The Santa export is removed. Users who need it must export from the last release that has it.
 
 ## Left to the builder

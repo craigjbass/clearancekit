@@ -28,7 +28,7 @@ Domain code never imports `EndpointSecurity`, `AppKit`, `SwiftUI`, `SQLite`, or 
 The kernel delivers each file-system event to `opfilter` through a two-stage pipeline. Full diagram in the project `README.md`; stages summarised here:
 
 1. **ES callback (kernel context).** `ESInboundAdapter` receives the raw `es_message_t`. Lifecycle events (`NOTIFY_FORK`, `NOTIFY_EXEC`, `NOTIFY_EXIT`) update the `ProcessTree`. AUTH events are retained and handed to the filter pipeline.
-2. **Stage 1 — hot path.** `FileAuthPipeline` classifies the event via `classifyPath`. If no rule applies, or the matching rule only needs process-level criteria, the decision is computed inline on `hotPathQueue` and `es_respond_*` is called immediately. The pipeline bounds its input at 1024 events; drops shed load as allow.
+2. **Stage 1 — hot path.** `FileAuthPipeline` classifies the event via `CELDecidingPolicy.classify`. If no rule applies, or the matching rule only needs process-level criteria, the decision is computed inline on `hotPathQueue` and `es_respond_*` is called immediately. The pipeline bounds its input at 1024 events; drops shed load as allow.
 3. **ES respond (deadline-bounded).** Every AUTH event must be answered before the kernel deadline or the kernel auto-denies and kills the client.
 4. **Stage 2 — slow path.** Events whose matching rule requires ancestry are placed on `slowQueue` (bounded at 256) and processed by up to two concurrent workers gated by `slowWorkerSemaphore`. A worker waits for the process tree to catch up (deadline − 100 ms) and then evaluates with full ancestry.
 5. **Post-respond.** After responding, the event moves to `postRespondQueue` for audit logging (`AuditLogger`), TTY denial notification (`TTYNotifier`), and XPC broadcast to GUI clients (`EventBroadcaster`).
@@ -37,12 +37,12 @@ Full rationale in [[ADRs/architecture/ADR-A07-two-stage-file-auth-pipeline]] and
 
 ## Policy evaluation order
 
-`evaluateAccess` in `Shared/FAAPolicy.swift` resolves each access request through a strict order, first match wins:
+`CELPolicy.decide` in `Shared/CEL/CELPolicy.swift` resolves each access request after the allowlist checks, first match wins:
 
 1. **Global allowlist** (immediate process). A match against any tier — baseline, managed, or user — returns `.globallyAllowed` without consulting rules. See [[ADRs/features/ADR-F02-global-allowlist]].
 2. **Ancestor allowlist.** If any ancestor in the calling chain matches an allowlist entry, the request is globally allowed. Requires ancestry data.
-3. **FAA rules.** `checkFAAPolicy` selects matching rules by path pattern, sorts by path specificity (more components wins) and by `enforceOnWriteOnly` (tamper-protection rules before general rules), then walks the first match. Each rule checks allowed process paths, allowed signatures, allowed ancestor paths, and allowed ancestor signatures in that order.
-4. **Baseline.** Built-in Apple system process allowances and tamper-protection of `/Library/Application Support/clearancekit` and `/etc/pam.d` sit in `faaPolicy` and are merged into the ruleset at the top of the list.
+3. **CEL rules.** Every rule is a `CELRuleDefinition`. `CELPolicy` selects the rules whose `appliesPath` matches the path, sorts them by path specificity (more components wins), then rules with an `appliesWhen` condition before rules without one, then by original order. The first rule whose `appliesWhen` condition holds decides: its `evaluate` expression returns the decision. Ancestry is read lazily, only when an expression reads it.
+4. **Built-in rules.** The tamper-protection rules for `/Library/Application Support/clearancekit` and `/etc/pam.d` are hand-written CEL rules (`builtinCELRules`). Their UUIDs are reserved: a stored or MDM rule with a built-in UUID is listed and not enforced.
 
 After `es_respond_*` is called, `CacheDecisionProcessor` controls whether the kernel-level ES cache bit is set on the response — it does not short-circuit in-process evaluation. `FileAccessEventCacheDecisionProcessor.decide(outcome:ancestorEvaluationRequired:)` returns `false` (no cache) for deny outcomes that required ancestry, so the kernel re-evaluates future requests through opfilter rather than serving a stale cached result. See [[ADRs/features/ADR-F08-es-response-caching]].
 
