@@ -561,6 +561,12 @@ final class Database {
         replace(.userCELRules, content: canonicalJSON(rules, id: \.id)) { rules.forEach(insertCELRule) }
     }
 
+    /// One transaction: `user_cel_rules` holds the upgraded rows with a new
+    /// signature, or the table stays as it was.
+    func savePresetCopyUpgrade(_ celRules: [CELRuleDefinition]) -> TransactionOutcome {
+        replace(.userCELRules, content: canonicalJSON(celRules, id: \.id)) { celRules.forEach(insertCELRule) }
+    }
+
     private struct StoredCELRuleRows {
         let decoded: [CELRuleDefinition]
         let undecodableRowCount: Int

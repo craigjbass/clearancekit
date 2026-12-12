@@ -523,6 +523,7 @@ final class XPCServer: NSObject, @unchecked Sendable {
             logger.error("XPCServer: resolveSignatureIssue did not save — the signature issue stays pending")
             return
         }
+        upgradePresetCopiesAfterResolution(context: context)
         applyPolicyToFilter()
         applyAllowlistToFilter()
         applyJailRulesToFilter()
@@ -530,6 +531,21 @@ final class XPCServer: NSObject, @unchecked Sendable {
         context.adapter.clearCache()
         broadcaster.broadcastToAllClients { pushPolicySnapshot(to: $0, context: context) }
         celRuleBroadcaster.broadcastCurrentState()
+    }
+
+    /// The start upgrade waits while a user rule table is suspect, so the
+    /// upgrade runs again after the resolution commits (#208).
+    private func upgradePresetCopiesAfterResolution(context: ServerContext) {
+        switch context.policyRepository.upgradePresetCopies() {
+        case .nothingToUpgrade:
+            logger.notice("XPCServer: Preset copy upgrade after the signature issue resolution: no stored preset copy to upgrade")
+        case .upgraded(let count):
+            logger.notice("XPCServer: Preset copy upgrade after the signature issue resolution: upgraded \(count, privacy: .public) stored preset copy(ies) in user_cel_rules")
+        case .waitingForSignatureResolution:
+            logger.fault("XPCServer: Preset copy upgrade after the signature issue resolution: a user rule table is still suspect")
+        case .failed:
+            logger.error("XPCServer: Preset copy upgrade after the signature issue resolution: failed — the database rolled back the write, so the stored preset copies stay as they were and the next start tries again")
+        }
     }
 
     // MARK: - Resync

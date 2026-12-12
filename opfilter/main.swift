@@ -127,8 +127,13 @@ let managedAuditLogSensitiveFieldsLoader = ManagedAuditLogSensitiveFieldsLoader(
 let managedAuditLogSensitiveFields = managedAuditLogSensitiveFieldsLoader.load().profileSensitiveFields
 let managedAuditLogAllowDecisionsLoader = ManagedAuditLogAllowDecisionsLoader(preferencesDomain: XPCConstants.managedPreferencesDomain)
 let managedAuditLogAllowDecisions = managedAuditLogAllowDecisionsLoader.load().profileAllowDecisions
+let currentPresetRuleDefinitions = Dictionary(
+    uniqueKeysWithValues: builtInPresetCatalog.flatMap(\.rules).map { ($0.id, $0) }
+)
 let policyRepository = PolicyRepository(
     database: database,
+    previousPresetRules: previousPresetRuleDefinitions,
+    currentPresetRules: currentPresetRuleDefinitions,
     managedFAARules: managedFAARules,
     managedCELRules: managedCELRules,
     managedAllowlist: managedAllowlist,
@@ -152,6 +157,19 @@ case .waitingForSignatureResolution:
     compositionLogger.warning("User rule migration: waiting — a user rule table is suspect, so the rows move when the signature issue is resolved")
 case .failed:
     compositionLogger.error("User rule migration: failed — the database rolled back the write, so the user rules stay in user_rules and the next start tries again")
+}
+
+// The stored preset copies that the user did not change get the preset
+// definitions of this release before the first policy build (#208).
+switch policyRepository.upgradePresetCopies() {
+case .nothingToUpgrade:
+    compositionLogger.notice("Preset copy upgrade: no stored preset copy to upgrade")
+case .upgraded(let count):
+    compositionLogger.notice("Preset copy upgrade: upgraded \(count, privacy: .public) stored preset copy(ies) in user_cel_rules")
+case .waitingForSignatureResolution:
+    compositionLogger.warning("Preset copy upgrade: waiting — a user rule table is suspect, so the copies upgrade when the signature issue is resolved")
+case .failed:
+    compositionLogger.error("Preset copy upgrade: failed — the database rolled back the write, so the stored preset copies stay as they were and the next start tries again")
 }
 
 let postRespondHandler: PostRespondHandler = PostRespondHandler(

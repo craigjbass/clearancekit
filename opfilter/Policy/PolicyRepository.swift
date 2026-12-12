@@ -31,6 +31,12 @@ protocol UserRuleMigrationStore: AnyObject {
     func saveUserRuleMigration(_ celRules: [CELRuleDefinition]) -> TransactionOutcome
 }
 
+/// The preset copy upgrade replaces `user_cel_rules` in one signed
+/// transaction. A rolled back transaction leaves the table unchanged.
+protocol PresetCopyUpgradeStore: AnyObject {
+    func savePresetCopyUpgrade(_ celRules: [CELRuleDefinition]) -> TransactionOutcome
+}
+
 protocol UserAllowlistStore: AnyObject {
     func loadUserAllowlistResult() -> DatabaseLoadResult<AllowlistEntry>
     func saveUserAllowlist(_ entries: [AllowlistEntry])
@@ -80,6 +86,7 @@ protocol UserDisabledBaselineAllowlistStore: AnyObject {
 /// so it takes one object that provides all of them.
 typealias PolicyDatabaseProtocol = UserRuleStore
     & UserRuleMigrationStore
+    & PresetCopyUpgradeStore
     & UserAllowlistStore
     & SignatureIssueResolutionStore
     & UserAncestorAllowlistStore
@@ -200,6 +207,13 @@ enum UserRuleMigrationOutcome: Equatable {
     case failed
 }
 
+enum PresetCopyUpgradeOutcome: Equatable {
+    case nothingToUpgrade
+    case upgraded(count: Int)
+    case waitingForSignatureResolution
+    case failed
+}
+
 /// The result of `PolicyRepository.resolveSignatureIssue(_:)`.
 enum SignatureIssueResolutionOutcome: Equatable {
     case resolved
@@ -260,9 +274,13 @@ final class PolicyRepository: @unchecked Sendable {
     /// changes. It is a separate NSLock because a save does SQLite and
     /// keychain I/O, and `storage` must not be held across blocking work.
     private let persistenceLock = NSLock()
+    private let previousPresetRules: [UUID: CELRuleDefinition]
+    private let currentPresetRules: [UUID: CELRuleDefinition]
 
     init(
         database: PolicyDatabaseProtocol,
+        previousPresetRules: [UUID: CELRuleDefinition] = [:],
+        currentPresetRules: [UUID: CELRuleDefinition] = [:],
         managedFAARules: [FAARule] = [],
         managedCELRules: [CELRuleDefinition] = [],
         managedAllowlist: [AllowlistEntry] = [],
@@ -300,6 +318,8 @@ final class PolicyRepository: @unchecked Sendable {
 
         self.storage = OSAllocatedUnfairLock(initialState: initialState)
         self.database = database
+        self.previousPresetRules = previousPresetRules
+        self.currentPresetRules = currentPresetRules
     }
 
     private static func loadSignedTable<Row, ActiveValue>(
@@ -465,6 +485,48 @@ final class PolicyRepository: @unchecked Sendable {
                 state.unmigratedUserRules = []
             }
             return .migrated(count: migration.migratedCount)
+        }
+    }
+
+    // MARK: - Preset copy upgrade
+
+    /// Replaces each stored preset copy that equals the definition of the
+    /// previous release with the definition of this release, in the same
+    /// position. A copy that the user changed stays as it is. The upgrade
+    /// waits while a user rule table is suspect, so it never signs rows that
+    /// the user has not reviewed. The state changes only after the database
+    /// commits.
+    func upgradePresetCopies() -> PresetCopyUpgradeOutcome {
+        persistenceLock.lock()
+        defer { persistenceLock.unlock() }
+        let step = storage.withLock { state -> PresetCopyUpgradeStep in
+            guard state.pendingSuspectUserRules == nil, state.pendingSuspectUserCELRules == nil else {
+                return .finished(.waitingForSignatureResolution)
+            }
+            let upgrade = PresetCopyUpgrade(
+                upgrading: state.userCELRules,
+                previous: previousPresetRules,
+                current: currentPresetRules
+            )
+            guard upgrade.upgradedCount > 0 else { return .finished(.nothingToUpgrade) }
+            return .save(upgrade)
+        }
+        switch step {
+        case .finished(let outcome):
+            return outcome
+        case .save(let upgrade):
+            return save(upgrade)
+        }
+    }
+
+    private func save(_ upgrade: PresetCopyUpgrade) -> PresetCopyUpgradeOutcome {
+        switch database.savePresetCopyUpgrade(upgrade.userCELRules) {
+        case .rolledBack:
+            logger.error("PolicyRepository: The preset copy upgrade rolled back — the stored preset copies stay as they were")
+            return .failed
+        case .committed:
+            storage.withLock { $0.userCELRules = upgrade.userCELRules }
+            return .upgraded(count: upgrade.upgradedCount)
         }
     }
 
@@ -1017,6 +1079,35 @@ private struct UserRuleMigration {
         }
         userCELRules = front + existingCELRules.filter { !migratingIDs.contains($0.id) }
         migratedCount = userRules.filter { !existingIDs.contains($0.id) }.count
+    }
+}
+
+private enum PresetCopyUpgradeStep {
+    case finished(PresetCopyUpgradeOutcome)
+    case save(PresetCopyUpgrade)
+}
+
+/// A stored rule is upgraded only when it equals, in every field, the
+/// previous definition with its UUID, and the current definition differs.
+private struct PresetCopyUpgrade {
+    let userCELRules: [CELRuleDefinition]
+    let upgradedCount: Int
+
+    init(
+        upgrading storedRules: [CELRuleDefinition],
+        previous: [UUID: CELRuleDefinition],
+        current: [UUID: CELRuleDefinition]
+    ) {
+        var upgradedCount = 0
+        userCELRules = storedRules.map { stored in
+            guard stored == previous[stored.id],
+                  let replacement = current[stored.id],
+                  replacement != stored
+            else { return stored }
+            upgradedCount += 1
+            return replacement
+        }
+        self.upgradedCount = upgradedCount
     }
 }
 

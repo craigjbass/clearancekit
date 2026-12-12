@@ -56,6 +56,11 @@ private final class FakeDatabase: PolicyDatabaseProtocol {
         savedCELRules = celRules
         return .committed
     }
+    func savePresetCopyUpgrade(_ celRules: [CELRuleDefinition]) -> TransactionOutcome {
+        requireUniqueIDs(celRules.map(\.id), table: "user_cel_rules")
+        savedCELRules = celRules
+        return .committed
+    }
     func saveUserAllowlist(_ entries: [AllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_allowlist"); savedAllowlist = entries }
     func saveUserAncestorAllowlist(_ entries: [AncestorAllowlistEntry]) { requireUniqueIDs(entries.map(\.id), table: "user_ancestor_allowlist"); savedAncestorAllowlist = entries }
     func saveUserJailRules(_ rules: [JailRule]) { requireUniqueIDs(rules.map(\.id), table: "user_jail_rules"); savedJailRules = rules }
