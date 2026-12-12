@@ -15,7 +15,6 @@ struct PresetFileCheck {
     private static let rulesKey = "rules"
     private static let idKey = "id"
     private static let builtinRuleIDs = Set(builtinCELRules.map(\.id))
-    private static let ruleEncodingOptions: JSONSerialization.WritingOptions = [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed]
 
     static func check(_ file: PresetSourceFile) -> PresetFileCheck {
         switch PresetJSONText.parse(file.text) {
@@ -103,16 +102,8 @@ struct PresetFileCheck {
         return PresetJSONText.line(ofUTF8Offset: offset, in: text)
     }
 
-    // Each rule object is written back to JSON text, so the codec stays the one rule decoder.
     private static func checkRule(_ rule: Any, line: Int, file: PresetSourceFile) -> CheckedRule {
-        let ruleData: Data
-        do {
-            ruleData = try JSONSerialization.data(withJSONObject: rule, options: ruleEncodingOptions)
-        } catch {
-            let finding = PresetCatalogFinding(path: file.path, line: line, ruleID: nil, text: "the rule cannot be read as JSON: \(error.localizedDescription)")
-            return CheckedRule(line: line, ruleID: nil, definition: nil, findings: [finding])
-        }
-        let outcome = PresetRuleCheck.check(String(decoding: ruleData, as: UTF8.self), path: file.path, line: line)
+        let outcome = PresetRuleCheck.check(ruleObject: rule, path: file.path, line: line)
         return CheckedRule(line: line, ruleID: outcome.ruleID, definition: outcome.definition, findings: outcome.findings)
     }
 

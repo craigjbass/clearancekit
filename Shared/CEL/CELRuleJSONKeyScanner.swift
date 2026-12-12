@@ -88,6 +88,18 @@ enum CELRuleJSONKeyScanner {
         }
     }
 
+    static func offsetOfElement(_ index: Int, inRootArrayOf text: String) -> Int? {
+        var previousSignificantByte: UInt8?
+        return scan(text) { event, stack in
+            guard case .byte(let position, let byte) = event, !isWhitespace(byte) else { return nil }
+            defer { previousSignificantByte = byte }
+            guard previousSignificantByte == JSONByte.openArray || previousSignificantByte == JSONByte.comma else { return nil }
+            guard byte != JSONByte.closeArray, byte != JSONByte.comma, stack.count == 1 else { return nil }
+            guard case .array(index) = stack[0] else { return nil }
+            return position
+        }
+    }
+
     static func firstDuplicateKeyPath(in text: String) -> String? {
         scan(text) { event, stack in
             guard case .key(let isDuplicate) = event, isDuplicate else { return nil }

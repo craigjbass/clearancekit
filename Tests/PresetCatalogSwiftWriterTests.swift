@@ -136,6 +136,39 @@ struct PresetCatalogSwiftWriterTests {
         #expect(PresetCatalogSwiftWriter.source(catalog: [], previous: []) == expected)
     }
 
+    @Test("writer writes a responsible process and non-ASCII text as is")
+    func writerWritesResponsibleProcessAndNonASCIIText() {
+        let testCase = CELRuleTestCase(
+            name: "Café – ü is denied",
+            event: CELRuleTestEvent(path: "/Users/a/Library/Safari/Été.db", access: .read, operation: .readdir),
+            process: CELRuleTestProcess(path: "/bin/cat", teamID: "apple", signingID: "com.apple.cat", ancestors: []),
+            responsible: CELRuleTestProcess(path: "/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", teamID: "apple", signingID: "com.apple.Terminal", ancestors: []),
+            expected: .requireAuthorization
+        )
+        let rule = CELRuleDefinition(
+            id: Self.currentRuleID,
+            title: "Protect Safari data",
+            ruleDescription: "",
+            mitreTechniqueIDs: [],
+            appliesPath: "/Users/*/Library/Safari",
+            appliesCondition: nil,
+            evaluation: "DENY",
+            authorizationSessionDuration: 300,
+            tests: [testCase]
+        )
+
+        let source = PresetCatalogSwiftWriter.source(catalog: [Self.preset(rules: [rule])], previous: [])
+
+        let lines = source.split(separator: "\n").map(String.init)
+        #expect(lines.filter { $0.hasPrefix("                        ") } == [
+            #"                        name: "Café – ü is denied","#,
+            #"                        event: CELRuleTestEvent(path: "/Users/a/Library/Safari/Été.db", access: .read, operation: .readdir),"#,
+            #"                        process: CELRuleTestProcess(path: "/bin/cat", teamID: "apple", signingID: "com.apple.cat", ancestors: []),"#,
+            #"                        responsible: CELRuleTestProcess(path: "/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", teamID: "apple", signingID: "com.apple.Terminal", ancestors: []),"#,
+            #"                        expected: .requireAuthorization"#
+        ])
+    }
+
     @Test("writer output is byte-equal for equal input")
     func writerOutputIsByteEqualForEqualInput() {
         let first = PresetCatalogSwiftWriter.source(catalog: [Self.preset(rules: [Self.rule()])], previous: [Self.previousRule])

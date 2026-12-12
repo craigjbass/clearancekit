@@ -26,6 +26,10 @@ enum PresetCatalogValidator {
         PresetFileCheck.check(file).findings
     }
 
+    static func validatePrevious(_ file: PresetSourceFile) -> PresetPreviousValidation {
+        PresetPreviousCheck.check(file)
+    }
+
     private static func ruleIDsUsedInEarlierFiles(_ checks: [PresetFileCheck]) -> [PresetCatalogFinding] {
         var firstPathByRuleID: [UUID: String] = [:]
         var findings: [PresetCatalogFinding] = []

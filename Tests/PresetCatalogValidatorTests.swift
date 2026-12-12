@@ -99,6 +99,11 @@ struct PresetCatalogValidatorTests {
         return findings.map(\.formatted)
     }
 
+    private static func formattedPreviousFindings(_ file: PresetSourceFile) -> [String] {
+        guard case .invalid(let findings) = PresetCatalogValidator.validatePrevious(file) else { return [] }
+        return findings.map(\.formatted)
+    }
+
     @Test("a JSON syntax fault names the file and line")
     func jsonSyntaxFaultNamesFileAndLine() {
         let text = Fixture.preset(id: "safari")
@@ -268,6 +273,65 @@ struct PresetCatalogValidatorTests {
 
         #expect(PresetCatalogValidator.validateRuleFile(file).map(\.formatted) == [
             "rules/broken.json:2: error: the JSON is not valid at column 9."
+        ])
+    }
+
+    @Test("a duplicate JSON key inside a rule is refused")
+    func duplicateJSONKeyInsideRuleIsRefused() {
+        let rule = Fixture.rule().replacingOccurrences(of: #""tests": ["#, with: #""evaluate": "ALLOW", "tests": ["#)
+        let text = Fixture.preset(rules: [rule])
+
+        #expect(Self.formattedPresetFindings(text) == [
+            "Presets/safari.json:1: error: rules[0].evaluate: this key appears more than once."
+        ])
+    }
+
+    @Test("a previous file decodes to its rules in file order")
+    func previousFileDecodesInOrder() {
+        let previous = PresetSourceFile(
+            path: "Presets/previous/translated-v1.json",
+            text: "[\n  \(Fixture.rule(id: Fixture.notesRuleID)),\n  \(Fixture.rule())\n]\n"
+        )
+
+        let validation = PresetCatalogValidator.validatePrevious(previous)
+
+        guard case .valid(let definitions) = validation else {
+            Issue.record("expected valid previous rules, got \(validation)")
+            return
+        }
+        #expect(definitions.map(\.id) == [UUID(uuidString: Fixture.notesRuleID)!, UUID(uuidString: Fixture.safariRuleID)!])
+    }
+
+    @Test("a duplicate rule UUID in the previous file is refused")
+    func duplicateRuleUUIDInPreviousFileIsRefused() {
+        let previous = PresetSourceFile(
+            path: "Presets/previous/translated-v1.json",
+            text: "[\n  \(Fixture.rule()),\n  \(Fixture.rule(title: "Protect Safari data again"))\n]\n"
+        )
+
+        #expect(Self.formattedPreviousFindings(previous) == [
+            "Presets/previous/translated-v1.json:3: error: rule 84E87950-263F-4B46-83B0-1F024E498AAB: the rule ID is also used by an earlier rule in this file."
+        ])
+    }
+
+    @Test("a previous rule that does not decode is refused")
+    func previousRuleThatDoesNotDecodeIsRefused() {
+        let previous = PresetSourceFile(
+            path: "Presets/previous/translated-v1.json",
+            text: "[\n  \(Fixture.rule(evaluate: "ALLOW_ALL"))\n]\n"
+        )
+
+        #expect(Self.formattedPreviousFindings(previous) == [
+            "Presets/previous/translated-v1.json:2: error: rule 84E87950-263F-4B46-83B0-1F024E498AAB: evaluate, line 1, column 1: unknown name \u{201C}ALLOW_ALL\u{201D}."
+        ])
+    }
+
+    @Test("a previous file that is not a list is refused")
+    func previousFileThatIsNotListIsRefused() {
+        let previous = PresetSourceFile(path: "Presets/previous/translated-v1.json", text: "{}\n")
+
+        #expect(Self.formattedPreviousFindings(previous) == [
+            "Presets/previous/translated-v1.json:1: error: the previous file must be a JSON list of rules."
         ])
     }
 

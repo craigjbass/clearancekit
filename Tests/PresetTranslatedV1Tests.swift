@@ -26,4 +26,11 @@ struct PresetTranslatedV1Tests {
         #expect(decoded.count == 48)
         #expect(decoded == builtInPresets.flatMap(\.rules))
     }
+
+    @Test("translated-v1 passes the previous-file checks with the same rules")
+    func translatedV1PassesPreviousFileChecks() throws {
+        let file = PresetSourceFile(path: "Presets/previous/translated-v1.json", text: try String(contentsOf: Self.frozenFile, encoding: .utf8))
+
+        #expect(PresetCatalogValidator.validatePrevious(file) == .valid(try Self.decodeFrozenRules()))
+    }
 }
