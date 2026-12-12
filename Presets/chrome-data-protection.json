@@ -1,0 +1,325 @@
+{
+  "schemaVersion": 1,
+  "id": "chrome-data-protection",
+  "appName": "Google Chrome",
+  "appBundlePath": "/Applications/Google Chrome.app",
+  "description": "Prevents other processes from reading Chrome's cookies, history, and profile data. Only Chrome and its helpers may open files in its data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "2E8546E3-C08A-4877-986D-3E676A4B96F3",
+      "title": "/Users/*/Library/Application Support/Google/Chrome",
+      "description": "This folder holds your Chrome profiles: cookies, saved passwords, and browsing history. Only Chrome, its helpers and updater, processes that the Google updater starts, and the macOS services that import browser data and manage login items may open it.",
+      "mitre": [
+        "T1539",
+        "T1555.003",
+        "T1217"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/Google/Chrome"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"EQHXZ8M8AV:com.google.Chrome.helper\",\n            \"EQHXZ8M8AV:com.google.Chrome\",\n            \"EQHXZ8M8AV:com.google.GoogleUpdater\",\n            \"EQHXZ8M8AV:chrome_crashpad_handler\",\n            \"apple:com.apple.LoginItems-Settings.extension\",\n            \"apple:com.apple.Safari.BrowserDataImportingService\"\n        ] ? ALLOW\n        : responsible.ancestors.exists(ancestor, ancestor.signature in [\n            \"EQHXZ8M8AV:com.google.GoogleUpdater\"\n        ]) ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"EQHXZ8M8AV:com.google.Chrome.helper\",\n        \"EQHXZ8M8AV:com.google.Chrome\",\n        \"EQHXZ8M8AV:com.google.GoogleUpdater\",\n        \"EQHXZ8M8AV:chrome_crashpad_handler\",\n        \"apple:com.apple.LoginItems-Settings.extension\",\n        \"apple:com.apple.Safari.BrowserDataImportingService\"\n    ] ? ALLOW\n    : process.ancestors.exists(ancestor, ancestor.signature in [\n        \"EQHXZ8M8AV:com.google.GoogleUpdater\"\n    ]) ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Google Chrome opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/Chrome/Default/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "teamID": "EQHXZ8M8AV",
+            "signingID": "com.google.Chrome"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a process that the Google updater starts opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/Chrome/Default/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/sh",
+            "teamID": "apple",
+            "signingID": "com.apple.sh",
+            "ancestors": [
+              {
+                "path": "/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+                "teamID": "EQHXZ8M8AV",
+                "signingID": "com.google.GoogleUpdater"
+              }
+            ]
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/Chrome/Default/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/Chrome/Default/Cookies",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/Chrome/Default/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/Chrome/Default/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "DF5BFEFE-4CE8-4FFF-BD16-000F3EEA1618",
+      "title": "/Users/*/Library/Application Support/Google/GoogleUpdater",
+      "description": "This folder holds the Google updater and its settings. Only Chrome, its helpers and updater, processes that the Google updater starts, and the macOS services that manage login items and background tasks may open it.",
+      "mitre": [
+        "T1554"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/Google/GoogleUpdater"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"EQHXZ8M8AV:com.google.Chrome.helper\",\n            \"EQHXZ8M8AV:com.google.Chrome\",\n            \"EQHXZ8M8AV:com.google.GoogleUpdater\",\n            \"EQHXZ8M8AV:chrome_crashpad_handler\",\n            \"apple:com.apple.LoginItems-Settings.extension\",\n            \"apple:com.apple.Safari.BrowserDataImportingService\",\n            \"apple:com.apple.nehelper\",\n            \"apple:com.apple.ecosystemanalyticsd\",\n            \"apple:com.apple.backgroundtaskmanagementd\"\n        ] ? ALLOW\n        : responsible.ancestors.exists(ancestor, ancestor.signature in [\n            \"EQHXZ8M8AV:com.google.GoogleUpdater\"\n        ]) ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"EQHXZ8M8AV:com.google.Chrome.helper\",\n        \"EQHXZ8M8AV:com.google.Chrome\",\n        \"EQHXZ8M8AV:com.google.GoogleUpdater\",\n        \"EQHXZ8M8AV:chrome_crashpad_handler\",\n        \"apple:com.apple.LoginItems-Settings.extension\",\n        \"apple:com.apple.Safari.BrowserDataImportingService\",\n        \"apple:com.apple.nehelper\",\n        \"apple:com.apple.ecosystemanalyticsd\",\n        \"apple:com.apple.backgroundtaskmanagementd\"\n    ] ? ALLOW\n    : process.ancestors.exists(ancestor, ancestor.signature in [\n        \"EQHXZ8M8AV:com.google.GoogleUpdater\"\n    ]) ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Google Chrome opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/GoogleUpdater/prefs.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "teamID": "EQHXZ8M8AV",
+            "signingID": "com.google.Chrome"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a process that the Google updater starts opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/GoogleUpdater/prefs.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/sh",
+            "teamID": "apple",
+            "signingID": "com.apple.sh",
+            "ancestors": [
+              {
+                "path": "/Library/Application Support/Google/GoogleUpdater/Current/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+                "teamID": "EQHXZ8M8AV",
+                "signingID": "com.google.GoogleUpdater"
+              }
+            ]
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/GoogleUpdater/prefs.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/GoogleUpdater/prefs.json",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/GoogleUpdater/prefs.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Google/GoogleUpdater/prefs.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "09627815-1A42-4ABD-968E-F2AE94745282",
+      "title": "/Users/*/Library/Caches/Google/Chrome",
+      "description": "This folder holds Chrome's web cache, which shows the sites that you visit. Only Chrome and its helpers may open it.",
+      "mitre": [
+        "T1217"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Caches/Google/Chrome"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"EQHXZ8M8AV:com.google.Chrome.helper\",\n            \"EQHXZ8M8AV:com.google.Chrome\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"EQHXZ8M8AV:com.google.Chrome.helper\",\n        \"EQHXZ8M8AV:com.google.Chrome\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Google Chrome opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "teamID": "EQHXZ8M8AV",
+            "signingID": "com.google.Chrome"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/index",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Google/Chrome/Default/Cache/Cache_Data/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

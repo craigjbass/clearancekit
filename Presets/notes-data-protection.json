@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "id": "notes-data-protection",
+  "appName": "Notes",
+  "appBundlePath": "/System/Applications/Notes.app",
+  "description": "Prevents other processes from reading your Notes database and attachments. Only Notes and its extensions may open files in the Notes group container.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "A1B2C3D4-0002-0001-0001-000000000001",
+      "title": "/Users/*/Library/Group Containers/group.com.apple.notes",
+      "description": "The Notes group container holds the Notes database and note attachments. Only Notes, its extensions, and the Apple services that sync notes and index photos may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Group Containers/group.com.apple.notes"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.Notes\",\n            \"apple:com.apple.Notes.WidgetExtension\",\n            \"apple:com.apple.Notes.QuickLookExtension\",\n            \"apple:com.apple.Notes.SharingExtension\",\n            \"apple:com.apple.Notes.SpotlightIndexExtension\",\n            \"apple:com.apple.Notes.IntentsExtension\",\n            \"apple:com.apple.LinkedNotesUIService\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.PaperKit.extension.ui\",\n            \"apple:com.apple.photolibraryd\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.Notes\",\n        \"apple:com.apple.Notes.WidgetExtension\",\n        \"apple:com.apple.Notes.QuickLookExtension\",\n        \"apple:com.apple.Notes.SharingExtension\",\n        \"apple:com.apple.Notes.SpotlightIndexExtension\",\n        \"apple:com.apple.Notes.IntentsExtension\",\n        \"apple:com.apple.LinkedNotesUIService\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.PaperKit.extension.ui\",\n        \"apple:com.apple.photolibraryd\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Notes opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Notes.app/Contents/MacOS/Notes",
+            "teamID": "apple",
+            "signingID": "com.apple.Notes"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Notes",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Notes.app/Contents/MacOS/Notes",
+            "teamID": "apple",
+            "signingID": "com.apple.Notes"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "id": "contacts-data-protection",
+  "appName": "Contacts",
+  "appBundlePath": "/System/Applications/Contacts.app",
+  "description": "Prevents other processes from reading your Contacts database and account data. Only Contacts, its sync agents, and Messages may open files in the Contacts data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "A1B2C3D4-0004-0001-0001-000000000001",
+      "title": "/Users/*/Library/Application Support/AddressBook",
+      "description": "This folder holds your contacts database. Only Contacts, its sync agents, and Messages may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/AddressBook"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.AddressBook\",\n            \"apple:com.apple.AddressBook.abd\",\n            \"apple:com.apple.contactsd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.AddressBookSourceSync\",\n            \"apple:com.apple.ABAssistantService\",\n            \"apple:com.apple.MobileSMS\",\n            \"apple:com.apple.internetAccountsMigrator\",\n            \"apple:com.apple.Family-Settings.extension\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.AddressBook\",\n        \"apple:com.apple.AddressBook.abd\",\n        \"apple:com.apple.contactsd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.AddressBookSourceSync\",\n        \"apple:com.apple.ABAssistantService\",\n        \"apple:com.apple.MobileSMS\",\n        \"apple:com.apple.internetAccountsMigrator\",\n        \"apple:com.apple.Family-Settings.extension\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Contacts opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/AddressBook/AddressBook-v22.abcddb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Contacts.app/Contents/MacOS/Contacts",
+            "teamID": "apple",
+            "signingID": "com.apple.AddressBook"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/AddressBook/AddressBook-v22.abcddb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/AddressBook/AddressBook-v22.abcddb",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Contacts",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/AddressBook/AddressBook-v22.abcddb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Contacts.app/Contents/MacOS/Contacts",
+            "teamID": "apple",
+            "signingID": "com.apple.AddressBook"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/AddressBook/AddressBook-v22.abcddb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/AddressBook/AddressBook-v22.abcddb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "A1B2C3D4-0004-0001-0001-000000000002",
+      "title": "/Users/*/Library/Containers/com.apple.AddressBook",
+      "description": "The Contacts container holds the data and settings of the Contacts app. Only Contacts may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Containers/com.apple.AddressBook"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.AddressBook\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.AddressBook\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Contacts opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.AddressBook/Data/Library/Preferences/com.apple.AddressBook.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Contacts.app/Contents/MacOS/Contacts",
+            "teamID": "apple",
+            "signingID": "com.apple.AddressBook"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.AddressBook/Data/Library/Preferences/com.apple.AddressBook.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.AddressBook/Data/Library/Preferences/com.apple.AddressBook.plist",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Contacts",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.AddressBook/Data/Library/Preferences/com.apple.AddressBook.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Contacts.app/Contents/MacOS/Contacts",
+            "teamID": "apple",
+            "signingID": "com.apple.AddressBook"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.AddressBook/Data/Library/Preferences/com.apple.AddressBook.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.AddressBook/Data/Library/Preferences/com.apple.AddressBook.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

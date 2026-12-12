@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "id": "signal-data-protection",
+  "appName": "Signal",
+  "appBundlePath": "/Applications/Signal.app",
+  "description": "Prevents other processes from reading Signal's local messages and attachments. Only Signal and its helpers may open files in its application support directory.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "D8D8D470-643F-41F3-8BF0-00D390002311",
+      "title": "/Users/*/Library/Application Support/Signal",
+      "description": "This folder holds Signal's message database, attachments, and the key that encrypts them. Only Signal, its helpers, and the macOS notification service may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/Signal"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"U68MSDN6DR:org.whispersystems.signal-desktop\",\n            \"U68MSDN6DR:org.whispersystems.signal-desktop.helper.Renderer\",\n            \"U68MSDN6DR:org.whispersystems.signal-desktop.helper\",\n            \"apple:com.apple.usernoted\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"U68MSDN6DR:org.whispersystems.signal-desktop\",\n        \"U68MSDN6DR:org.whispersystems.signal-desktop.helper.Renderer\",\n        \"U68MSDN6DR:org.whispersystems.signal-desktop.helper\",\n        \"apple:com.apple.usernoted\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Signal opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Signal/sql/db.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Signal.app/Contents/MacOS/Signal",
+            "teamID": "U68MSDN6DR",
+            "signingID": "org.whispersystems.signal-desktop"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Signal/sql/db.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Signal/sql/db.sqlite",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Signal/sql/db.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Signal/sql/db.sqlite",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

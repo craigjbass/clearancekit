@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "id": "messages-data-protection",
+  "appName": "Messages",
+  "appBundlePath": "/System/Applications/Messages.app",
+  "description": "Prevents other processes from reading your Messages database, attachments, and chat history. Only Messages and its sync and transfer agents may open files in the Messages data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "A1B2C3D4-0007-0001-0001-000000000001",
+      "title": "/Users/*/Library/Messages",
+      "description": "This folder holds your Messages chat history and attachments. Only Messages, its sync and transfer agents, Contacts, and the Apple services that make previews and analyze media may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Messages"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.MobileSMS\",\n            \"apple:com.apple.imagent\",\n            \"apple:com.apple.imdpersistence.IMDPersistenceAgent\",\n            \"apple:com.apple.imtransferservices.IMTransferAgent\",\n            \"apple:com.apple.imtranscoding.IMTranscoderAgent\",\n            \"apple:com.apple.MessagesBlastDoorService\",\n            \"apple:com.apple.AddressBook\",\n            \"apple:com.apple.messages.AssistantExtension\",\n            \"apple:com.apple.IMAutomaticHistoryDeletionAgent\",\n            \"apple:com.apple.messagesescrowd\",\n            \"apple:com.apple.mdwrite\",\n            \"apple:com.apple.quicklook.ThumbnailsAgent\",\n            \"apple:com.apple.quicklook.thumbnail.ImageExtension\",\n            \"apple:com.apple.quicklook.QuickLookUIService\",\n            \"apple:com.apple.quicklook.thumbnail.OfficeExtension\",\n            \"apple:com.apple.mediaanalysisd\",\n            \"apple:com.apple.photolibraryd\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.MobileSMS\",\n        \"apple:com.apple.imagent\",\n        \"apple:com.apple.imdpersistence.IMDPersistenceAgent\",\n        \"apple:com.apple.imtransferservices.IMTransferAgent\",\n        \"apple:com.apple.imtranscoding.IMTranscoderAgent\",\n        \"apple:com.apple.MessagesBlastDoorService\",\n        \"apple:com.apple.AddressBook\",\n        \"apple:com.apple.messages.AssistantExtension\",\n        \"apple:com.apple.IMAutomaticHistoryDeletionAgent\",\n        \"apple:com.apple.messagesescrowd\",\n        \"apple:com.apple.mdwrite\",\n        \"apple:com.apple.quicklook.ThumbnailsAgent\",\n        \"apple:com.apple.quicklook.thumbnail.ImageExtension\",\n        \"apple:com.apple.quicklook.QuickLookUIService\",\n        \"apple:com.apple.quicklook.thumbnail.OfficeExtension\",\n        \"apple:com.apple.mediaanalysisd\",\n        \"apple:com.apple.photolibraryd\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Messages opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Messages/chat.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Messages.app/Contents/MacOS/Messages",
+            "teamID": "apple",
+            "signingID": "com.apple.MobileSMS"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Messages/chat.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Messages/chat.db",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Messages",
+          "event": {
+            "path": "/Users/alice/Library/Messages/chat.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Messages.app/Contents/MacOS/Messages",
+            "teamID": "apple",
+            "signingID": "com.apple.MobileSMS"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Messages/chat.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Messages/chat.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

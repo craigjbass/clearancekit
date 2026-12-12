@@ -1,0 +1,229 @@
+{
+  "schemaVersion": 1,
+  "id": "calendar-data-protection",
+  "appName": "Calendar",
+  "appBundlePath": "/System/Applications/Calendar.app",
+  "description": "Prevents other processes from reading your Calendar store and account data. Only Calendar, calaccessd, and the calendar sync and weather services may open files in the Calendar data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "A1B2C3D4-0005-0001-0001-000000000002",
+      "title": "/Users/*/Library/Containers/com.apple.iCal",
+      "description": "The Calendar container holds the data and settings of the Calendar app. Only Calendar may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Containers/com.apple.iCal"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.iCal\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.iCal\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Calendar opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.iCal/Data/Library/Preferences/com.apple.iCal.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Calendar.app/Contents/MacOS/Calendar",
+            "teamID": "apple",
+            "signingID": "com.apple.iCal"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.iCal/Data/Library/Preferences/com.apple.iCal.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.iCal/Data/Library/Preferences/com.apple.iCal.plist",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Calendar",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.iCal/Data/Library/Preferences/com.apple.iCal.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Calendar.app/Contents/MacOS/Calendar",
+            "teamID": "apple",
+            "signingID": "com.apple.iCal"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.iCal/Data/Library/Preferences/com.apple.iCal.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.iCal/Data/Library/Preferences/com.apple.iCal.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "A1B2C3D4-0005-0001-0001-000000000003",
+      "title": "/Users/*/Library/Group Containers/group.com.apple.calendar",
+      "description": "The Calendar group container holds your calendar events and account data. Only Calendar, calaccessd, and the calendar sync and weather services may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Group Containers/group.com.apple.calendar"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.iCal\",\n            \"apple:com.apple.calaccessd\",\n            \"apple:com.apple.dataaccess.dataaccessd\",\n            \"apple:com.apple.CalendarWeatherKitService\",\n            \"apple:com.apple.DataDetectorsViewService\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.iCal\",\n        \"apple:com.apple.calaccessd\",\n        \"apple:com.apple.dataaccess.dataaccessd\",\n        \"apple:com.apple.CalendarWeatherKitService\",\n        \"apple:com.apple.DataDetectorsViewService\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Calendar opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Calendar.app/Contents/MacOS/Calendar",
+            "teamID": "apple",
+            "signingID": "com.apple.iCal"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Calendar",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Calendar.app/Contents/MacOS/Calendar",
+            "teamID": "apple",
+            "signingID": "com.apple.iCal"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

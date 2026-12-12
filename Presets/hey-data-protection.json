@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "id": "hey-data-protection",
+  "appName": "HEY",
+  "appBundlePath": "/Applications/HEY.app",
+  "description": "Prevents other processes from reading HEY's local data. Only HEY itself may open files in its application support directory.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "CBAA6EE3-009A-4969-B516-892162682F74",
+      "title": "/Users/*/Library/Application Support/HEY",
+      "description": "This folder holds HEY's local mail data, cookies, and settings. Only HEY, its helpers, and processes that HEY starts may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/HEY"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"473F8PJA84:com.hey.app.desktop\",\n            \"473F8PJA84:com.hey.app.desktop.helper\",\n            \"473F8PJA84:chrome_crashpad_handler\"\n        ] ? ALLOW\n        : responsible.ancestors.exists(ancestor, ancestor.signature in [\n            \"473F8PJA84:com.hey.app.desktop\"\n        ]) ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"473F8PJA84:com.hey.app.desktop\",\n        \"473F8PJA84:com.hey.app.desktop.helper\",\n        \"473F8PJA84:chrome_crashpad_handler\"\n    ] ? ALLOW\n    : process.ancestors.exists(ancestor, ancestor.signature in [\n        \"473F8PJA84:com.hey.app.desktop\"\n    ]) ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "HEY opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/HEY/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/HEY.app/Contents/MacOS/HEY",
+            "teamID": "473F8PJA84",
+            "signingID": "com.hey.app.desktop"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a process that HEY starts opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/HEY/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/sh",
+            "teamID": "apple",
+            "signingID": "com.apple.sh",
+            "ancestors": [
+              {
+                "path": "/Applications/HEY.app/Contents/MacOS/HEY",
+                "teamID": "473F8PJA84",
+                "signingID": "com.hey.app.desktop"
+              }
+            ]
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/HEY/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/HEY/Cookies",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/HEY/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/HEY/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

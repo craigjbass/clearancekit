@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "id": "mullvad-vpn-data-protection",
+  "appName": "Mullvad VPN",
+  "appBundlePath": "/Applications/Mullvad VPN.app",
+  "description": "Prevents other processes from reading Mullvad VPN's local application data. Only Mullvad VPN and its privileged helper may open files in its data directory.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "DC713D06-077B-4243-A3C7-B713AD724E47",
+      "title": "/Users/*/Library/Application Support/Mullvad VPN",
+      "description": "This folder holds the local data and settings of the Mullvad VPN app. Only Mullvad VPN and its privileged helper may open it.",
+      "mitre": [
+        "T1552.004",
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/Mullvad VPN"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"CKG9MXH72F:net.mullvad.vpn\",\n            \"CKG9MXH72F:net.mullvad.vpn.helper\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"CKG9MXH72F:net.mullvad.vpn\",\n        \"CKG9MXH72F:net.mullvad.vpn.helper\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Mullvad VPN opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Mullvad VPN/gui_settings.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Mullvad VPN.app/Contents/MacOS/Mullvad VPN",
+            "teamID": "CKG9MXH72F",
+            "signingID": "net.mullvad.vpn"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Mullvad VPN/gui_settings.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Mullvad VPN/gui_settings.json",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Mullvad VPN/gui_settings.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Mullvad VPN/gui_settings.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

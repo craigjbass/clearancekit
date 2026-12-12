@@ -1,0 +1,448 @@
+{
+  "schemaVersion": 1,
+  "id": "safari-data-protection",
+  "appName": "Safari",
+  "appBundlePath": "/Applications/Safari.app",
+  "description": "Prevents other processes from reading Safari's cookies, history, and stored credentials. Only Safari itself may open files in its data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "A1B2C3D4-0001-0001-0001-000000000001",
+      "title": "/Users/*/Library/Safari",
+      "description": "This folder holds Safari's browsing history, bookmarks, and website data. Only Safari, its helpers, and the Passwords app may open it.",
+      "mitre": [
+        "T1217"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Safari"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.Safari\",\n            \"apple:com.apple.Safari.History\",\n            \"apple:com.apple.Safari.SandboxBroker\",\n            \"apple:com.apple.SafariBookmarksSyncAgent\",\n            \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n            \"apple:com.apple.SafariPlatformSupport.Helper\",\n            \"apple:com.apple.Safari.PasswordBreachAgent\",\n            \"apple:com.apple.Safari.CacheDeleteExtension\",\n            \"apple:com.apple.AuthenticationServices.Helper\",\n            \"apple:com.apple.UserEventAgent\",\n            \"apple:com.apple.SafariNotificationAgent\",\n            \"apple:com.apple.Passwords\",\n            \"apple:com.apple.Passwords.MenuBarExtra\",\n            \"apple:com.apple.Safari.SafariWidgetExtension\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.Safari\",\n        \"apple:com.apple.Safari.History\",\n        \"apple:com.apple.Safari.SandboxBroker\",\n        \"apple:com.apple.SafariBookmarksSyncAgent\",\n        \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n        \"apple:com.apple.SafariPlatformSupport.Helper\",\n        \"apple:com.apple.Safari.PasswordBreachAgent\",\n        \"apple:com.apple.Safari.CacheDeleteExtension\",\n        \"apple:com.apple.AuthenticationServices.Helper\",\n        \"apple:com.apple.UserEventAgent\",\n        \"apple:com.apple.SafariNotificationAgent\",\n        \"apple:com.apple.Passwords\",\n        \"apple:com.apple.Passwords.MenuBarExtra\",\n        \"apple:com.apple.Safari.SafariWidgetExtension\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Safari opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Safari/History.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Safari/History.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Safari/History.db",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Safari",
+          "event": {
+            "path": "/Users/alice/Library/Safari/History.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Safari/History.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Safari/History.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "A1B2C3D4-0001-0001-0001-000000000002",
+      "title": "/Users/*/Library/Containers/com.apple.Safari",
+      "description": "The Safari container holds Safari's cookies, cache, and website data. Only Safari, its helpers, the Passwords app, and the Apple services that make previews and screenshots and sync settings may open it.",
+      "mitre": [
+        "T1539",
+        "T1217"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Containers/com.apple.Safari"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.Safari\",\n            \"apple:com.apple.Safari.History\",\n            \"apple:com.apple.Safari.SandboxBroker\",\n            \"apple:com.apple.SafariBookmarksSyncAgent\",\n            \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n            \"apple:com.apple.SafariPlatformSupport.Helper\",\n            \"apple:com.apple.Safari.PasswordBreachAgent\",\n            \"apple:com.apple.Safari.CacheDeleteExtension\",\n            \"apple:com.apple.AuthenticationServices.Helper\",\n            \"apple:com.apple.Passwords\",\n            \"apple:com.apple.Passwords.MenuBarExtra\",\n            \"apple:com.apple.quicklook.ThumbnailsAgent\",\n            \"apple:com.apple.quicklook.thumbnail.TextExtension\",\n            \"apple:com.apple.SafariServices\",\n            \"apple:com.apple.syncdefaultsd\",\n            \"apple:com.apple.screencaptureui\",\n            \"apple:com.apple.Safari.SafariLinkExtension\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.Safari\",\n        \"apple:com.apple.Safari.History\",\n        \"apple:com.apple.Safari.SandboxBroker\",\n        \"apple:com.apple.SafariBookmarksSyncAgent\",\n        \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n        \"apple:com.apple.SafariPlatformSupport.Helper\",\n        \"apple:com.apple.Safari.PasswordBreachAgent\",\n        \"apple:com.apple.Safari.CacheDeleteExtension\",\n        \"apple:com.apple.AuthenticationServices.Helper\",\n        \"apple:com.apple.Passwords\",\n        \"apple:com.apple.Passwords.MenuBarExtra\",\n        \"apple:com.apple.quicklook.ThumbnailsAgent\",\n        \"apple:com.apple.quicklook.thumbnail.TextExtension\",\n        \"apple:com.apple.SafariServices\",\n        \"apple:com.apple.syncdefaultsd\",\n        \"apple:com.apple.screencaptureui\",\n        \"apple:com.apple.Safari.SafariLinkExtension\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Safari opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Safari",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "A1B2C3D4-0001-0001-0001-000000000003",
+      "title": "/Users/*/Library/Group Containers/group.com.apple.safari",
+      "description": "The Safari group container holds data that Safari shares with its extensions and helpers. Only Safari and its helpers may open it.",
+      "mitre": [
+        "T1217"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Group Containers/group.com.apple.safari"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.Safari\",\n            \"apple:com.apple.Safari.History\",\n            \"apple:com.apple.Safari.SandboxBroker\",\n            \"apple:com.apple.SafariBookmarksSyncAgent\",\n            \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n            \"apple:com.apple.SafariPlatformSupport.Helper\",\n            \"apple:com.apple.Safari.PasswordBreachAgent\",\n            \"apple:com.apple.Safari.CacheDeleteExtension\",\n            \"apple:com.apple.AuthenticationServices.Helper\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.Safari\",\n        \"apple:com.apple.Safari.History\",\n        \"apple:com.apple.Safari.SandboxBroker\",\n        \"apple:com.apple.SafariBookmarksSyncAgent\",\n        \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n        \"apple:com.apple.SafariPlatformSupport.Helper\",\n        \"apple:com.apple.Safari.PasswordBreachAgent\",\n        \"apple:com.apple.Safari.CacheDeleteExtension\",\n        \"apple:com.apple.AuthenticationServices.Helper\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Safari opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.safari/Library/Preferences/group.com.apple.safari.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.safari/Library/Preferences/group.com.apple.safari.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.safari/Library/Preferences/group.com.apple.safari.plist",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Safari",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.safari/Library/Preferences/group.com.apple.safari.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.safari/Library/Preferences/group.com.apple.safari.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.safari/Library/Preferences/group.com.apple.safari.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "B0267342-C6B1-4348-8412-C188DF765752",
+      "title": "/Users/*/Library/Cookies/Cookies.binarycookies",
+      "description": "This file holds the web session cookies of Safari and of apps that use WebKit. Only Safari, its helpers, and the Passwords app may open it.",
+      "mitre": [
+        "T1539"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Cookies/Cookies.binarycookies"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.Safari\",\n            \"apple:com.apple.Safari.History\",\n            \"apple:com.apple.Safari.SandboxBroker\",\n            \"apple:com.apple.SafariBookmarksSyncAgent\",\n            \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n            \"apple:com.apple.SafariPlatformSupport.Helper\",\n            \"apple:com.apple.Safari.PasswordBreachAgent\",\n            \"apple:com.apple.Safari.CacheDeleteExtension\",\n            \"apple:com.apple.AuthenticationServices.Helper\",\n            \"apple:com.apple.Passwords\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.Safari\",\n        \"apple:com.apple.Safari.History\",\n        \"apple:com.apple.Safari.SandboxBroker\",\n        \"apple:com.apple.SafariBookmarksSyncAgent\",\n        \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\",\n        \"apple:com.apple.SafariPlatformSupport.Helper\",\n        \"apple:com.apple.Safari.PasswordBreachAgent\",\n        \"apple:com.apple.Safari.CacheDeleteExtension\",\n        \"apple:com.apple.AuthenticationServices.Helper\",\n        \"apple:com.apple.Passwords\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Safari opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Cookies/Cookies.binarycookies",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Safari",
+          "event": {
+            "path": "/Users/alice/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/Applications/Safari.app/Contents/MacOS/Safari",
+            "teamID": "apple",
+            "signingID": "com.apple.Safari"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Cookies/Cookies.binarycookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

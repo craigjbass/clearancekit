@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "id": "firefox-data-protection",
+  "appName": "Firefox",
+  "appBundlePath": "/Applications/Firefox.app",
+  "description": "Prevents other processes from reading Firefox's cookies, history, and profile data. Only Firefox and its helpers may open files in its data directories.",
+  "symbolName": null,
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "640EEB1F-E28A-464B-961C-82D21CD9BD22",
+      "title": "/Users/*/Library/Application Support/Firefox",
+      "description": "This folder holds your Firefox profiles: cookies, saved passwords, and browsing history. Only Firefox, its updater, its crash reporter, and its plug-in container may open it.",
+      "mitre": [
+        "T1539",
+        "T1555.003",
+        "T1217"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/Firefox"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"43AQ936H96:org.mozilla.firefox\",\n            \"43AQ936H96:org.mozilla.updater\",\n            \"43AQ936H96:org.mozilla.crashreporter\",\n            \"43AQ936H96:org.mozilla.plugincontainer\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"43AQ936H96:org.mozilla.firefox\",\n        \"43AQ936H96:org.mozilla.updater\",\n        \"43AQ936H96:org.mozilla.crashreporter\",\n        \"43AQ936H96:org.mozilla.plugincontainer\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Firefox opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Firefox/Profiles/abcd1234.default-release/logins.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Firefox.app/Contents/MacOS/firefox",
+            "teamID": "43AQ936H96",
+            "signingID": "org.mozilla.firefox"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Firefox/Profiles/abcd1234.default-release/logins.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Firefox/Profiles/abcd1234.default-release/logins.json",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Firefox/Profiles/abcd1234.default-release/logins.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Firefox/Profiles/abcd1234.default-release/logins.json",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "8472F3F9-521D-48F2-9E0F-171B1FD8CF54",
+      "title": "/Users/*/Library/Caches/Firefox",
+      "description": "This folder holds Firefox's web cache, which shows the sites that you visit. Only Firefox, its updater, its crash reporter, and its plug-in container may open it.",
+      "mitre": [
+        "T1217"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Caches/Firefox"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"43AQ936H96:org.mozilla.firefox\",\n            \"43AQ936H96:org.mozilla.updater\",\n            \"43AQ936H96:org.mozilla.crashreporter\",\n            \"43AQ936H96:org.mozilla.plugincontainer\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"43AQ936H96:org.mozilla.firefox\",\n        \"43AQ936H96:org.mozilla.updater\",\n        \"43AQ936H96:org.mozilla.crashreporter\",\n        \"43AQ936H96:org.mozilla.plugincontainer\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Firefox opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Firefox/Profiles/abcd1234.default-release/cache2/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Firefox.app/Contents/MacOS/firefox",
+            "teamID": "43AQ936H96",
+            "signingID": "org.mozilla.firefox"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Firefox/Profiles/abcd1234.default-release/cache2/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Firefox/Profiles/abcd1234.default-release/cache2/index",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Firefox/Profiles/abcd1234.default-release/cache2/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/Firefox/Profiles/abcd1234.default-release/cache2/index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

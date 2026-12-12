@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 1,
+  "id": "mail-data-protection",
+  "appName": "Mail",
+  "appBundlePath": "/System/Applications/Mail.app",
+  "description": "Prevents other processes from reading your Mail store, attachments, and account data. Only Mail and its sync agents may open files in the Mail data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "A1B2C3D4-0003-0001-0001-000000000001",
+      "title": "/Users/*/Library/Mail",
+      "description": "This folder holds your local copy of every mail message and attachment. Only Mail, its sync agents, and the Apple services that index and suggest content may open it.",
+      "mitre": [
+        "T1114.001"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Mail"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.mail\",\n            \"apple:com.apple.email.maild\",\n            \"apple:com.apple.MailCacheDelete\",\n            \"apple:com.apple.MailServiceAgent\",\n            \"apple:com.apple.MailTrafficAgent\",\n            \"apple:com.apple.mail.XPCHelper\",\n            \"apple:com.apple.exchange.exchangesyncd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.IMCore\",\n            \"apple:com.apple.textunderstandingd\",\n            \"apple:com.apple.mds_stores\",\n            \"apple:com.apple.Spotlight\",\n            \"apple:com.apple.mail.SpotlightIndexExtension\",\n            \"apple:com.apple.suggestd\",\n            \"apple:com.apple.campo\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.mail\",\n        \"apple:com.apple.email.maild\",\n        \"apple:com.apple.MailCacheDelete\",\n        \"apple:com.apple.MailServiceAgent\",\n        \"apple:com.apple.MailTrafficAgent\",\n        \"apple:com.apple.mail.XPCHelper\",\n        \"apple:com.apple.exchange.exchangesyncd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.IMCore\",\n        \"apple:com.apple.textunderstandingd\",\n        \"apple:com.apple.mds_stores\",\n        \"apple:com.apple.Spotlight\",\n        \"apple:com.apple.mail.SpotlightIndexExtension\",\n        \"apple:com.apple.suggestd\",\n        \"apple:com.apple.campo\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Mail opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Mail/V10/MailData/Envelope Index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Mail.app/Contents/MacOS/Mail",
+            "teamID": "apple",
+            "signingID": "com.apple.mail"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Mail/V10/MailData/Envelope Index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Mail/V10/MailData/Envelope Index",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Mail",
+          "event": {
+            "path": "/Users/alice/Library/Mail/V10/MailData/Envelope Index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Mail.app/Contents/MacOS/Mail",
+            "teamID": "apple",
+            "signingID": "com.apple.mail"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Mail/V10/MailData/Envelope Index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Mail/V10/MailData/Envelope Index",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "A1B2C3D4-0003-0001-0001-000000000002",
+      "title": "/Users/*/Library/Containers/com.apple.mail",
+      "description": "The Mail container holds downloaded attachments and Mail settings. Only Mail, its sync agents, and the Apple services that make previews may open it.",
+      "mitre": [
+        "T1114.001"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Containers/com.apple.mail"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.mail\",\n            \"apple:com.apple.email.maild\",\n            \"apple:com.apple.MailCacheDelete\",\n            \"apple:com.apple.MailServiceAgent\",\n            \"apple:com.apple.MailTrafficAgent\",\n            \"apple:com.apple.mail.XPCHelper\",\n            \"apple:com.apple.exchange.exchangesyncd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.IMCore\",\n            \"apple:com.apple.textunderstandingd\",\n            \"apple:com.apple.syncdefaultsd\",\n            \"apple:com.apple.quicklook.ThumbnailsAgent\",\n            \"apple:com.apple.quicklook.thumbnail.ImageExtension\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.mail\",\n        \"apple:com.apple.email.maild\",\n        \"apple:com.apple.MailCacheDelete\",\n        \"apple:com.apple.MailServiceAgent\",\n        \"apple:com.apple.MailTrafficAgent\",\n        \"apple:com.apple.mail.XPCHelper\",\n        \"apple:com.apple.exchange.exchangesyncd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.IMCore\",\n        \"apple:com.apple.textunderstandingd\",\n        \"apple:com.apple.syncdefaultsd\",\n        \"apple:com.apple.quicklook.ThumbnailsAgent\",\n        \"apple:com.apple.quicklook.thumbnail.ImageExtension\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Mail opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/attachment.pdf",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Mail.app/Contents/MacOS/Mail",
+            "teamID": "apple",
+            "signingID": "com.apple.mail"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/attachment.pdf",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/attachment.pdf",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Mail",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/attachment.pdf",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Mail.app/Contents/MacOS/Mail",
+            "teamID": "apple",
+            "signingID": "com.apple.mail"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/attachment.pdf",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/attachment.pdf",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "A1B2C3D4-0003-0001-0001-000000000003",
+      "title": "/Users/*/Library/Group Containers/group.com.apple.mail.shared",
+      "description": "The Mail group container holds data that Mail shares with its agents and extensions. Only Mail and its sync agents may open it.",
+      "mitre": [
+        "T1114.001"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Group Containers/group.com.apple.mail.shared"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.mail\",\n            \"apple:com.apple.email.maild\",\n            \"apple:com.apple.MailCacheDelete\",\n            \"apple:com.apple.MailServiceAgent\",\n            \"apple:com.apple.MailTrafficAgent\",\n            \"apple:com.apple.mail.XPCHelper\",\n            \"apple:com.apple.exchange.exchangesyncd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.IMCore\",\n            \"apple:com.apple.textunderstandingd\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.mail\",\n        \"apple:com.apple.email.maild\",\n        \"apple:com.apple.MailCacheDelete\",\n        \"apple:com.apple.MailServiceAgent\",\n        \"apple:com.apple.MailTrafficAgent\",\n        \"apple:com.apple.mail.XPCHelper\",\n        \"apple:com.apple.exchange.exchangesyncd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.IMCore\",\n        \"apple:com.apple.textunderstandingd\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Mail opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.mail.shared/Library/Preferences/group.com.apple.mail.shared.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Applications/Mail.app/Contents/MacOS/Mail",
+            "teamID": "apple",
+            "signingID": "com.apple.mail"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.mail.shared/Library/Preferences/group.com.apple.mail.shared.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.mail.shared/Library/Preferences/group.com.apple.mail.shared.plist",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service opens the file for Mail",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.mail.shared/Library/Preferences/group.com.apple.mail.shared.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/System/Applications/Mail.app/Contents/MacOS/Mail",
+            "teamID": "apple",
+            "signingID": "com.apple.mail"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.mail.shared/Library/Preferences/group.com.apple.mail.shared.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Group Containers/group.com.apple.mail.shared/Library/Preferences/group.com.apple.mail.shared.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

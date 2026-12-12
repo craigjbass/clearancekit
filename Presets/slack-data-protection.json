@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "id": "slack-data-protection",
+  "appName": "Slack",
+  "appBundlePath": "/Applications/Slack.app",
+  "description": "Prevents other processes from reading Slack's local data and cache. Only Slack and its helpers may open files in its data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "AEB805E5-F1F5-4717-B0E5-42FA599FCDB6",
+      "title": "/Users/*/Library/Application Support/Slack",
+      "description": "This folder holds Slack's local storage and the cookies that keep you signed in to your workspaces. Only Slack and its helpers may open it.",
+      "mitre": [
+        "T1005",
+        "T1539"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/Slack"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"BQR82RBBHL:com.tinyspeck.slackmacgap\",\n            \"BQR82RBBHL:com.tinyspeck.slackmacgap.helper\",\n            \"BQR82RBBHL:chrome_crashpad_handler\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"BQR82RBBHL:com.tinyspeck.slackmacgap\",\n        \"BQR82RBBHL:com.tinyspeck.slackmacgap.helper\",\n        \"BQR82RBBHL:chrome_crashpad_handler\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Slack opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Slack/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Slack.app/Contents/MacOS/Slack",
+            "teamID": "BQR82RBBHL",
+            "signingID": "com.tinyspeck.slackmacgap"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Slack/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Slack/Cookies",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Slack/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/Slack/Cookies",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "4B6583B8-A7A0-4C7B-A3F2-7B6AB1D4DD7B",
+      "title": "/Users/*/Library/Caches/com.tinyspeck.slackmacgap",
+      "description": "This folder holds Slack's cache. Only the Slack app may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Caches/com.tinyspeck.slackmacgap"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"BQR82RBBHL:com.tinyspeck.slackmacgap\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"BQR82RBBHL:com.tinyspeck.slackmacgap\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Slack opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.tinyspeck.slackmacgap/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Slack.app/Contents/MacOS/Slack",
+            "teamID": "BQR82RBBHL",
+            "signingID": "com.tinyspeck.slackmacgap"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.tinyspeck.slackmacgap/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.tinyspeck.slackmacgap/Cache.db",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.tinyspeck.slackmacgap/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.tinyspeck.slackmacgap/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

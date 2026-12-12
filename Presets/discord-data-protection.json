@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "id": "discord-data-protection",
+  "appName": "Discord",
+  "appBundlePath": "/Applications/Discord.app",
+  "description": "Prevents other processes from reading Discord's local data and cache. Only Discord and its helpers may open files in its data directories.",
+  "symbolName": null,
+  "isExperimental": false,
+  "rules": [
+    {
+      "id": "5E43F67E-2DB2-40EF-9AF8-E542193CECFC",
+      "title": "/Users/*/Library/Application Support/discord",
+      "description": "This folder holds Discord's local storage, cookies, and the session token of your account. Only Discord, its helpers, and its updater may open it.",
+      "mitre": [
+        "T1005",
+        "T1539"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Application Support/discord"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"53Q6R32WPB:com.hnc.Discord\",\n            \"53Q6R32WPB:com.hnc.Discord.helper\",\n            \"53Q6R32WPB:com.hnc.Discord.helper.Renderer\",\n            \"53Q6R32WPB:chrome_crashpad_handler\",\n            \"53Q6R32WPB:ShipIt\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"53Q6R32WPB:com.hnc.Discord\",\n        \"53Q6R32WPB:com.hnc.Discord.helper\",\n        \"53Q6R32WPB:com.hnc.Discord.helper.Renderer\",\n        \"53Q6R32WPB:chrome_crashpad_handler\",\n        \"53Q6R32WPB:ShipIt\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Discord opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/discord/Local Storage/leveldb/000003.log",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Discord.app/Contents/MacOS/Discord",
+            "teamID": "53Q6R32WPB",
+            "signingID": "com.hnc.Discord"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/discord/Local Storage/leveldb/000003.log",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/discord/Local Storage/leveldb/000003.log",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/discord/Local Storage/leveldb/000003.log",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Application Support/discord/Local Storage/leveldb/000003.log",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "74F63DEF-A0A2-4C4A-AC7B-A5B47ADAA88A",
+      "title": "/Users/*/Library/Caches/com.hnc.Discord",
+      "description": "This folder holds Discord's cache. Only the Discord app may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Caches/com.hnc.Discord"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"53Q6R32WPB:com.hnc.Discord\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"53Q6R32WPB:com.hnc.Discord\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Discord opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Discord.app/Contents/MacOS/Discord",
+            "teamID": "53Q6R32WPB",
+            "signingID": "com.hnc.Discord"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord/Cache.db",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord/Cache.db",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "A181F1A5-B68C-4E0F-827F-61155A15CE98",
+      "title": "/Users/*/Library/Caches/com.hnc.Discord.ShipIt",
+      "description": "This folder holds the Discord updates that the ShipIt updater downloads and installs. Only Discord, ShipIt, and the Apple tools that ShipIt uses to copy files may open it.",
+      "mitre": [
+        "T1005"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Caches/com.hnc.Discord.ShipIt"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"53Q6R32WPB:com.hnc.Discord\",\n            \"apple:com.apple.ditto\",\n            \"apple:com.apple.xpc.proxy\",\n            \"53Q6R32WPB:ShipIt\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"53Q6R32WPB:com.hnc.Discord\",\n        \"apple:com.apple.ditto\",\n        \"apple:com.apple.xpc.proxy\",\n        \"53Q6R32WPB:ShipIt\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "Discord opens the file",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord.ShipIt/ShipItState.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Discord.app/Contents/MacOS/Discord",
+            "teamID": "53Q6R32WPB",
+            "signingID": "com.hnc.Discord"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord.ShipIt/ShipItState.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord.ShipIt/ShipItState.plist",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord.ShipIt/ShipItState.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied",
+          "event": {
+            "path": "/Users/alice/Library/Caches/com.hnc.Discord.ShipIt/ShipItState.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}
