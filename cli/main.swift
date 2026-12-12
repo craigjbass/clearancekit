@@ -1,18 +1,21 @@
 import Foundation
 
 struct LocalCLIFileSystem: CLIFileSystem {
-    func read(_ path: String) throws -> String {
-        try String(contentsOfFile: path, encoding: .utf8)
+    func read(_ path: String) throws -> Data {
+        try Data(contentsOf: URL(fileURLWithPath: path))
     }
 
     func list(_ directory: String) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: directory)
     }
 
-    // Xcode reruns every step that reads the output when the file changes, so an equal file is left as it is.
+    // Xcode reruns every step that reads the output when the file changes, so equal bytes are left as they are.
+    // An output that is absent or cannot be read counts as changed, and the write reports any real fault.
     func writeIfChanged(_ text: String, to path: String) throws {
-        if FileManager.default.fileExists(atPath: path), try read(path) == text { return }
-        try text.write(toFile: path, atomically: true, encoding: .utf8)
+        let contents = Data(text.utf8)
+        let present = try? Data(contentsOf: URL(fileURLWithPath: path))
+        guard present != contents else { return }
+        try contents.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 }
 

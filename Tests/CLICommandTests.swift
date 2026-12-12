@@ -5,7 +5,6 @@ import Testing
 struct CLICommandTests {
     private enum Fixture {
         static let safariRuleID = "55EAE72A-A7CB-4CEC-BCA0-04AC4848C231"
-        static let notesRuleID = "8B880F62-0EB1-425E-B922-CA47A35E5AAD"
         static let previousRuleID = "AE45FA48-FC91-411B-A270-A9E1CA61E4E8"
 
         static let usage = """
@@ -49,9 +48,12 @@ struct CLICommandTests {
             """
         }
 
-        static let notesPreset = preset(id: "notes", rules: [rule(id: notesRuleID)])
-        static let order = "[\"safari\", \"notes\"]\n"
-        static let previous = "[\n  \(rule(id: previousRuleID))\n]\n"
+        static let order = "[\"safari\"]\n"
+        static func previousRule(id: String = previousRuleID) -> String {
+            #"{"id": "\#(id)", "title": "Old Safari rule", "applies": {"path": "/Users/*/Library/Safari"}, "evaluate": "DENY"}"#
+        }
+        static let previous = "[\n  \(previousRule())\n]\n"
+        static let notUTF8 = Data([0x7B, 0xFF, 0x7D])
 
         static let generateArguments = [
             "generate-presets",
@@ -60,15 +62,21 @@ struct CLICommandTests {
             "--output", "Build/PresetCatalog.generated.swift"
         ]
 
-        static func presetFolder(previous: String = previous, safari: String = preset()) -> FakeCLIFileSystem {
-            FakeCLIFileSystem(
-                files: [
-                    "Presets/safari.json": safari,
-                    "Presets/notes.json": notesPreset,
-                    "Presets/order.json": order,
-                    "Presets/previous/translated-v1.json": previous
-                ],
-                directories: ["Presets": ["notes.json", "order.json", "previous", "safari.json"]]
+        static func presetFolder(
+            previous: String = previous,
+            safari: Data = Data(preset().utf8),
+            includingOrder: Bool = true,
+            unwritablePaths: Set<String> = []
+        ) -> FakeCLIFileSystem {
+            var files = [
+                "Presets/safari.json": safari,
+                "Presets/previous/translated-v1.json": Data(previous.utf8)
+            ]
+            if includingOrder { files["Presets/order.json"] = Data(order.utf8) }
+            return FakeCLIFileSystem(
+                contents: files,
+                directories: ["Presets": ["order.json", "previous", "safari.json"]],
+                unwritablePaths: unwritablePaths
             )
         }
     }
@@ -77,20 +85,34 @@ struct CLICommandTests {
         var errorDescription: String? { "no such file" }
     }
 
+    private struct FakeWriteError: LocalizedError {
+        var errorDescription: String? { "permission denied" }
+    }
+
     // Like the real file system, a write of the same text leaves the file untouched and records no write.
     private final class FakeCLIFileSystem: CLIFileSystem {
-        private(set) var files: [String: String]
+        private(set) var contents: [String: Data]
         private let directories: [String: [String]]
+        private let unwritablePaths: Set<String>
         private(set) var writtenPaths: [String] = []
 
-        init(files: [String: String], directories: [String: [String]] = [:]) {
-            self.files = files
+        init(contents: [String: Data], directories: [String: [String]] = [:], unwritablePaths: Set<String> = []) {
+            self.contents = contents
             self.directories = directories
+            self.unwritablePaths = unwritablePaths
         }
 
-        func read(_ path: String) throws -> String {
-            guard let text = files[path] else { throw FakeReadError() }
-            return text
+        convenience init(files: [String: String]) {
+            self.init(contents: files.mapValues { Data($0.utf8) })
+        }
+
+        func text(at path: String) -> String? {
+            contents[path].flatMap { String(data: $0, encoding: .utf8) }
+        }
+
+        func read(_ path: String) throws -> Data {
+            guard let data = contents[path] else { throw FakeReadError() }
+            return data
         }
 
         func list(_ directory: String) throws -> [String] {
@@ -99,8 +121,10 @@ struct CLICommandTests {
         }
 
         func writeIfChanged(_ text: String, to path: String) throws {
-            guard files[path] != text else { return }
-            files[path] = text
+            guard !unwritablePaths.contains(path) else { throw FakeWriteError() }
+            let data = Data(text.utf8)
+            guard contents[path] != data else { return }
+            contents[path] = data
             writtenPaths.append(path)
         }
     }
@@ -198,20 +222,19 @@ struct CLICommandTests {
     }
 
     @Test("generate-presets writes the writer source and exits 0")
-    func generatePresetsWritesWriterSource() throws {
+    func generatePresetsWritesWriterSource() {
         let fileSystem = Fixture.presetFolder()
-        let expectedSource = try Self.expectedWriterSource()
 
         let result = CLICommand.run(arguments: Fixture.generateArguments, fileSystem: fileSystem)
 
         #expect(result == CLIResult(exitCode: 0, standardOutput: "", standardError: ""))
         #expect(fileSystem.writtenPaths == ["Build/PresetCatalog.generated.swift"])
-        #expect(fileSystem.files["Build/PresetCatalog.generated.swift"] == expectedSource)
+        #expect(fileSystem.text(at: "Build/PresetCatalog.generated.swift") == Self.expectedGeneratedSource)
     }
 
     @Test("generate-presets with a fault writes nothing and exits 1")
     func generatePresetsWithFaultWritesNothing() {
-        let fileSystem = Fixture.presetFolder(safari: Fixture.preset(rules: [Fixture.rule(), Fixture.rule()]))
+        let fileSystem = Fixture.presetFolder(safari: Data(Fixture.preset(rules: [Fixture.rule(), Fixture.rule()]).utf8))
 
         let result = CLICommand.run(arguments: Fixture.generateArguments, fileSystem: fileSystem)
 
@@ -225,7 +248,7 @@ struct CLICommandTests {
 
     @Test("generate-presets with a duplicate UUID in the previous file writes nothing and exits 1")
     func generatePresetsWithDuplicatePreviousUUIDWritesNothing() {
-        let duplicatePrevious = "[\n  \(Fixture.rule(id: Fixture.previousRuleID)),\n  \(Fixture.rule(id: Fixture.previousRuleID))\n]\n"
+        let duplicatePrevious = "[\n  \(Fixture.previousRule()),\n  \(Fixture.previousRule())\n]\n"
         let fileSystem = Fixture.presetFolder(previous: duplicatePrevious)
 
         let result = CLICommand.run(arguments: Fixture.generateArguments, fileSystem: fileSystem)
@@ -249,6 +272,69 @@ struct CLICommandTests {
         #expect(fileSystem.writtenPaths == [])
     }
 
+    @Test("validate of a file that is not UTF-8 exits 1")
+    func validateOfNonUTF8FileExitsOne() {
+        let fileSystem = FakeCLIFileSystem(contents: ["rules/latin1.json": Fixture.notUTF8])
+
+        let result = CLICommand.run(arguments: ["validate", "rules/latin1.json"], fileSystem: fileSystem)
+
+        #expect(result == CLIResult(exitCode: 1, standardOutput: "", standardError: "rules/latin1.json:1: error: the file is not UTF-8 text.\n"))
+    }
+
+    @Test("validate exits 2 when one file is unreadable and another fails")
+    func validateExitsTwoWhenUnreadableAndFailed() {
+        let fileSystem = FakeCLIFileSystem(contents: ["rules/latin1.json": Fixture.notUTF8])
+
+        let result = CLICommand.run(arguments: ["validate", "rules/latin1.json", "rules/missing.json"], fileSystem: fileSystem)
+
+        #expect(result == CLIResult(
+            exitCode: 2,
+            standardOutput: "",
+            standardError: "rules/latin1.json:1: error: the file is not UTF-8 text.\nerror: cannot read rules/missing.json: no such file\n"
+        ))
+    }
+
+    @Test("generate-presets with a preset file that is not UTF-8 writes nothing and exits 1")
+    func generatePresetsWithNonUTF8PresetWritesNothing() {
+        let fileSystem = Fixture.presetFolder(safari: Fixture.notUTF8)
+
+        let result = CLICommand.run(arguments: Fixture.generateArguments, fileSystem: fileSystem)
+
+        #expect(result == CLIResult(exitCode: 1, standardOutput: "", standardError: "Presets/safari.json:1: error: the file is not UTF-8 text.\n"))
+        #expect(fileSystem.writtenPaths == [])
+    }
+
+    @Test("generate-presets with an unreadable presets folder exits 2")
+    func generatePresetsWithUnreadablePresetsFolderExitsTwo() {
+        let fileSystem = Fixture.presetFolder()
+
+        let arguments = ["generate-presets", "--presets", "Missing", "--previous", "Presets/previous/translated-v1.json", "--output", "Build/PresetCatalog.generated.swift"]
+        let result = CLICommand.run(arguments: arguments, fileSystem: fileSystem)
+
+        #expect(result == CLIResult(exitCode: 2, standardOutput: "", standardError: "error: cannot read Missing: no such file\n"))
+        #expect(fileSystem.writtenPaths == [])
+    }
+
+    @Test("generate-presets with a missing order.json exits 2")
+    func generatePresetsWithMissingOrderExitsTwo() {
+        let fileSystem = Fixture.presetFolder(includingOrder: false)
+
+        let result = CLICommand.run(arguments: Fixture.generateArguments, fileSystem: fileSystem)
+
+        #expect(result == CLIResult(exitCode: 2, standardOutput: "", standardError: "error: cannot read Presets/order.json: no such file\n"))
+        #expect(fileSystem.writtenPaths == [])
+    }
+
+    @Test("generate-presets with a write failure exits 2")
+    func generatePresetsWithWriteFailureExitsTwo() {
+        let fileSystem = Fixture.presetFolder(unwritablePaths: ["Build/PresetCatalog.generated.swift"])
+
+        let result = CLICommand.run(arguments: Fixture.generateArguments, fileSystem: fileSystem)
+
+        #expect(result == CLIResult(exitCode: 2, standardOutput: "", standardError: "error: cannot write Build/PresetCatalog.generated.swift: permission denied\n"))
+        #expect(fileSystem.writtenPaths == [])
+    }
+
     @Test("generate-presets does not write when the content is the same")
     func generatePresetsDoesNotWriteSameContent() {
         let fileSystem = Fixture.presetFolder()
@@ -261,24 +347,65 @@ struct CLICommandTests {
         #expect(fileSystem.writtenPaths == ["Build/PresetCatalog.generated.swift"])
     }
 
-    private static func expectedWriterSource() throws -> String {
-        let catalog = PresetCatalogValidator.validate(
-            presets: [
-                PresetSourceFile(path: "Presets/notes.json", text: Fixture.notesPreset),
-                PresetSourceFile(path: "Presets/safari.json", text: Fixture.preset())
-            ],
-            order: PresetSourceFile(path: "Presets/order.json", text: Fixture.order)
-        )
-        let previous = PresetCatalogValidator.validatePrevious(
-            PresetSourceFile(path: "Presets/previous/translated-v1.json", text: Fixture.previous)
-        )
-        guard case .valid(let presets) = catalog, case .valid(let previousRules) = previous else {
-            throw ExpectedSourceFault()
-        }
-        #expect(presets.map(\.id) == ["safari", "notes"])
-        #expect(previousRules.map(\.id) == [UUID(uuidString: Fixture.previousRuleID)!])
-        return PresetCatalogSwiftWriter.source(catalog: presets, previous: previousRules)
-    }
+    private static let expectedGeneratedSource = """
+        // Generated by clearancekit-cli generate-presets. Do not edit.
 
-    private struct ExpectedSourceFault: Error {}
+        import Foundation
+
+        let builtInPresetCatalog: [PresetDefinition] = [
+            PresetDefinition(
+                id: "safari",
+                appName: "Safari",
+                appBundlePath: "/Applications/Safari.app",
+                description: "Protects Safari data.",
+                symbolName: nil,
+                isExperimental: false,
+                rules: [
+                    CELRuleDefinition(
+                        id: UUID(uuidString: "55EAE72A-A7CB-4CEC-BCA0-04AC4848C231")!,
+                        title: "Protect Safari data",
+                        ruleDescription: "Only Safari reads its data.",
+                        mitreTechniqueIDs: [MITRETechniqueID("T1555")!],
+                        appliesPath: "/Users/*/Library/Safari",
+                        appliesCondition: nil,
+                        evaluation: "process.signature in ['apple:com.apple.Safari'] ? ALLOW : DENY",
+                        authorizationSessionDuration: 300.0,
+                        doubleStarParentMatching: .allNestedDirectories,
+                        tests: [
+                            CELRuleTestCase(
+                                name: "cat is denied",
+                                event: CELRuleTestEvent(path: "/Users/a/Library/Safari/History.db", access: .read, operation: .open),
+                                process: CELRuleTestProcess(path: "/bin/cat", teamID: "apple", signingID: "com.apple.cat", ancestors: []),
+                                responsible: nil,
+                                expected: .deny
+                            ),
+                            CELRuleTestCase(
+                                name: "Safari is allowed",
+                                event: CELRuleTestEvent(path: "/Users/a/Library/Safari/History.db", access: .read, operation: .open),
+                                process: CELRuleTestProcess(path: "/Applications/Safari.app/Contents/MacOS/Safari", teamID: "apple", signingID: "com.apple.Safari", ancestors: []),
+                                responsible: nil,
+                                expected: .allow
+                            ),
+                        ]
+                    ),
+                ]
+            ),
+        ]
+
+        let previousPresetRuleDefinitions: [UUID: CELRuleDefinition] = [
+            UUID(uuidString: "AE45FA48-FC91-411B-A270-A9E1CA61E4E8")!: CELRuleDefinition(
+                id: UUID(uuidString: "AE45FA48-FC91-411B-A270-A9E1CA61E4E8")!,
+                title: "Old Safari rule",
+                ruleDescription: "",
+                mitreTechniqueIDs: [],
+                appliesPath: "/Users/*/Library/Safari",
+                appliesCondition: nil,
+                evaluation: "DENY",
+                authorizationSessionDuration: 300.0,
+                doubleStarParentMatching: .allNestedDirectories,
+                tests: []
+            ),
+        ]
+
+        """
 }

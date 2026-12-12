@@ -1,40 +1,60 @@
+import Foundation
+
 enum CLIValidateCommand {
-    private static let presetFileKey = "schemaVersion"
+    private enum FileOutcome {
+        case valid
+        case failed
+        case unreadable
+    }
 
     static func run(paths: [String], fileSystem: CLIFileSystem) -> CLIResult {
         guard !paths.isEmpty else { return CLIUsage.failure() }
         var standardOutput = ""
         var standardError = ""
-        var exitCode = CLIExitCode.valid
+        var outcomes: [FileOutcome] = []
         for path in paths {
-            let text: String
+            let contents: Data
             do {
-                text = try CLIInputOutputFault.attempt(.read, path: path) { try fileSystem.read(path) }
+                contents = try CLIInputOutputFault.attempt(.read, path: path) { try fileSystem.read(path) }
             } catch {
                 standardError += error.message
-                exitCode = CLIExitCode.usageOrInputOutputError
+                outcomes.append(.unreadable)
                 continue
             }
-            let findings = validate(PresetSourceFile(path: path, text: text))
+            let findings = findings(for: CLISourceFileDecoding.decode(contents, path: path))
             guard findings.isEmpty else {
                 standardError += findings.map { "\($0.formatted)\n" }.joined()
-                exitCode = max(exitCode, CLIExitCode.fileFailed)
+                outcomes.append(.failed)
                 continue
             }
             standardOutput += "\(path): valid.\n"
+            outcomes.append(.valid)
         }
-        return CLIResult(exitCode: exitCode, standardOutput: standardOutput, standardError: standardError)
+        return CLIResult(exitCode: exitCode(for: outcomes), standardOutput: standardOutput, standardError: standardError)
+    }
+
+    // An unreadable file is an I/O error, and an I/O error outranks a file that failed its checks.
+    private static func exitCode(for outcomes: [FileOutcome]) -> Int32 {
+        if outcomes.contains(.unreadable) { return CLIExitCode.usageOrInputOutputError }
+        if outcomes.contains(.failed) { return CLIExitCode.fileFailed }
+        return CLIExitCode.valid
+    }
+
+    private static func findings(for decoding: CLISourceFileDecoding) -> [PresetCatalogFinding] {
+        switch decoding {
+        case .notUTF8(let finding):
+            return [finding]
+        case .text(let file):
+            return validate(file)
+        }
     }
 
     private static func validate(_ file: PresetSourceFile) -> [PresetCatalogFinding] {
-        guard isPresetFile(file.text) else { return PresetCatalogValidator.validateRuleFile(file) }
-        return PresetCatalogValidator.validatePresetFile(file)
-    }
-
-    // Text that is not valid JSON goes to the rule check, which reports the syntax fault with its line.
-    private static func isPresetFile(_ text: String) -> Bool {
-        guard case .success(let parsed) = PresetJSONText.parse(text),
-              let object = parsed as? [String: Any] else { return false }
-        return object.keys.contains(presetFileKey)
+        switch CLIFileKind.of(file.text) {
+        case .ruleFile:
+            return PresetCatalogValidator.validateRuleFile(file)
+        case .presetFile:
+            return PresetCatalogValidator.validatePresetFile(file)
+        }
     }
 }
