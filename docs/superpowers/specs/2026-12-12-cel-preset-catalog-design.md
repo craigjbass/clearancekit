@@ -1,6 +1,6 @@
 # CEL preset catalog — design
 
-Status: Approved
+Status: Implemented
 Date: 2026-12-12
 Tracking: #208. Delivers the core of #216 (validator tool).
 
@@ -186,3 +186,16 @@ The tool needs the same decode, compile and test code as the app (#216 "one vali
 | Audio plug-ins | T1546 |
 | In-memory code | T1620 (Reflective Code Loading) |
 | Built-in: ClearanceKit policy storage | T1685 (Disable or Modify Tools; ATT&CK 20.1 revoked T1562.001 and replaced it with T1685) |
+
+## As built
+
+- MITRE: the appendix proposed T1562.001 for the storage rule. ATT&CK 20.1 revokes T1562.001. The storage rule maps to T1685 (Disable or Modify Tools), which is active.
+- Validator: `PresetCatalogValidator` and the JSON codec also reject an unknown key, a value of the wrong type, a duplicate key, and an `order.json` entry that is a duplicate or not a string. The text of the codec errors moved to `CELRuleJSONErrorText`, so the app and the tool use one validation path.
+- `validatePrevious` checks `Presets/previous/translated-v1.json`. The `generate-presets` command passes only valid rules to the writer. A duplicate UUID in the previous file fails the build, because it would trap at run time in opfilter.
+- `validateRuleFile` runs checks 1 to 6 only. Check 7 (no built-in UUID) and the catalog-wide checks run in the catalog validation. The built-in rules run through `validateRuleFile`.
+- Equivalence tests: each of the 48 rules has a test that compares the new CEL with the earlier rule over the union of both rules' lists and over near-miss processes. A token guard refuses an event field, a string function or a new comparison unless the earlier rule used it. The CEL text is token-identical to the earlier translated rules.
+- MITRE choices outside the appendix: T1554 for the Chrome GoogleUpdater rule; T1005 for the Docker group container and the Mullvad rules; T1053.002 for `/private/var/at`. The Safari rules do not carry T1555.003.
+- Build phase guard: `PresetCatalogBuildPhaseTests` fails when a `Presets/*.json` file is not in the `input-paths` of the "Generate Preset Catalog" phase of clearancekit, opfilter and clearancekitTests.
+- Built-in rules have test cases.
+- `clearancekit-cli` is not in the app bundle. It signs ad hoc. #216 adds bundling, signing and XPC.
+- The start upgrade also runs after a signature resolution (`PresetCopyUpgradeOutcome`). A rolled-back #207 migration upgrades the copies one start later.

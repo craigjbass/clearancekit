@@ -10,6 +10,10 @@ Policies are bound to cryptographic code signing identity — the Developer ID c
 
 ![App protections](Screenshots/app-protections.png)
 
+### Built-in presets
+
+Each built-in preset is a file in `Presets/` in the CEL rule format. Every preset rule has a description, MITRE ATT&CK technique IDs and test cases. At start, opfilter updates an enabled preset rule that you did not change to the shipped definition. A rule that you changed shows **Out of date or edited**. See `Presets/README.md` to add or change a preset.
+
 ## Threat model
 
 [![DEFCON talk on macOS Endpoint Security](https://img.youtube.com/vi/AgYGwZjcsLo/maxresdefault.jpg)](https://www.youtube.com/watch?v=AgYGwZjcsLo)

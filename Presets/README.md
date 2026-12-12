@@ -1,0 +1,29 @@
+# Presets
+
+Each file `Presets/<preset id>.json` is one built-in preset. The file uses the CEL rule JSON format (`schemaVersion` 1). `order.json` sets the order of the presets in the app. `previous/translated-v1.json` holds the earlier definitions of the 48 preset rules. Do not edit it: opfilter uses it to find stored copies that it can upgrade at start.
+
+## Add a preset
+
+1. Create `Presets/<preset id>.json`. Use `uuidgen` for every rule `id`. Never write a UUID by hand.
+2. Give each rule a `description`, at least one `mitre` ID and test cases in `tests`. Each MITRE ID must be in `MITRETechniqueCatalog` and must not be deprecated or revoked.
+3. Add the preset ID to `Presets/order.json`.
+4. Add `$(SRCROOT)/Presets/<preset id>.json` to the `input-paths` of the "Generate Preset Catalog" build phase in `clearancekit.xcodeproj/project.xcproj`. Do this in all 3 targets: clearancekit, opfilter and clearancekitTests. `PresetCatalogBuildPhaseTests` fails if a file is missing from one target.
+5. Add equivalence or behaviour tests for each rule in `Tests/`.
+
+## Change a preset
+
+Change the rule in its file. Keep the rule UUID. The database signing system uses the UUID as a key. A stored copy that is not equal to the earlier definition shows "Out of date or edited" in the app.
+
+## Validate
+
+Build the `clearancekit-cli` scheme, then run:
+
+```bash
+clearancekit-cli validate Presets/*.json
+```
+
+Exit code 0 means no fault. Exit code 1 means a fault in a file. Exit code 2 means a usage error. A fault line has the form `<path>:<line>: error: [rule <UUID>: ]<text>`.
+
+## Build
+
+The "Generate Preset Catalog" build phase runs `clearancekit-cli generate-presets` and writes the Swift catalog. A fault in any preset file fails the build of clearancekit, opfilter and clearancekitTests. A build with no change in the inputs does not run the phase again.

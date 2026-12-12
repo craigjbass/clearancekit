@@ -448,6 +448,10 @@
 <h3>Enabling a preset</h3>
 <p>Navigate to <strong>App Protections</strong>. The Built-in section lists all <a href="#built-in-presets">presets</a>. Toggle any preset on to immediately protect that app's data. Touch ID is required.</p>
 
+<p>Each preset rule has a description, MITRE ATT&amp;CK technique IDs and test cases. The rule files are in the <code>Presets</code> folder of the source tree.</p>
+
+<p>At start, opfilter updates each enabled preset rule that equals an earlier shipped definition to the current definition. A rule that you changed shows <strong>Out of date or edited</strong> and is not changed.</p>
+
 <p>If a preset shows <code>update available</code>, its active rules have drifted from the built-in definition — either because a newer version of ClearanceKit ships updated rules, or because you have modified the preset's rules manually. Click <strong>Update</strong> to reset the preset to the current built-in definition, or use <strong>Update All</strong> in the toolbar.</p>
 
 <h3>Adding a custom app protection</h3>
