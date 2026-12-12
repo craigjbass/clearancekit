@@ -15,10 +15,14 @@ struct PresetCatalogEquivalenceTests {
     private static let insideName = "item"
     private static let outsidePath = "/private/tmp/outside-every-preset/item"
     private static let wildcardReplacements: [(pattern: String, replacement: String)] = [("**", "nested/folder"), ("*", "user")]
-    private static let fieldTests = #/(process|responsible|ancestor)\.(signature|path|team_id|signing_id) in \[([^\]]*)\]/#
+    private static let fieldTests = #/(process|responsible|ancestor)\.(signature|path|team_id|signing_id)\s+in\s+\[([^\]]*)\]/#
     private static let stringLiteral = #/"([^"]*)"/#
-    private static let responsibleSubject = "responsible"
     private static let ancestorSubject = "ancestor"
+    private static let nearMissSigningID = "com.example.near-miss"
+    private static let nearMissSuffix = "-near-miss"
+    private static let nearMissTeamSuffix = "X"
+    private static let teamMemberSigningID = "com.example.team-member"
+    private static let otherTeamID = "TEAMOTHER0"
 
     private static let stranger = ScenarioProcess(facts: CELProcessFacts(path: "/private/tmp/stranger", teamID: "TEAMSTRANG", signingID: "com.example.stranger"))
 
@@ -75,38 +79,58 @@ struct PresetCatalogEquivalenceTests {
         case signingID = "signing_id"
     }
 
-    private static func facts(for value: String, of field: CheckedField) -> CELProcessFacts {
+    // Each listed value gives the process that the list names and near-miss
+    // processes that differ in one field, so a hand-written list that is
+    // wider than the translated list gives a different decision.
+    private static func candidateProcesses(for value: String, of field: CheckedField) -> [CELProcessFacts] {
         switch field {
         case .signature:
             let parts = value.split(separator: ":", maxSplits: 1).map(String.init)
-            return CELProcessFacts(path: "/Applications/Listed/\(parts[1])", teamID: parts[0], signingID: parts[1])
+            let teamID = parts[0]
+            let signingID = parts[1]
+            return [
+                CELProcessFacts(path: "/Applications/Listed/\(signingID)", teamID: teamID, signingID: signingID),
+                CELProcessFacts(path: "/Applications/Listed/\(signingID)", teamID: stranger.facts.teamID, signingID: signingID),
+                CELProcessFacts(path: "/Applications/Listed/\(signingID)", teamID: teamID, signingID: nearMissSigningID),
+            ]
         case .path:
-            return CELProcessFacts(path: value, teamID: stranger.facts.teamID, signingID: stranger.facts.signingID)
+            return [
+                CELProcessFacts(path: value, teamID: stranger.facts.teamID, signingID: stranger.facts.signingID),
+                CELProcessFacts(path: "\(value)\(nearMissSuffix)", teamID: stranger.facts.teamID, signingID: stranger.facts.signingID),
+            ]
         case .teamID:
-            return CELProcessFacts(path: "/Applications/Listed/team-member", teamID: value, signingID: "com.example.team-member")
+            return [
+                CELProcessFacts(path: "/Applications/Listed/team-member", teamID: value, signingID: teamMemberSigningID),
+                CELProcessFacts(path: "/Applications/Listed/team-member", teamID: "\(value)\(nearMissTeamSuffix)", signingID: teamMemberSigningID),
+            ]
         case .signingID:
-            return CELProcessFacts(path: "/Applications/Listed/\(value)", teamID: "TEAMOTHER0", signingID: value)
+            return [
+                CELProcessFacts(path: "/Applications/Listed/\(value)", teamID: otherTeamID, signingID: value),
+                CELProcessFacts(path: "/Applications/Listed/\(value)", teamID: otherTeamID, signingID: "\(value)\(nearMissSuffix)"),
+            ]
         }
     }
 
-    // The allowed processes come from the `in` lists of the translated rule.
-    // The responsible lists repeat the process lists, so only the process and
-    // ancestor lists are read. The WebKit service list is left out: each
-    // WebKit service is a scenario of its own.
-    private static func listedProcesses(in evaluation: String) -> [ScenarioProcess] {
+    // The processes come from the `in` lists of both rules, so a value that
+    // only one rule lists is a scenario too. A responsible list names the same
+    // kind of process as a process list. A listed WebKit service is left out:
+    // each WebKit service is a scenario of its own.
+    private static func listedProcesses(in evaluations: [String]) -> [ScenarioProcess] {
         let webKitSignatures = Set(defaultResponsibleProcessChecks.map(\.description))
         var seen: Set<String> = []
         var processes: [ScenarioProcess] = []
-        for match in evaluation.matches(of: fieldTests) {
-            let subject = String(match.output.1)
-            guard subject != responsibleSubject, let field = CheckedField(rawValue: String(match.output.2)) else { continue }
-            let values = match.output.3.matches(of: stringLiteral).map { String($0.output.1) }
-            for value in values where !(field == .signature && webKitSignatures.contains(value)) {
-                guard seen.insert("\(subject) \(field.rawValue) \(value)").inserted else { continue }
-                let listed = facts(for: value, of: field)
-                switch subject {
-                case ancestorSubject: processes.append(ScenarioProcess(facts: stranger.facts, ancestors: [listed]))
-                default: processes.append(ScenarioProcess(facts: listed))
+        for evaluation in evaluations {
+            for match in evaluation.matches(of: fieldTests) {
+                let isAncestor = match.output.1 == ancestorSubject
+                guard let field = CheckedField(rawValue: String(match.output.2)) else { continue }
+                let values = match.output.3.matches(of: stringLiteral).map { String($0.output.1) }
+                for value in values {
+                    let isWebKitService = field == .signature && webKitSignatures.contains(value)
+                    let candidates = candidateProcesses(for: value, of: field).dropFirst(isWebKitService ? 1 : 0)
+                    for candidate in candidates {
+                        guard seen.insert("\(isAncestor) \(candidate.path) \(candidate.teamID) \(candidate.signingID)").inserted else { continue }
+                        processes.append(isAncestor ? ScenarioProcess(facts: stranger.facts, ancestors: [candidate]) : ScenarioProcess(facts: candidate))
+                    }
                 }
             }
         }
@@ -117,12 +141,22 @@ struct PresetCatalogEquivalenceTests {
         CELProcessFacts(path: "/System/Library/Frameworks/WebKit.framework/\(signature.signingID)", teamID: signature.teamID, signingID: signature.signingID)
     }
 
-    private static func pathsToCheck(for appliesPath: String) -> [String] {
+    private struct CheckedPaths {
+        let protected: String
+        let inside: String
+        let parent: String
+        let outside: String
+
+        var all: [String] { [protected, inside, parent, outside] }
+    }
+
+    private static func pathsToCheck(for appliesPath: String) -> CheckedPaths {
         let expanded = wildcardReplacements.reduce(appliesPath) { path, wildcard in
             path.replacingOccurrences(of: wildcard.pattern, with: wildcard.replacement)
         }
         let separator = expanded.hasSuffix("/") ? "" : "/"
-        return [expanded, "\(expanded)\(separator)\(insideName)", outsidePath]
+        let parent = URL(fileURLWithPath: expanded).deletingLastPathComponent().path
+        return CheckedPaths(protected: expanded, inside: "\(expanded)\(separator)\(insideName)", parent: parent, outside: outsidePath)
     }
 
     private struct Scenario {
@@ -130,8 +164,16 @@ struct PresetCatalogEquivalenceTests {
         let responsible: ScenarioProcess?
     }
 
-    private static func scenarios(for previous: CELRuleDefinition) -> [Scenario] {
-        let listed = listedProcesses(in: previous.evaluation)
+    // The full product of the process matrix and the event matrix took about
+    // 80 seconds of CPU time, so the two matrices run apart: every scenario
+    // runs the core events, and the core scenarios run every event.
+    private struct ScenarioMatrix {
+        let all: [Scenario]
+        let core: [Scenario]
+    }
+
+    private static func scenarios(for previous: CELRuleDefinition, and preset: CELRuleDefinition) -> ScenarioMatrix {
+        let listed = listedProcesses(in: [previous.evaluation, preset.evaluation])
         let candidates = listed + [stranger]
         let ownProcess = candidates.map { Scenario(process: $0, responsible: nil) }
         let webKitServices = defaultResponsibleProcessChecks.flatMap { signature in
@@ -139,28 +181,83 @@ struct PresetCatalogEquivalenceTests {
             let responsibles: [ScenarioProcess?] = candidates + [nil]
             return responsibles.map { Scenario(process: service, responsible: $0) }
         }
-        return ownProcess + webKitServices
+        let firstService = ScenarioProcess(facts: webKitService(defaultResponsibleProcessChecks[0]))
+        let coreProcesses = Array(listed.prefix(1)) + [stranger]
+        let coreResponsibles: [ScenarioProcess?] = coreProcesses + [nil]
+        let core = coreProcesses.map { Scenario(process: $0, responsible: nil) }
+            + coreResponsibles.map { Scenario(process: firstService, responsible: $0) }
+        return ScenarioMatrix(all: ownProcess + webKitServices, core: core)
     }
 
-    private static func requests(for scenario: Scenario, appliesPath: String) -> [CELPolicyRequest] {
-        let operations = FileOperation.allCases.filter { $0.pathCount == .onePath }
-        return pathsToCheck(for: appliesPath).flatMap { path in
-            [CELAccessKind.read, .write].flatMap { access in
-                operations.map { operation in
-                    CELPolicyRequest(
-                        path: path,
-                        secondaryPath: nil,
-                        reach: .singlePath,
-                        access: access,
-                        operation: operation.rawValue,
-                        process: scenario.process.facts,
-                        responsible: scenario.responsible?.facts,
-                        processAncestors: { scenario.process.ancestors },
-                        responsibleAncestors: { scenario.responsible?.ancestors ?? [] }
-                    )
-                }
+    private struct PathPair {
+        let path: String
+        let secondaryPath: String?
+        let reach: OperationReach
+    }
+
+    private struct ScenarioEvent {
+        let operation: FileOperation
+        let paths: PathPair
+        let access: CELAccessKind
+    }
+
+    // A one-path operation checks the path itself. A two-path operation
+    // checks both paths and every protected path beneath them, as a move or
+    // copy of a folder does.
+    private static func pathPairs(for operation: FileOperation, appliesPath: String) -> [PathPair] {
+        let paths = pathsToCheck(for: appliesPath)
+        switch operation.pathCount {
+        case .onePath:
+            return paths.all.map { PathPair(path: $0, secondaryPath: nil, reach: .singlePath) }
+        case .twoPaths:
+            return paths.all.flatMap { path in
+                [paths.inside, paths.outside].map { PathPair(path: path, secondaryPath: $0, reach: .subtree) }
             }
         }
+    }
+
+    private static func allEvents(for appliesPath: String) -> [ScenarioEvent] {
+        FileOperation.allCases.flatMap { operation in
+            pathPairs(for: operation, appliesPath: appliesPath).flatMap { pair in
+                [CELAccessKind.read, .write].map { ScenarioEvent(operation: operation, paths: pair, access: $0) }
+            }
+        }
+    }
+
+    private static func coreEvents(for appliesPath: String) -> [ScenarioEvent] {
+        let paths = pathsToCheck(for: appliesPath)
+        let insideOpen = PathPair(path: paths.inside, secondaryPath: nil, reach: .singlePath)
+        let protectedOpen = PathPair(path: paths.protected, secondaryPath: nil, reach: .singlePath)
+        let moveOut = PathPair(path: paths.inside, secondaryPath: paths.outside, reach: .subtree)
+        return [
+            ScenarioEvent(operation: .open, paths: insideOpen, access: .read),
+            ScenarioEvent(operation: .open, paths: insideOpen, access: .write),
+            ScenarioEvent(operation: .open, paths: protectedOpen, access: .read),
+            ScenarioEvent(operation: .rename, paths: moveOut, access: .write),
+        ]
+    }
+
+    private static func requests(for previous: CELRuleDefinition, and preset: CELRuleDefinition) -> [CELPolicyRequest] {
+        let matrix = scenarios(for: previous, and: preset)
+        let appliesPath = previous.appliesPath
+        let core = coreEvents(for: appliesPath)
+        let all = allEvents(for: appliesPath)
+        return matrix.all.flatMap { scenario in core.map { request(scenario, $0) } }
+            + matrix.core.flatMap { scenario in all.map { request(scenario, $0) } }
+    }
+
+    private static func request(_ scenario: Scenario, _ event: ScenarioEvent) -> CELPolicyRequest {
+        CELPolicyRequest(
+            path: event.paths.path,
+            secondaryPath: event.paths.secondaryPath,
+            reach: event.paths.reach,
+            access: event.access,
+            operation: event.operation.rawValue,
+            process: scenario.process.facts,
+            responsible: scenario.responsible?.facts,
+            processAncestors: { scenario.process.ancestors },
+            responsibleAncestors: { scenario.responsible?.ancestors ?? [] }
+        )
     }
 
     // MARK: Tests
@@ -174,35 +271,46 @@ struct PresetCatalogEquivalenceTests {
         #expect(Set(presetRules.map(\.id)).isSubset(of: Set(previousRules.keys)))
     }
 
-    @Test("each preset rule keeps the title, path, session length and double-star matching of its translated-v1 rule")
+    @Test("each preset rule keeps the title, path, condition, session length and double-star matching of its translated-v1 rule")
     func eachPresetRuleKeepsItsFixedFields() throws {
         let previousRules = try Self.loadPreviousRules()
         for rule in try Self.loadCatalog().flatMap(\.rules) {
             let previous = try #require(previousRules[rule.id])
             #expect(rule.title == previous.title)
             #expect(rule.appliesPath == previous.appliesPath)
+            #expect(rule.appliesCondition == previous.appliesCondition)
             #expect(rule.authorizationSessionDuration == previous.authorizationSessionDuration)
             #expect(rule.doubleStarParentMatching == previous.doubleStarParentMatching)
         }
     }
 
+    // Each request is one decision of each rule, so the test collects the
+    // requests that decide differently and checks the list once per rule.
+    private static func mismatches(of rule: CELRuleDefinition, against previous: CELRuleDefinition) throws -> [String] {
+        let presetPolicy = CELPolicy(rules: [try compile(rule)])
+        let previousPolicy = CELPolicy(rules: [try compile(previous)])
+        var mismatches: [String] = []
+        for request in requests(for: previous, and: rule) where presetPolicy.decide(request) != previousPolicy.decide(request) {
+            mismatches.append("\(request.access) \(request.operation) \(request.path) \(String(describing: request.secondaryPath)) by \(request.process) for \(String(describing: request.responsible))")
+        }
+        return mismatches
+    }
+
     @Test("each preset rule decides as its translated-v1 rule")
-    func eachPresetRuleDecidesAsTranslated() throws {
+    func eachPresetRuleDecidesAsTranslated() async throws {
         let previousRules = try Self.loadPreviousRules()
-        for rule in try Self.loadCatalog().flatMap(\.rules) {
-            let previous = try #require(previousRules[rule.id])
-            let presetPolicy = CELPolicy(rules: [try Self.compile(rule)])
-            let previousPolicy = CELPolicy(rules: [try Self.compile(previous)])
-            for scenario in Self.scenarios(for: previous) {
-                for request in Self.requests(for: scenario, appliesPath: previous.appliesPath) {
-                    let presetDecision = presetPolicy.decide(request)
-                    let previousDecision = previousPolicy.decide(request)
-                    #expect(
-                        presetDecision == previousDecision,
-                        "rule \(rule.id): \(request.access) \(request.operation) \(request.path) by \(request.process) for \(String(describing: request.responsible))"
-                    )
-                }
+        let pairs = try Self.loadCatalog().flatMap(\.rules).map { rule in
+            (rule: rule, previous: try #require(previousRules[rule.id]))
+        }
+        let mismatchesByRule = try await withThrowingTaskGroup(of: (UUID, [String]).self) { group in
+            for pair in pairs {
+                group.addTask { (pair.rule.id, try Self.mismatches(of: pair.rule, against: pair.previous)) }
             }
+            return try await group.reduce(into: [UUID: [String]]()) { $0[$1.0] = $1.1 }
+        }
+        #expect(mismatchesByRule.count == pairs.count)
+        for (ruleID, mismatches) in mismatchesByRule.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            #expect(mismatches == [], "rule \(ruleID)")
         }
     }
 

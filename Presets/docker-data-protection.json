@@ -12,7 +12,7 @@
       "title": "/Users/*/Library/Group Containers/group.com.docker",
       "description": "The Docker group container holds Docker Desktop settings and data. Only processes signed by Docker may open it.",
       "mitre": [
-        "T1552.001"
+        "T1005"
       ],
       "applies": {
         "path": "/Users/*/Library/Group Containers/group.com.docker"

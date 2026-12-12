@@ -10,7 +10,7 @@
     {
       "id": "A1B2C3D4-0007-0001-0001-000000000001",
       "title": "/Users/*/Library/Messages",
-      "description": "This folder holds your Messages chat history and attachments. Only Messages, its sync and transfer agents, Contacts, and the Apple services that make previews and analyze media may open it.",
+      "description": "This folder holds your Messages chat history and attachments. Only Messages, its agents, Contacts, and the Apple services for Siri, search, previews, media analysis, and photos may open it.",
       "mitre": [
         "T1005"
       ],

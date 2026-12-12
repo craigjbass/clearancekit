@@ -123,7 +123,7 @@
     {
       "id": "DF5BFEFE-4CE8-4FFF-BD16-000F3EEA1618",
       "title": "/Users/*/Library/Application Support/Google/GoogleUpdater",
-      "description": "This folder holds the Google updater and its settings. Only Chrome, its helpers and updater, processes that the Google updater starts, and the macOS services that manage login items and background tasks may open it.",
+      "description": "This folder holds the Google updater and its settings. Only Chrome, its helpers and updater, processes that the Google updater starts, the Safari browser data import service, and the macOS services for login items, network extensions, background tasks, and ecosystem analytics may open it.",
       "mitre": [
         "T1554"
       ],

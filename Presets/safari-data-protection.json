@@ -10,7 +10,7 @@
     {
       "id": "A1B2C3D4-0001-0001-0001-000000000001",
       "title": "/Users/*/Library/Safari",
-      "description": "This folder holds Safari's browsing history, bookmarks, and website data. Only Safari, its helpers, and the Passwords app may open it.",
+      "description": "This folder holds Safari's browsing history, bookmarks, and website data. Only Safari, its helpers, the Passwords app, the Apple password autofill services, and the macOS UserEventAgent may open it.",
       "mitre": [
         "T1217"
       ],
@@ -119,7 +119,7 @@
     {
       "id": "A1B2C3D4-0001-0001-0001-000000000002",
       "title": "/Users/*/Library/Containers/com.apple.Safari",
-      "description": "The Safari container holds Safari's cookies, cache, and website data. Only Safari, its helpers, the Passwords app, and the Apple services that make previews and screenshots and sync settings may open it.",
+      "description": "The Safari container holds Safari's cookies, cache, and website data. Only Safari, its helpers, the Passwords app, the Apple password autofill services, and the Apple services that make previews and screenshots and sync settings may open it.",
       "mitre": [
         "T1539",
         "T1217"
@@ -229,7 +229,7 @@
     {
       "id": "A1B2C3D4-0001-0001-0001-000000000003",
       "title": "/Users/*/Library/Group Containers/group.com.apple.safari",
-      "description": "The Safari group container holds data that Safari shares with its extensions and helpers. Only Safari and its helpers may open it.",
+      "description": "The Safari group container holds data that Safari shares with its extensions and helpers. Only Safari, its helpers, and the Apple password autofill services may open it.",
       "mitre": [
         "T1217"
       ],
@@ -338,7 +338,7 @@
     {
       "id": "B0267342-C6B1-4348-8412-C188DF765752",
       "title": "/Users/*/Library/Cookies/Cookies.binarycookies",
-      "description": "This file holds the web session cookies of Safari and of apps that use WebKit. Only Safari, its helpers, and the Passwords app may open it.",
+      "description": "This file holds the web session cookies of Safari and of apps that use WebKit. Only Safari, its helpers, the Passwords app, and the Apple password autofill services may open it.",
       "mitre": [
         "T1539"
       ],

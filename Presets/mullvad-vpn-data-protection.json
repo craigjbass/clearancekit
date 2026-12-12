@@ -12,7 +12,6 @@
       "title": "/Users/*/Library/Application Support/Mullvad VPN",
       "description": "This folder holds the local data and settings of the Mullvad VPN app. Only Mullvad VPN and its privileged helper may open it.",
       "mitre": [
-        "T1552.004",
         "T1005"
       ],
       "applies": {

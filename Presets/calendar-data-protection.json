@@ -119,7 +119,7 @@
     {
       "id": "A1B2C3D4-0005-0001-0001-000000000003",
       "title": "/Users/*/Library/Group Containers/group.com.apple.calendar",
-      "description": "The Calendar group container holds your calendar events and account data. Only Calendar, calaccessd, and the calendar sync and weather services may open it.",
+      "description": "The Calendar group container holds your calendar events and account data. Only Calendar, calaccessd, and the Apple services for calendar sync, weather, and data detection may open it.",
       "mitre": [
         "T1005"
       ],

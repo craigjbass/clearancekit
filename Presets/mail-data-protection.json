@@ -10,7 +10,7 @@
     {
       "id": "A1B2C3D4-0003-0001-0001-000000000001",
       "title": "/Users/*/Library/Mail",
-      "description": "This folder holds your local copy of every mail message and attachment. Only Mail, its sync agents, and the Apple services that index and suggest content may open it.",
+      "description": "This folder holds your local copy of every mail message and attachment. Only Mail, its agents, and a fixed list of Apple services for accounts, sync, messages, search, and suggestions may open it.",
       "mitre": [
         "T1114.001"
       ],
@@ -119,7 +119,7 @@
     {
       "id": "A1B2C3D4-0003-0001-0001-000000000002",
       "title": "/Users/*/Library/Containers/com.apple.mail",
-      "description": "The Mail container holds downloaded attachments and Mail settings. Only Mail, its sync agents, and the Apple services that make previews may open it.",
+      "description": "The Mail container holds downloaded attachments and Mail settings. Only Mail, its agents, and a fixed list of Apple services for accounts, sync, messages, and previews may open it.",
       "mitre": [
         "T1114.001"
       ],
@@ -228,7 +228,7 @@
     {
       "id": "A1B2C3D4-0003-0001-0001-000000000003",
       "title": "/Users/*/Library/Group Containers/group.com.apple.mail.shared",
-      "description": "The Mail group container holds data that Mail shares with its agents and extensions. Only Mail and its sync agents may open it.",
+      "description": "The Mail group container holds data that Mail shares with its agents and extensions. Only Mail, its agents, and a fixed list of Apple services for accounts, sync, and messages may open it.",
       "mitre": [
         "T1114.001"
       ],

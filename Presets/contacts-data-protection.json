@@ -10,7 +10,7 @@
     {
       "id": "A1B2C3D4-0004-0001-0001-000000000001",
       "title": "/Users/*/Library/Application Support/AddressBook",
-      "description": "This folder holds your contacts database. Only Contacts, its sync agents, and Messages may open it.",
+      "description": "This folder holds your contacts database. Only Contacts, its sync agents, Messages, and the Apple services for accounts, Siri, and Family Sharing may open it.",
       "mitre": [
         "T1005"
       ],

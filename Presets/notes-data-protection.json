@@ -10,7 +10,7 @@
     {
       "id": "A1B2C3D4-0002-0001-0001-000000000001",
       "title": "/Users/*/Library/Group Containers/group.com.apple.notes",
-      "description": "The Notes group container holds the Notes database and note attachments. Only Notes, its extensions, and the Apple services that sync notes and index photos may open it.",
+      "description": "The Notes group container holds the Notes database and note attachments. Only Notes, its extensions, and the Apple services for accounts, linked notes, drawing, and photos may open it.",
       "mitre": [
         "T1005"
       ],

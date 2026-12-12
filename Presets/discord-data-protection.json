@@ -191,7 +191,7 @@
     {
       "id": "A181F1A5-B68C-4E0F-827F-61155A15CE98",
       "title": "/Users/*/Library/Caches/com.hnc.Discord.ShipIt",
-      "description": "This folder holds the Discord updates that the ShipIt updater downloads and installs. Only Discord, ShipIt, and the Apple tools that ShipIt uses to copy files may open it.",
+      "description": "This folder holds the Discord updates that the ShipIt updater downloads and installs. Only Discord, ShipIt, and the Apple ditto and xpcproxy tools may open it.",
       "mitre": [
         "T1005"
       ],
