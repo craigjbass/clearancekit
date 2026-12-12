@@ -25,7 +25,7 @@ struct PresetTranslatedV1Tests {
 
         #expect(decoded.count == 48)
         for rule in decoded {
-            #expect(previousPresetRuleDefinitions[rule.id] != nil, "\(rule.id)")
+            #expect(previousPresetRuleDefinitions[rule.id] == rule, "\(rule.id)")
         }
     }
 

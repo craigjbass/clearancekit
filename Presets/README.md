@@ -12,7 +12,7 @@ Each file `Presets/<preset id>.json` is one built-in preset. The file uses the C
 
 ## Change a preset
 
-Change the rule in its file. Keep the rule UUID. The database signing system uses the UUID as a key. A stored copy that is not equal to the earlier definition shows "Out of date or edited" in the app.
+Change the rule in its file. Keep the rule UUID. The database signing system uses the UUID as a key. The start upgrade replaces only stored copies that equal `Presets/previous/translated-v1.json`. A stored copy of an earlier catalog version shows "Out of date or edited" in the app. The user uses Update to replace it.
 
 ## Validate
 
