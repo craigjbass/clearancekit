@@ -8,9 +8,10 @@ struct PresetTranslatedV1Tests {
         .deletingLastPathComponent()
 
     private static let frozenFile = repositoryRoot.appendingPathComponent("Presets/previous/translated-v1.json")
+    private static let catalogV1File = repositoryRoot.appendingPathComponent("Presets/previous/catalog-v1.json")
 
-    private static func decodeFrozenRules() throws -> [CELRuleDefinition] {
-        let fileData = try Data(contentsOf: frozenFile)
+    private static func decodeFrozenRules(in file: URL = frozenFile) throws -> [CELRuleDefinition] {
+        let fileData = try Data(contentsOf: file)
         let items = try #require(try JSONSerialization.jsonObject(with: fileData) as? [Any])
         return try items.map { item in
             let itemData = try JSONSerialization.data(withJSONObject: item)
@@ -25,7 +26,7 @@ struct PresetTranslatedV1Tests {
 
         #expect(decoded.count == 48)
         for rule in decoded {
-            #expect(previousPresetRuleDefinitions[rule.id] == rule, "\(rule.id)")
+            #expect(previousPresetRuleDefinitions[rule.id]?.contains(rule) == true, "\(rule.id)")
         }
     }
 
@@ -33,6 +34,27 @@ struct PresetTranslatedV1Tests {
     func translatedV1PassesPreviousFileChecks() throws {
         let file = PresetSourceFile(path: "Presets/previous/translated-v1.json", text: try String(contentsOf: Self.frozenFile, encoding: .utf8))
 
-        #expect(PresetCatalogValidator.validatePrevious(file) == .valid(try Self.decodeFrozenRules()))
+        #expect(PresetCatalogValidator.validatePrevious([file]) == .valid(try Self.decodeFrozenRules()))
+    }
+
+    @Test("catalog-v1 holds the 48 rules of the present catalog")
+    func catalogV1EqualsPresentCatalog() throws {
+        let decoded = try Self.decodeFrozenRules(in: Self.catalogV1File)
+
+        #expect(decoded.count == 48)
+        #expect(decoded == builtInPresetCatalog.flatMap(\.rules))
+    }
+
+    @Test("the generated declaration holds the translated-v1 version, then the catalog-v1 version, of each rule")
+    func generatedDeclarationHoldsBothVersionsInOrder() throws {
+        let translated = try Self.decodeFrozenRules()
+        let catalog = try Self.decodeFrozenRules(in: Self.catalogV1File)
+        let catalogByID = Dictionary(uniqueKeysWithValues: catalog.map { ($0.id, $0) })
+
+        #expect(previousPresetRuleDefinitions.count == 48)
+        for rule in translated {
+            let catalogRule = try #require(catalogByID[rule.id], "\(rule.id)")
+            #expect(previousPresetRuleDefinitions[rule.id] == [rule, catalogRule], "\(rule.id)")
+        }
     }
 }

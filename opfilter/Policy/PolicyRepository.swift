@@ -274,12 +274,12 @@ final class PolicyRepository: @unchecked Sendable {
     /// changes. It is a separate NSLock because a save does SQLite and
     /// keychain I/O, and `storage` must not be held across blocking work.
     private let persistenceLock = NSLock()
-    private let previousPresetRules: [UUID: CELRuleDefinition]
+    private let previousPresetRules: [UUID: [CELRuleDefinition]]
     private let currentPresetRules: [UUID: CELRuleDefinition]
 
     init(
         database: PolicyDatabaseProtocol,
-        previousPresetRules: [UUID: CELRuleDefinition] = [:],
+        previousPresetRules: [UUID: [CELRuleDefinition]] = [:],
         currentPresetRules: [UUID: CELRuleDefinition] = [:],
         managedFAARules: [FAARule] = [],
         managedCELRules: [CELRuleDefinition] = [],
@@ -1087,20 +1087,20 @@ private enum PresetCopyUpgradeStep {
     case save(PresetCopyUpgrade)
 }
 
-/// A stored rule is upgraded only when it equals, in every field, the
-/// previous definition with its UUID, and the current definition differs.
+/// A stored rule is upgraded only when it equals, in every field, one of the
+/// frozen previous versions with its UUID, and the current definition differs.
 private struct PresetCopyUpgrade {
     let userCELRules: [CELRuleDefinition]
     let upgradedCount: Int
 
     init(
         upgrading storedRules: [CELRuleDefinition],
-        previous: [UUID: CELRuleDefinition],
+        previous: [UUID: [CELRuleDefinition]],
         current: [UUID: CELRuleDefinition]
     ) {
         var upgradedCount = 0
         userCELRules = storedRules.map { stored in
-            guard stored == previous[stored.id],
+            guard previous[stored.id]?.contains(stored) == true,
                   let replacement = current[stored.id],
                   replacement != stored
             else { return stored }

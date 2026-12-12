@@ -99,8 +99,8 @@ struct PresetCatalogValidatorTests {
         return findings.map(\.formatted)
     }
 
-    private static func formattedPreviousFindings(_ file: PresetSourceFile) -> [String] {
-        guard case .invalid(let findings) = PresetCatalogValidator.validatePrevious(file) else { return [] }
+    private static func formattedPreviousFindings(_ files: [PresetSourceFile]) -> [String] {
+        guard case .invalid(let findings) = PresetCatalogValidator.validatePrevious(files) else { return [] }
         return findings.map(\.formatted)
     }
 
@@ -293,7 +293,7 @@ struct PresetCatalogValidatorTests {
             text: "[\n  \(Fixture.rule(id: Fixture.notesRuleID)),\n  \(Fixture.rule())\n]\n"
         )
 
-        let validation = PresetCatalogValidator.validatePrevious(previous)
+        let validation = PresetCatalogValidator.validatePrevious([previous])
 
         guard case .valid(let definitions) = validation else {
             Issue.record("expected valid previous rules, got \(validation)")
@@ -309,8 +309,45 @@ struct PresetCatalogValidatorTests {
             text: "[\n  \(Fixture.rule()),\n  \(Fixture.rule(title: "Protect Safari data again"))\n]\n"
         )
 
-        #expect(Self.formattedPreviousFindings(previous) == [
+        #expect(Self.formattedPreviousFindings([previous]) == [
             "Presets/previous/translated-v1.json:3: error: rule 84E87950-263F-4B46-83B0-1F024E498AAB: the rule ID is also used by an earlier rule in this file."
+        ])
+    }
+
+    @Test("the same rule UUID in two previous files is valid and keeps both versions in file order")
+    func sameRuleUUIDInTwoPreviousFilesIsValid() {
+        let translated = PresetSourceFile(
+            path: "Presets/previous/translated-v1.json",
+            text: "[\n  \(Fixture.rule(title: "Old Safari rule"))\n]\n"
+        )
+        let catalog = PresetSourceFile(
+            path: "Presets/previous/catalog-v1.json",
+            text: "[\n  \(Fixture.rule())\n]\n"
+        )
+
+        let validation = PresetCatalogValidator.validatePrevious([translated, catalog])
+
+        guard case .valid(let definitions) = validation else {
+            Issue.record("expected valid previous rules, got \(validation)")
+            return
+        }
+        #expect(definitions.map(\.id) == [UUID(uuidString: Fixture.safariRuleID)!, UUID(uuidString: Fixture.safariRuleID)!])
+        #expect(definitions.map(\.title) == ["Old Safari rule", "Protect Safari data"])
+    }
+
+    @Test("a duplicate rule UUID inside the second previous file is refused")
+    func duplicateRuleUUIDInsideSecondPreviousFileIsRefused() {
+        let translated = PresetSourceFile(
+            path: "Presets/previous/translated-v1.json",
+            text: "[\n  \(Fixture.rule())\n]\n"
+        )
+        let catalog = PresetSourceFile(
+            path: "Presets/previous/catalog-v1.json",
+            text: "[\n  \(Fixture.rule()),\n  \(Fixture.rule(title: "Protect Safari data again"))\n]\n"
+        )
+
+        #expect(Self.formattedPreviousFindings([translated, catalog]) == [
+            "Presets/previous/catalog-v1.json:3: error: rule 84E87950-263F-4B46-83B0-1F024E498AAB: the rule ID is also used by an earlier rule in this file."
         ])
     }
 
@@ -321,7 +358,7 @@ struct PresetCatalogValidatorTests {
             text: "[\n  \(Fixture.rule(evaluate: "ALLOW_ALL"))\n]\n"
         )
 
-        #expect(Self.formattedPreviousFindings(previous) == [
+        #expect(Self.formattedPreviousFindings([previous]) == [
             "Presets/previous/translated-v1.json:2: error: rule 84E87950-263F-4B46-83B0-1F024E498AAB: evaluate, line 1, column 1: unknown name \u{201C}ALLOW_ALL\u{201D}."
         ])
     }
@@ -330,7 +367,7 @@ struct PresetCatalogValidatorTests {
     func previousFileThatIsNotListIsRefused() {
         let previous = PresetSourceFile(path: "Presets/previous/translated-v1.json", text: "{}\n")
 
-        #expect(Self.formattedPreviousFindings(previous) == [
+        #expect(Self.formattedPreviousFindings([previous]) == [
             "Presets/previous/translated-v1.json:1: error: the previous file must be a JSON list of rules."
         ])
     }

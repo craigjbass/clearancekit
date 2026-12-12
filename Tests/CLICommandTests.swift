@@ -9,7 +9,7 @@ struct CLICommandTests {
 
         static let usage = """
             usage: clearancekit-cli validate <file>...
-                   clearancekit-cli generate-presets --presets <dir> --previous <file> --output <swift file>
+                   clearancekit-cli generate-presets --presets <dir> --previous <file> [--previous <file>]... --output <swift file>
 
             """
 
@@ -49,16 +49,18 @@ struct CLICommandTests {
         }
 
         static let order = "[\"safari\"]\n"
-        static func previousRule(id: String = previousRuleID) -> String {
-            #"{"id": "\#(id)", "title": "Old Safari rule", "applies": {"path": "/Users/*/Library/Safari"}, "evaluate": "DENY"}"#
+        static func previousRule(id: String = previousRuleID, title: String = "Old Safari rule") -> String {
+            #"{"id": "\#(id)", "title": "\#(title)", "applies": {"path": "/Users/*/Library/Safari"}, "evaluate": "DENY"}"#
         }
         static let previous = "[\n  \(previousRule())\n]\n"
+        static let catalogPrevious = "[\n  \(previousRule(title: "Beta Safari rule"))\n]\n"
         static let notUTF8 = Data([0x7B, 0xFF, 0x7D])
 
         static let generateArguments = [
             "generate-presets",
             "--presets", "Presets",
             "--previous", "Presets/previous/translated-v1.json",
+            "--previous", "Presets/previous/catalog-v1.json",
             "--output", "Build/PresetCatalog.generated.swift"
         ]
 
@@ -70,7 +72,8 @@ struct CLICommandTests {
         ) -> FakeCLIFileSystem {
             var files = [
                 "Presets/safari.json": safari,
-                "Presets/previous/translated-v1.json": Data(previous.utf8)
+                "Presets/previous/translated-v1.json": Data(previous.utf8),
+                "Presets/previous/catalog-v1.json": Data(catalogPrevious.utf8)
             ]
             if includingOrder { files["Presets/order.json"] = Data(order.utf8) }
             return FakeCLIFileSystem(
@@ -216,6 +219,27 @@ struct CLICommandTests {
         let fileSystem = Fixture.presetFolder()
 
         let result = CLICommand.run(arguments: ["generate-presets", "--presets", "Presets", "--previous", "Presets/previous/translated-v1.json"], fileSystem: fileSystem)
+
+        #expect(result == CLIResult(exitCode: 2, standardOutput: "", standardError: Fixture.usage))
+        #expect(fileSystem.writtenPaths == [])
+    }
+
+    @Test("generate-presets with no previous file exits 2 with usage")
+    func generatePresetsWithNoPreviousFileExitsTwo() {
+        let fileSystem = Fixture.presetFolder()
+
+        let result = CLICommand.run(arguments: ["generate-presets", "--presets", "Presets", "--output", "Build/PresetCatalog.generated.swift"], fileSystem: fileSystem)
+
+        #expect(result == CLIResult(exitCode: 2, standardOutput: "", standardError: Fixture.usage))
+        #expect(fileSystem.writtenPaths == [])
+    }
+
+    @Test("generate-presets with a repeated presets option exits 2 with usage")
+    func generatePresetsWithRepeatedPresetsOptionExitsTwo() {
+        let fileSystem = Fixture.presetFolder()
+        let arguments = Fixture.generateArguments + ["--presets", "Presets"]
+
+        let result = CLICommand.run(arguments: arguments, fileSystem: fileSystem)
 
         #expect(result == CLIResult(exitCode: 2, standardOutput: "", standardError: Fixture.usage))
         #expect(fileSystem.writtenPaths == [])
@@ -392,19 +416,33 @@ struct CLICommandTests {
             ),
         ]
 
-        let previousPresetRuleDefinitions: [UUID: CELRuleDefinition] = [
-            UUID(uuidString: "AE45FA48-FC91-411B-A270-A9E1CA61E4E8")!: CELRuleDefinition(
-                id: UUID(uuidString: "AE45FA48-FC91-411B-A270-A9E1CA61E4E8")!,
-                title: "Old Safari rule",
-                ruleDescription: "",
-                mitreTechniqueIDs: [],
-                appliesPath: "/Users/*/Library/Safari",
-                appliesCondition: nil,
-                evaluation: "DENY",
-                authorizationSessionDuration: 300.0,
-                doubleStarParentMatching: .allNestedDirectories,
-                tests: []
-            ),
+        let previousPresetRuleDefinitions: [UUID: [CELRuleDefinition]] = [
+            UUID(uuidString: "AE45FA48-FC91-411B-A270-A9E1CA61E4E8")!: [
+                CELRuleDefinition(
+                    id: UUID(uuidString: "AE45FA48-FC91-411B-A270-A9E1CA61E4E8")!,
+                    title: "Old Safari rule",
+                    ruleDescription: "",
+                    mitreTechniqueIDs: [],
+                    appliesPath: "/Users/*/Library/Safari",
+                    appliesCondition: nil,
+                    evaluation: "DENY",
+                    authorizationSessionDuration: 300.0,
+                    doubleStarParentMatching: .allNestedDirectories,
+                    tests: []
+                ),
+                CELRuleDefinition(
+                    id: UUID(uuidString: "AE45FA48-FC91-411B-A270-A9E1CA61E4E8")!,
+                    title: "Beta Safari rule",
+                    ruleDescription: "",
+                    mitreTechniqueIDs: [],
+                    appliesPath: "/Users/*/Library/Safari",
+                    appliesCondition: nil,
+                    evaluation: "DENY",
+                    authorizationSessionDuration: 300.0,
+                    doubleStarParentMatching: .allNestedDirectories,
+                    tests: []
+                ),
+            ],
         ]
 
         """

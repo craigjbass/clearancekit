@@ -13,6 +13,7 @@ struct PresetCatalogBuildPhaseTests {
     private static let toolTarget = "clearancekit-cli"
     private static let toolInputPath = "$(BUILT_PRODUCTS_DIR)/clearancekit-cli"
     private static let outputPath = "$(DERIVED_FILE_DIR)/PresetCatalog.generated.swift"
+    private static let generateCommand = #""${BUILT_PRODUCTS_DIR}/clearancekit-cli" generate-presets --presets "${SRCROOT}/Presets" --previous "${SRCROOT}/Presets/previous/translated-v1.json" --previous "${SRCROOT}/Presets/previous/catalog-v1.json" --output "${DERIVED_FILE_DIR}/PresetCatalog.generated.swift""#
 
     private struct Project: Decodable {
         let targets: [Target]
@@ -48,11 +49,13 @@ struct PresetCatalogBuildPhaseTests {
         let name: String
         let inputPaths: [String]?
         let outputPaths: [String]?
+        let script: [String]?
 
         enum CodingKeys: String, CodingKey {
             case name
             case inputPaths = "input-paths"
             case outputPaths = "output-paths"
+            case script
         }
     }
 
@@ -95,6 +98,18 @@ struct PresetCatalogBuildPhaseTests {
             #expect(Set(phase.inputPaths ?? []) == expected, "\(targetName)")
             #expect(phase.outputPaths == [Self.outputPath], "\(targetName)")
             #expect(target.dependencies?.contains(Self.toolTarget) == true, "\(targetName)")
+        }
+    }
+
+    @Test("each generating target passes translated-v1, then catalog-v1, as previous files")
+    func eachGeneratingTargetPassesBothPreviousFiles() throws {
+        let project = try Self.loadProject()
+
+        for targetName in Self.generatingTargets {
+            let target = try #require(project.targets.first { $0.name == targetName }, "\(targetName)")
+            let phase = try #require(Self.presetPhase(of: target), "\(targetName)")
+
+            #expect(phase.script?.contains(Self.generateCommand) == true, "\(targetName)")
         }
     }
 }

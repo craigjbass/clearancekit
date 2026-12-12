@@ -88,7 +88,10 @@ private struct UpgradeFixture {
     ) -> PolicyRepository {
         PolicyRepository(
             database: database,
-            previousPresetRules: rulesByID([previousSafari, previousNotes]),
+            previousPresetRules: [
+                safariRuleID: [previousSafari, betaSafari],
+                notesRuleID: [previousNotes]
+            ],
             currentPresetRules: currentPresetRules
         )
     }
@@ -121,6 +124,12 @@ private let previousSafari = presetRule(
     id: safariRuleID,
     path: "/Users/*/Library/Safari",
     description: "",
+    evaluation: "process.signature in ['apple:com.apple.Safari'] ? ALLOW : DENY"
+)
+private let betaSafari = presetRule(
+    id: safariRuleID,
+    path: "/Users/*/Library/Safari",
+    description: "Safari data. Only Safari may open it.",
     evaluation: "process.signature in ['apple:com.apple.Safari'] ? ALLOW : DENY"
 )
 private let currentSafari = presetRule(
@@ -201,6 +210,37 @@ struct PresetCopyUpgradeTests {
         #expect(outcome == .upgraded(count: 1))
         #expect(repository.userCELRules() == [userRule, currentSafari])
         #expect(loadedUserCELRules(fixture.openDatabase()) == .verified([userRule, currentSafari]))
+    }
+
+    @Test("a copy equal to the second frozen version is upgraded in place")
+    func copyEqualToSecondFrozenVersionIsUpgraded() {
+        let fixture = UpgradeFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        database.saveUserCELRules([userRule, betaSafari])
+        let repository = fixture.openRepository(database)
+
+        let outcome = repository.upgradePresetCopies()
+
+        #expect(outcome == .upgraded(count: 1))
+        #expect(repository.userCELRules() == [userRule, currentSafari])
+        #expect(loadedUserCELRules(fixture.openDatabase()) == .verified([userRule, currentSafari]))
+    }
+
+    @Test("an edited copy of the second frozen version is kept")
+    func editedCopyOfSecondFrozenVersionIsKept() {
+        let fixture = UpgradeFixture()
+        defer { fixture.removeDirectory() }
+        let database = fixture.openDatabase()
+        let editedSafari = edited(betaSafari, evaluation: "ALLOW")
+        database.saveUserCELRules([editedSafari])
+        let repository = fixture.openRepository(database)
+
+        let outcome = repository.upgradePresetCopies()
+
+        #expect(outcome == .nothingToUpgrade)
+        #expect(repository.userCELRules() == [editedSafari])
+        #expect(loadedUserCELRules(fixture.openDatabase()) == .verified([editedSafari]))
     }
 
     @Test("an edited copy is kept")

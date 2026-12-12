@@ -21,18 +21,20 @@ enum CLIGeneratePresetsCommand {
             presetDecodings.append(try decoding(at: path(of: name, in: directory), fileSystem: fileSystem))
         }
         let orderDecoding = try decoding(at: path(of: orderFileName, in: directory), fileSystem: fileSystem)
-        let previousDecoding = try decoding(at: options.previousPath, fileSystem: fileSystem)
+        var previousDecodings: [CLISourceFileDecoding] = []
+        for previousPath in options.previousPaths {
+            previousDecodings.append(try decoding(at: previousPath, fileSystem: fileSystem))
+        }
 
-        let encodingFindings = (presetDecodings + [orderDecoding, previousDecoding]).compactMap(notUTF8Finding)
-        guard encodingFindings.isEmpty,
-              case .text(let order) = orderDecoding,
-              case .text(let previous) = previousDecoding else {
+        let encodingFindings = (presetDecodings + [orderDecoding] + previousDecodings).compactMap(notUTF8Finding)
+        guard encodingFindings.isEmpty, case .text(let order) = orderDecoding else {
             return failed(encodingFindings)
         }
         let presets = presetDecodings.compactMap(sourceFile)
+        let previousFiles = previousDecodings.compactMap(sourceFile)
 
         let catalog = PresetCatalogValidator.validate(presets: presets, order: order)
-        let previousRules = PresetCatalogValidator.validatePrevious(previous)
+        let previousRules = PresetCatalogValidator.validatePrevious(previousFiles)
         guard case .valid(let definitions) = catalog, case .valid(let rules) = previousRules else {
             return failed(findings(of: catalog) + findings(of: previousRules))
         }

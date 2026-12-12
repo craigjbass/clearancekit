@@ -15,10 +15,10 @@ struct PresetCatalogUpgradeSeamTests {
         }
     }
 
-    @Test("each catalog rule differs from its frozen previous definition")
-    func catalogRulesDifferFromPreviousDefinitions() {
+    @Test("each catalog rule differs from its first frozen version")
+    func catalogRulesDifferFromFirstFrozenVersion() {
         for rule in Self.catalogRules {
-            #expect(previousPresetRuleDefinitions[rule.id] != rule, "\(rule.id)")
+            #expect(previousPresetRuleDefinitions[rule.id]?.first != rule, "\(rule.id)")
         }
     }
 }

@@ -25,12 +25,22 @@ enum PresetCatalogSwiftWriter {
     }
 
     private static func previousDeclaration(_ previous: [CELRuleDefinition]) -> String {
-        let declaration = "let previousPresetRuleDefinitions: [UUID: CELRuleDefinition] = "
+        let declaration = "let previousPresetRuleDefinitions: [UUID: [CELRuleDefinition]] = "
         guard !previous.isEmpty else { return "\(declaration)[:]\n" }
-        let entries = previous.map { definition in
-            "\(indent(1))\(uuidLiteral(definition.id)): \(ruleLines(definition, depth: 1).dropFirst(indent(1).count))\n"
+        let entries = versionsByRuleID(previous).map { ruleID, versions in
+            "\(indent(1))\(uuidLiteral(ruleID)): \(list(versions.map { ruleLines($0, depth: 2) }, depth: 1)),\n"
         }.joined()
         return "\(declaration)[\n\(entries)]\n"
+    }
+
+    private static func versionsByRuleID(_ previous: [CELRuleDefinition]) -> [(ruleID: UUID, versions: [CELRuleDefinition])] {
+        var ruleIDsInFirstOrder: [UUID] = []
+        var versionsByID: [UUID: [CELRuleDefinition]] = [:]
+        for definition in previous {
+            if versionsByID[definition.id] == nil { ruleIDsInFirstOrder.append(definition.id) }
+            versionsByID[definition.id, default: []].append(definition)
+        }
+        return ruleIDsInFirstOrder.map { ruleID in (ruleID, versionsByID[ruleID, default: []]) }
     }
 
     // MARK: Values

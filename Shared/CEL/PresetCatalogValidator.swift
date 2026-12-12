@@ -26,8 +26,17 @@ enum PresetCatalogValidator {
         PresetFileCheck.check(file).findings
     }
 
-    static func validatePrevious(_ file: PresetSourceFile) -> PresetPreviousValidation {
-        PresetPreviousCheck.check(file)
+    static func validatePrevious(_ files: [PresetSourceFile]) -> PresetPreviousValidation {
+        var definitions: [CELRuleDefinition] = []
+        var findings: [PresetCatalogFinding] = []
+        for file in files {
+            switch PresetPreviousCheck.check(file) {
+            case .valid(let fileDefinitions): definitions += fileDefinitions
+            case .invalid(let fileFindings): findings += fileFindings
+            }
+        }
+        guard findings.isEmpty else { return .invalid(findings) }
+        return .valid(definitions)
     }
 
     private static func ruleIDsUsedInEarlierFiles(_ checks: [PresetFileCheck]) -> [PresetCatalogFinding] {

@@ -1,6 +1,6 @@
 # Presets
 
-Each file `Presets/<preset id>.json` is one built-in preset. The file uses the CEL rule JSON format (`schemaVersion` 1). `order.json` sets the order of the presets in the app. `previous/translated-v1.json` holds the earlier definitions of the 48 preset rules. Do not edit it: opfilter uses it to find stored copies that it can upgrade at start.
+Each file `Presets/<preset id>.json` is one built-in preset. The file uses the CEL rule JSON format (`schemaVersion` 1). `order.json` sets the order of the presets in the app. `previous/` holds frozen earlier definitions of the 48 preset rules: `translated-v1.json` (the rules translated from the Swift presets) and `catalog-v1.json` (the first JSON catalog). Do not edit these files: opfilter uses them to find stored copies that it can upgrade at start.
 
 ## Add a preset
 
@@ -12,7 +12,7 @@ Each file `Presets/<preset id>.json` is one built-in preset. The file uses the C
 
 ## Change a preset
 
-Change the rule in its file. Keep the rule UUID. The database signing system uses the UUID as a key. The start upgrade replaces only stored copies that equal `Presets/previous/translated-v1.json`. A stored copy of an earlier catalog version shows "Out of date or edited" in the app. The user uses Update to replace it.
+Change the rule in its file. Keep the rule UUID. The database signing system uses the UUID as a key. The start upgrade replaces only stored copies that equal a version in a frozen file. The build phase passes each frozen file with `--previous`, in the order `translated-v1.json`, `catalog-v1.json`. A stored copy that equals no frozen version shows "Out of date or edited" in the app. The user uses Update to replace it.
 
 ## Validate
 

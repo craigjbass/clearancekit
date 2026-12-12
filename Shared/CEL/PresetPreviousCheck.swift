@@ -5,8 +5,8 @@ enum PresetPreviousValidation: Equatable {
     case invalid([PresetCatalogFinding])
 }
 
-// The writer turns the previous rules into a dictionary literal keyed by rule ID.
-// Swift stops the process at run time on a duplicate key in such a literal, so a duplicate ID is refused here.
+// One previous file freezes the preset rules of one release, so a rule ID occurs at most one time in a file.
+// The same rule ID in two files is correct: the writer keeps each file's definition as one frozen version.
 enum PresetPreviousCheck {
     static func check(_ file: PresetSourceFile) -> PresetPreviousValidation {
         switch PresetJSONText.parse(file.text) {
