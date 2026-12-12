@@ -116,7 +116,7 @@
     {
       "id": "EFDA6E88-A410-42FF-AFBE-766D408E9253",
       "title": "/usr/lib/cron",
-      "description": "The /usr/lib/cron path is the BSD location of the cron files. Only the Apple cron daemon may write to it; reads are not checked.",
+      "description": "On macOS, /usr/lib/cron is a symbolic link to /private/var/at, which holds the crontabs and the queued at jobs. Only the Apple cron daemon may write to it; reads are not checked.",
       "mitre": [
         "T1053.003"
       ],
