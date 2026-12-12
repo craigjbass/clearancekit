@@ -111,14 +111,21 @@ struct PresetCatalogEquivalenceTests {
         }
     }
 
-    // The processes come from the `in` lists of both rules, so a value that
-    // only one rule lists is a scenario too. A responsible list names the same
-    // kind of process as a process list. A listed WebKit service is left out:
-    // each WebKit service is a scenario of its own.
-    private static func listedProcesses(in evaluations: [String]) -> [ScenarioProcess] {
+    // The processes that one listed value gives: the listed process first,
+    // then its near misses. A listed WebKit service gives its near misses
+    // only, because each WebKit service is a scenario of its own.
+    private struct ListedValue {
+        let isAncestor: Bool
+        let isWebKitService: Bool
+        let processes: [ScenarioProcess]
+    }
+
+    // The values come from the `in` lists of both rules, so a value that only
+    // one rule lists is a scenario too. A responsible list names the same kind
+    // of process as a process list.
+    private static func listedValues(in evaluations: [String]) -> [ListedValue] {
         let webKitSignatures = Set(defaultResponsibleProcessChecks.map(\.description))
-        var seen: Set<String> = []
-        var processes: [ScenarioProcess] = []
+        var listed: [ListedValue] = []
         for evaluation in evaluations {
             for match in evaluation.matches(of: fieldTests) {
                 let isAncestor = match.output.1 == ancestorSubject
@@ -127,14 +134,23 @@ struct PresetCatalogEquivalenceTests {
                 for value in values {
                     let isWebKitService = field == .signature && webKitSignatures.contains(value)
                     let candidates = candidateProcesses(for: value, of: field).dropFirst(isWebKitService ? 1 : 0)
-                    for candidate in candidates {
-                        guard seen.insert("\(isAncestor) \(candidate.path) \(candidate.teamID) \(candidate.signingID)").inserted else { continue }
-                        processes.append(isAncestor ? ScenarioProcess(facts: stranger.facts, ancestors: [candidate]) : ScenarioProcess(facts: candidate))
+                    let processes = candidates.map { candidate in
+                        isAncestor ? ScenarioProcess(facts: stranger.facts, ancestors: [candidate]) : ScenarioProcess(facts: candidate)
                     }
+                    listed.append(ListedValue(isAncestor: isAncestor, isWebKitService: isWebKitService, processes: processes))
                 }
             }
         }
-        return processes
+        return listed
+    }
+
+    private static func distinct(_ processes: [ScenarioProcess]) -> [ScenarioProcess] {
+        var seen: Set<String> = []
+        return processes.filter { process in
+            let ancestorKeys = process.ancestors.map { "\($0.path) \($0.teamID) \($0.signingID)" }
+            let key = ([process.facts.path, process.facts.teamID, process.facts.signingID] + ancestorKeys).joined(separator: "|")
+            return seen.insert(key).inserted
+        }
     }
 
     private static func webKitService(_ signature: ProcessSignature) -> CELProcessFacts {
@@ -172,21 +188,29 @@ struct PresetCatalogEquivalenceTests {
         let core: [Scenario]
     }
 
+    // The core processes are the first listed process that is not a WebKit
+    // service, the first listed ancestor, the near misses of both, and the
+    // stranger, so the full event matrix runs allowed and denied processes.
     private static func scenarios(for previous: CELRuleDefinition, and preset: CELRuleDefinition) -> ScenarioMatrix {
-        let listed = listedProcesses(in: [previous.evaluation, preset.evaluation])
-        let candidates = listed + [stranger]
-        let ownProcess = candidates.map { Scenario(process: $0, responsible: nil) }
-        let webKitServices = defaultResponsibleProcessChecks.flatMap { signature in
+        let listed = listedValues(in: [previous.evaluation, preset.evaluation])
+        let candidates = distinct(listed.flatMap(\.processes) + [stranger])
+        let firstProcess = listed.first { !$0.isAncestor && !$0.isWebKitService }
+        let firstAncestor = listed.first { $0.isAncestor }
+        let coreProcesses = distinct((firstProcess?.processes ?? []) + (firstAncestor?.processes ?? []) + [stranger])
+        return ScenarioMatrix(
+            all: scenarios(of: candidates, services: defaultResponsibleProcessChecks),
+            core: scenarios(of: coreProcesses, services: Array(defaultResponsibleProcessChecks.prefix(1)))
+        )
+    }
+
+    private static func scenarios(of processes: [ScenarioProcess], services: [ProcessSignature]) -> [Scenario] {
+        let ownProcess = processes.map { Scenario(process: $0, responsible: nil) }
+        let responsibles: [ScenarioProcess?] = processes + [nil]
+        let webKitServices = services.flatMap { signature in
             let service = ScenarioProcess(facts: webKitService(signature))
-            let responsibles: [ScenarioProcess?] = candidates + [nil]
             return responsibles.map { Scenario(process: service, responsible: $0) }
         }
-        let firstService = ScenarioProcess(facts: webKitService(defaultResponsibleProcessChecks[0]))
-        let coreProcesses = Array(listed.prefix(1)) + [stranger]
-        let coreResponsibles: [ScenarioProcess?] = coreProcesses + [nil]
-        let core = coreProcesses.map { Scenario(process: $0, responsible: nil) }
-            + coreResponsibles.map { Scenario(process: firstService, responsible: $0) }
-        return ScenarioMatrix(all: ownProcess + webKitServices, core: core)
+        return ownProcess + webKitServices
     }
 
     private struct PathPair {
@@ -311,6 +335,62 @@ struct PresetCatalogEquivalenceTests {
         #expect(mismatchesByRule.count == pairs.count)
         for (ruleID, mismatches) in mismatchesByRule.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             #expect(mismatches == [], "rule \(ruleID)")
+        }
+    }
+
+    // The scenarios vary process facts, and only a few events. A rule that
+    // reads the event, or compares a process field other than by an `in`
+    // list, can decide differently outside the scenarios, so each preset rule
+    // may use such a token only where its translated-v1 rule uses it.
+    private static let eventIdentifiers: Set<String> = ["operation", "access", "READ", "WRITE"]
+    private static let stringFunctions: Set<String> = ["startsWith", "endsWith", "contains", "matches"]
+    private static let pathIdentifier = "path"
+    private static let topLevelPathFeature = "top-level path"
+    private static let responsibleIdentifier = "responsible"
+
+    private static func tokens(of evaluation: String) throws -> [CELTokenKind] {
+        try CELLexer.tokens(of: evaluation).get().map(\.kind)
+    }
+
+    private static func identifiers(of evaluation: String) throws -> Set<String> {
+        Set(try tokens(of: evaluation).compactMap { kind in
+            guard case .identifier(let name) = kind else { return nil }
+            return name
+        })
+    }
+
+    private static func eventAndComparisonFeatures(of evaluation: String) throws -> Set<String> {
+        let kinds = try tokens(of: evaluation)
+        var features: Set<String> = []
+        for (index, kind) in kinds.enumerated() {
+            let previous = index > 0 ? kinds[index - 1] : nil
+            let next = index + 1 < kinds.count ? kinds[index + 1] : nil
+            switch kind {
+            case .identifier(let name) where eventIdentifiers.contains(name) || stringFunctions.contains(name):
+                features.insert(name)
+            case .identifier(pathIdentifier) where previous != .dot:
+                features.insert(topLevelPathFeature)
+            case .equal, .notEqual:
+                let isResponsibleNullTest = previous == .identifier(responsibleIdentifier) && next == .nullLiteral
+                if !isResponsibleNullTest { features.insert(kind == .equal ? "==" : "!=") }
+            case .less, .lessOrEqual, .greater, .greaterOrEqual:
+                features.insert("ordering comparison")
+            default:
+                continue
+            }
+        }
+        return features
+    }
+
+    @Test("each preset rule reads no event field and compares no process field that its translated-v1 rule does not")
+    func eachPresetRuleReadsOnlyTranslatedInputs() throws {
+        let previousRules = try Self.loadPreviousRules()
+        for rule in try Self.loadCatalog().flatMap(\.rules) {
+            let previous = try #require(previousRules[rule.id])
+            let addedFeatures = try Self.eventAndComparisonFeatures(of: rule.evaluation).subtracting(Self.eventAndComparisonFeatures(of: previous.evaluation))
+            let addedIdentifiers = try Self.identifiers(of: rule.evaluation).subtracting(Self.identifiers(of: previous.evaluation))
+            #expect(addedFeatures == [], "rule \(rule.id)")
+            #expect(addedIdentifiers == [], "rule \(rule.id)")
         }
     }
 
