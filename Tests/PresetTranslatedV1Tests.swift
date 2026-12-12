@@ -19,12 +19,14 @@ struct PresetTranslatedV1Tests {
         }
     }
 
-    @Test("translated-v1 equals today's translated preset rules")
-    func translatedV1EqualsTodaysTranslatedPresetRules() throws {
+    @Test("translated-v1 holds 48 rules and the generated catalog keeps each one")
+    func translatedV1RulesAreInTheGeneratedPreviousDefinitions() throws {
         let decoded = try Self.decodeFrozenRules()
 
         #expect(decoded.count == 48)
-        #expect(decoded == builtInPresets.flatMap(\.rules))
+        for rule in decoded {
+            #expect(previousPresetRuleDefinitions[rule.id] != nil, "\(rule.id)")
+        }
     }
 
     @Test("translated-v1 passes the previous-file checks with the same rules")

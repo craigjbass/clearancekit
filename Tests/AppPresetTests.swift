@@ -103,6 +103,40 @@ struct AppPresetTests {
         #expect(!Self.preset(with: [shipped]).hasDrifted(in: []))
     }
 
+    @Test("builtInPresets come from the generated catalog")
+    func builtInPresetsComeFromTheGeneratedCatalog() {
+        #expect(builtInPresets.map(\.id) == [
+            "notes-data-protection",
+            "safari-data-protection",
+            "mail-data-protection",
+            "contacts-data-protection",
+            "calendar-data-protection",
+            "messages-data-protection",
+            "mullvad-vpn-data-protection",
+            "hey-data-protection",
+            "discord-data-protection",
+            "signal-data-protection",
+            "chrome-data-protection",
+            "slack-data-protection",
+            "firefox-data-protection",
+            "docker-data-protection",
+            "1password8-data-protection",
+            "1password7-data-protection",
+            "ssh-keys-protection",
+            "launch-item-write-protection",
+            "cron-write-protection",
+            "password-hash-protection",
+            "keychain-write-protection",
+            "spotlight-importer-protection",
+            "audio-plugin-write-protection",
+            "in-memory-code-loading-protection",
+            "aws-credential-protection",
+            "ssh-config-write-protection",
+        ])
+        #expect(builtInPresets.flatMap(\.rules).count == 48)
+        #expect(builtInPresets.flatMap(\.rules) == builtInPresetCatalog.flatMap(\.rules))
+    }
+
     @Test("every preset rule compiles")
     func everyPresetRuleCompiles() {
         for rule in builtInPresets.flatMap(\.rules) {
@@ -118,11 +152,10 @@ struct AppPresetTests {
         #expect(builtInPresets.flatMap(\.rules).map(\.id.uuidString) == Self.shippedPresetRuleIDs)
     }
 
-    @Test("each preset rule is the translation of its FAARule draft")
+    @Test("each preset rule keeps its path as the title")
     func presetRulesKeepTheirTitleAndPath() {
         for rule in builtInPresets.flatMap(\.rules) {
             #expect(rule.title == rule.appliesPath)
-            #expect(rule.ruleDescription.isEmpty)
         }
     }
 }

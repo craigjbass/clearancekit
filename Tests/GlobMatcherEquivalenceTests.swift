@@ -114,7 +114,7 @@ private enum Corpus {
 
     static let patterns: [String] = {
         let shipped = builtinCELRules.map(\.appliesPath) + FAARuleTranslationDecisionTests.handBuiltRules.map(\.protectedPathPrefix)
-            + safariPreset.rules.map(\.appliesPath)
+            + builtInPresets.filter { $0.id == "safari-data-protection" }.flatMap(\.rules).map(\.appliesPath)
         let presetPatternsFromPathTests = [
             "/Library/Audio/Plug-Ins/Components", "/Library/Audio/Plug-Ins/HAL", "/Library/Keychains",
             "/Library/LaunchDaemons", "/private/var/at", "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",

@@ -27,6 +27,18 @@ struct AppPreset: Identifiable {
         self.isExperimental = isExperimental
     }
 
+    init(_ definition: PresetDefinition) {
+        self.init(
+            id: definition.id,
+            appName: definition.appName,
+            appBundlePath: definition.appBundlePath,
+            description: definition.description,
+            rules: definition.rules,
+            symbolName: definition.symbolName,
+            isExperimental: definition.isExperimental
+        )
+    }
+
     var resolvedBundlePath: String? {
         guard let appBundlePath else { return nil }
         if FileManager.default.fileExists(atPath: appBundlePath) { return appBundlePath }
@@ -74,12 +86,6 @@ struct AppPreset: Identifiable {
     }
 }
 
-// MARK: - Built-in preset helpers
+// MARK: - Built-in presets
 
-func apple(_ signingID: String) -> ProcessSignature {
-    ProcessSignature(teamID: appleTeamID, signingID: signingID)
-}
-
-func sig(_ teamID: String, _ signingID: String) -> ProcessSignature {
-    ProcessSignature(teamID: teamID, signingID: signingID)
-}
+let builtInPresets: [AppPreset] = builtInPresetCatalog.map(AppPreset.init)

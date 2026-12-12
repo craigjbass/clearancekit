@@ -10,8 +10,10 @@ import Foundation
 struct PresetResponsibleProcessTests {
     @Test("Safari preset allows no WebKit service without a responsible process check")
     func safariPresetListsNoWebKitSignature() {
-        let webKitAllowingRules = safariPreset.rules.filter { allowRisk(for: $0) == .webKitService }
+        let safariRules = builtInPresets.filter { $0.id == "safari-data-protection" }.flatMap(\.rules)
+        let webKitAllowingRules = safariRules.filter { allowRisk(for: $0) == .webKitService }
 
+        #expect(!safariRules.isEmpty)
         #expect(webKitAllowingRules.isEmpty)
     }
 }
