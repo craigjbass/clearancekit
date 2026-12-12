@@ -8,7 +8,7 @@ Each file `Presets/<preset id>.json` is one built-in preset. The file uses the C
 2. Give each rule a `description`, at least one `mitre` ID and test cases in `tests`. Each MITRE ID must be in `MITRETechniqueCatalog` and must not be deprecated or revoked.
 3. Add the preset ID to `Presets/order.json`.
 4. Add `$(SRCROOT)/Presets/<preset id>.json` to the `input-paths` of the "Generate Preset Catalog" build phase in `clearancekit.xcodeproj/project.xcproj`. Do this in all 3 targets: clearancekit, opfilter and clearancekitTests. `PresetCatalogBuildPhaseTests` fails if a file is missing from one target.
-5. Add equivalence or behaviour tests for each rule in `Tests/`.
+5. Add test cases to each rule inside its JSON (`tests`). Add equivalence or behaviour tests for each rule in `Tests/`.
 
 ## Change a preset
 
@@ -19,8 +19,11 @@ Change the rule in its file. Keep the rule UUID. The database signing system use
 Build the `clearancekit-cli` scheme, then run:
 
 ```bash
-clearancekit-cli validate Presets/*.json
+CLI="$(xcodebuild -scheme clearancekit-cli -showBuildSettings | awk '/ BUILT_PRODUCTS_DIR =/{print $3}')/clearancekit-cli"
+find Presets -maxdepth 1 -name '*.json' ! -name order.json -print0 | xargs -0 "$CLI" validate
 ```
+
+`order.json` is not a preset file. Do not pass it to `validate`.
 
 Exit code 0 means no fault. Exit code 1 means a fault in a file. Exit code 2 means a usage error. A fault line has the form `<path>:<line>: error: [rule <UUID>: ]<text>`.
 
