@@ -140,7 +140,7 @@ The tool needs the same decode, compile and test code as the app (#216 "one vali
 
 ### 8. Built-in rules
 
-`builtinCELRules` (`Shared/FAAPolicy.swift`) get test cases, with the same check as section 3 run by a unit test. The storage rule (`5DCEA92F-…`, "Protect the ClearanceKit policy storage") has no MITRE ID today; it gets T1562.001 (Impair Defenses: Disable or Modify Tools). The built-in rules stay Swift values, because opfilter must have them before any file or build output.
+`builtinCELRules` (`Shared/FAAPolicy.swift`) get test cases, with the same check as section 3 run by a unit test. The storage rule (`5DCEA92F-…`, "Protect the ClearanceKit policy storage") has no MITRE ID today; it gets T1685 (Disable or Modify Tools; ATT&CK 20.1 revoked T1562.001 and replaced it with T1685). The built-in rules stay Swift values, because opfilter must have them before any file or build output.
 
 ## Testing
 
@@ -185,4 +185,4 @@ The tool needs the same decode, compile and test code as the app (#216 "one vali
 | Spotlight importers | T1546 |
 | Audio plug-ins | T1546 |
 | In-memory code | T1620 (Reflective Code Loading) |
-| Built-in: ClearanceKit policy storage | T1562.001 (Impair Defenses: Disable or Modify Tools) |
+| Built-in: ClearanceKit policy storage | T1685 (Disable or Modify Tools; ATT&CK 20.1 revoked T1562.001 and replaced it with T1685) |

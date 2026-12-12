@@ -25,7 +25,7 @@
 - Checks per preset rule, each fails the build: (1) decodes with `CELRuleJSONCodec`; (2) `CELRuleDefinitionCompiler.compile(_:source:)` succeeds; (3) `applies.path` passes `PathPatternValidator`; (4) `title` and `description` not blank; (5) `mitre` has ≥ 1 ID, each in `MITRETechniqueCatalog` with status `.active` (not `.deprecated`, not `.revoked`); (6) `tests` has ≥ 1 case expecting `deny` and ≥ 1 case expecting `allow` or `notApplicable`, and every case gives `.passed` from `CELRuleTestRunner`; (7) the UUID is unique across all presets and is not a `builtinCELRules` UUID; (8) preset `id` unique; plus: `order.json` lists each preset file exactly once.
 - Every preset rule keeps its UUID, title and `doubleStarParentMatching`, and makes the same decisions as `FAARuleTranslator.definition(for:)` of today's `FAARule`. Keep the #218 guard shape (`c ? a : b`, `c` reads only process fields).
 - Upgrade outcome: `enum PresetCopyUpgradeOutcome: Equatable { case nothingToUpgrade; case upgraded(count: Int); case waitingForSignatureResolution; case failed }`.
-- Built-in storage rule `5DCEA92F-…` gets MITRE `T1562.001`.
+- Built-in storage rule `5DCEA92F-…` gets MITRE `T1685`.
 - No run-time parse of preset JSON. No AppKit, SwiftUI or SQLite import in `Shared/` or `cli/`.
 - Write all text (commits, docs, comments) per CLAUDE.md "How to write". Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
@@ -166,11 +166,11 @@
 - Modify: `Shared/FAAPolicy.swift` (`builtinCELRules`)
 - Create: `Tests/BuiltinCELRuleChecksTests.swift`
 
-- [ ] **Step 1: Write the failing test** `"each built-in rule passes the preset rule checks"`: encode each built-in rule with `CELRuleJSONCodec.encode` and run `PresetCatalogValidator.validateRuleFile` on it; `#expect` no findings. And `#expect(builtinCELRules[0].mitreTechniqueIDs == [MITRETechniqueID("T1562.001")!])`.
+- [ ] **Step 1: Write the failing test** `"each built-in rule passes the preset rule checks"`: encode each built-in rule with `CELRuleJSONCodec.encode` and run `PresetCatalogValidator.validateRuleFile` on it; `#expect` no findings. And `#expect(builtinCELRules[0].mitreTechniqueIDs == [MITRETechniqueID("T1685")!])`.
 - [ ] **Step 2:** Run. Expected: FAIL (no tests, no MITRE ID). `validateRuleFile` must apply checks 1–6 (not the catalog-wide 7–8).
 - [ ] **Step 3:** Add test cases per spec section 5 and the MITRE ID.
 - [ ] **Step 4:** Run. Expected: PASS. The `BuiltinCELRulesDecisionTests` digest is unchanged (tests and MITRE do not change decisions).
-- [ ] **Step 5:** Commit `test(cel): built-in rules carry test cases; storage rule maps to T1562.001 (#208)`.
+- [ ] **Step 5:** Commit `test(cel): built-in rules carry test cases; storage rule maps to T1685 (#208)`.
 
 ### Task 9: Docs, ADR, release note
 
