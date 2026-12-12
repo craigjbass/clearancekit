@@ -1,0 +1,417 @@
+{
+  "schemaVersion": 1,
+  "id": "launch-item-write-protection",
+  "appName": "Launch Item Protection",
+  "appBundlePath": null,
+  "description": "Blocks unauthorised processes from creating or modifying Launch Agents and Daemons — a common malware persistence technique. Legitimate package installers, MDM, and interactive shells are permitted.",
+  "symbolName": "arrow.up.circle.fill",
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "B9502AA4-0578-467A-B505-1A972B9749C7",
+      "title": "/Users/*/Library/LaunchAgents",
+      "description": "The user LaunchAgents folder holds the property lists of the agents that launchd starts when the user logs in. Only the zsh, bash, sh and dash shells and the Apple installer, PackageKit, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1543.001"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/LaunchAgents",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.path in [\n            \"/bin/zsh\",\n            \"/bin/bash\",\n            \"/bin/sh\",\n            \"/bin/dash\"\n        ] ? ALLOW\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.path in [\n        \"/bin/zsh\",\n        \"/bin/bash\",\n        \"/bin/sh\",\n        \"/bin/dash\"\n    ] ? ALLOW\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "zsh writes the file",
+          "event": {
+            "path": "/Users/alice/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/bin/zsh",
+            "teamID": "apple",
+            "signingID": "com.apple.zsh"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "the Apple installer writes the file",
+          "event": {
+            "path": "/Users/alice/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/Users/alice/Library/LaunchAgents/com.example.agent.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "E1FE1B25-EAB5-4C97-8C7F-F9EAC8A59225",
+      "title": "/Library/LaunchAgents",
+      "description": "The /Library/LaunchAgents folder holds the property lists of the agents that launchd starts for every user at login. Only the zsh, bash, sh and dash shells and the Apple installer, PackageKit, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1543.001"
+      ],
+      "applies": {
+        "path": "/Library/LaunchAgents",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.path in [\n            \"/bin/zsh\",\n            \"/bin/bash\",\n            \"/bin/sh\",\n            \"/bin/dash\"\n        ] ? ALLOW\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.path in [\n        \"/bin/zsh\",\n        \"/bin/bash\",\n        \"/bin/sh\",\n        \"/bin/dash\"\n    ] ? ALLOW\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "zsh writes the file",
+          "event": {
+            "path": "/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/bin/zsh",
+            "teamID": "apple",
+            "signingID": "com.apple.zsh"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "the Apple installer writes the file",
+          "event": {
+            "path": "/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/Library/LaunchAgents/com.example.agent.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/Library/LaunchAgents/com.example.agent.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "6362F2C6-AEC7-4803-861C-9E6199A45B55",
+      "title": "/Library/LaunchDaemons",
+      "description": "The /Library/LaunchDaemons folder holds the property lists of the daemons that launchd starts as root at boot. Only the zsh, bash, sh and dash shells and the Apple installer, PackageKit, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1543.004"
+      ],
+      "applies": {
+        "path": "/Library/LaunchDaemons",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.path in [\n            \"/bin/zsh\",\n            \"/bin/bash\",\n            \"/bin/sh\",\n            \"/bin/dash\"\n        ] ? ALLOW\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.path in [\n        \"/bin/zsh\",\n        \"/bin/bash\",\n        \"/bin/sh\",\n        \"/bin/dash\"\n    ] ? ALLOW\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "zsh writes the file",
+          "event": {
+            "path": "/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/bin/zsh",
+            "teamID": "apple",
+            "signingID": "com.apple.zsh"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "the Apple installer writes the file",
+          "event": {
+            "path": "/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "8C044D2E-CE3B-473D-9D75-DEE2A6B24B21",
+      "title": "/System/Library/LaunchDaemons",
+      "description": "The /System/Library/LaunchDaemons folder holds the property lists of the Apple system daemons that launchd starts at boot. Only processes signed by Apple may write to it; reads are not checked.",
+      "mitre": [
+        "T1543.004"
+      ],
+      "applies": {
+        "path": "/System/Library/LaunchDaemons",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.team_id in [\n            \"apple\"\n        ] ? ALLOW\n        : DENY)\n    : process.team_id in [\n        \"apple\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "an Apple process writes the file",
+          "event": {
+            "path": "/System/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/libexec/softwareupdated",
+            "teamID": "apple",
+            "signingID": "com.apple.softwareupdated"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/System/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/Applications/Example.app/Contents/MacOS/Example",
+            "teamID": "TEAMEXAMPL",
+            "signingID": "com.example.app"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/System/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/Applications/Example.app/Contents/MacOS/Example",
+            "teamID": "TEAMEXAMPL",
+            "signingID": "com.example.app"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/System/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/System/Library/LaunchDaemons/com.example.daemon.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/Applications/Example.app/Contents/MacOS/Example",
+            "teamID": "TEAMEXAMPL",
+            "signingID": "com.example.app"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

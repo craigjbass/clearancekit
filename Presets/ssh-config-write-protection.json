@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "id": "ssh-config-write-protection",
+  "appName": "SSH Config Protection",
+  "appBundlePath": null,
+  "description": "Prevents unauthorised processes from modifying SSH server and client configuration. Only Apple system software and MDM clients may write to /etc/ssh/.",
+  "symbolName": "lock.shield",
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "A8B38897-26F0-40CB-901C-F7EF765213C8",
+      "title": "/etc/ssh/",
+      "description": "The /etc/ssh folder holds the SSH client and server configuration and the SSH host keys. Only the Apple installer, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1098.004",
+        "T1546"
+      ],
+      "applies": {
+        "path": "/etc/ssh/",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "the Apple installer writes the file",
+          "event": {
+            "path": "/etc/ssh/sshd_config",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "mdmclient writes the file",
+          "event": {
+            "path": "/etc/ssh/sshd_config",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/libexec/mdmclient",
+            "teamID": "apple",
+            "signingID": "com.apple.mdmclient"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/etc/ssh/sshd_config",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/etc/ssh/sshd_config",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/etc/ssh/sshd_config",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/etc/ssh/sshd_config",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

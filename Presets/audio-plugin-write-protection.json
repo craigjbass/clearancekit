@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "id": "audio-plugin-write-protection",
+  "appName": "Audio Plugin Protection",
+  "appBundlePath": null,
+  "description": "Prevents new audio plugins from being installed in system Audio Plug-Ins directories without authorisation. Note: pro audio software installers are not included — disable this preset or add a custom rule if you install third-party audio plugins.",
+  "symbolName": "waveform.slash",
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "B878A528-7415-494C-AA5B-A6553C6ABC56",
+      "title": "/Library/Audio/Plug-Ins/Components",
+      "description": "The Components folder holds Audio Unit plug-ins, which audio apps load into their own processes. Only the Apple installer, PackageKit, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1546"
+      ],
+      "applies": {
+        "path": "/Library/Audio/Plug-Ins/Components",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "the Apple installer writes the file",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/Components/Example.component/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/Components/Example.component/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/Components/Example.component/Contents/Info.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/Components/Example.component/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/Components/Example.component/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "2A17D6B5-1820-4FEE-B080-8564D6D85760",
+      "title": "/Library/Audio/Plug-Ins/HAL",
+      "description": "The HAL folder holds Core Audio driver plug-ins, which the Core Audio daemon loads. Only the Apple installer, PackageKit, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1546"
+      ],
+      "applies": {
+        "path": "/Library/Audio/Plug-Ins/HAL",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "the Apple installer writes the file",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/HAL/Example.driver/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/HAL/Example.driver/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/HAL/Example.driver/Contents/Info.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/HAL/Example.driver/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/Library/Audio/Plug-Ins/HAL/Example.driver/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "id": "in-memory-code-loading-protection",
+  "appName": "In-Memory Code Loading",
+  "appBundlePath": null,
+  "description": "Blocks creation of temporary files used by the deprecated NSCreateObjectFileImageFromMemory API — a technique used by in-memory code loaders and certain injection tools. No legitimate software should need to create files matching this pattern.",
+  "symbolName": "memorychip.fill",
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "7F541614-31BF-4525-803F-794C578771E5",
+      "title": "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",
+      "description": "NSCreateObjectFileImageFromMemory writes a temporary file with this name when a process loads code from memory. No process may create or change such a file; reads are not checked.",
+      "mitre": [
+        "T1620"
+      ],
+      "applies": {
+        "path": "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : DENY)\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "doubleStarParentMatching": "stop_at_double_star",
+      "tests": [
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/private/var/folders/xy/abc123/T/NSCreateObjectFileImageFromMemory-AbCdEf",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "an Apple process is denied a write",
+          "event": {
+            "path": "/private/var/folders/xy/abc123/T/NSCreateObjectFileImageFromMemory-AbCdEf",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/private/var/folders/xy/abc123/T/NSCreateObjectFileImageFromMemory-AbCdEf",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/private/var/folders/xy/abc123/T/NSCreateObjectFileImageFromMemory-AbCdEf",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/private/var/folders/xy/abc123/T/NSCreateObjectFileImageFromMemory-AbCdEf",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

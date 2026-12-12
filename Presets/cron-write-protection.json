@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "id": "cron-write-protection",
+  "appName": "Cron & At Job Protection",
+  "appBundlePath": null,
+  "description": "Prevents malware from scheduling persistent tasks via cron and at. Only the system cron and at daemons may write to scheduling directories.",
+  "symbolName": "clock.badge.xmark",
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "5F0E370E-FE19-4531-8958-DC39D2CEACA9",
+      "title": "/private/var/at",
+      "description": "The /private/var/at folder holds the user crontabs and the queued at jobs. Only the Apple atrun and cron daemons may write to it; reads are not checked.",
+      "mitre": [
+        "T1053.003",
+        "T1053.002"
+      ],
+      "applies": {
+        "path": "/private/var/at",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.atrun\",\n            \"apple:com.apple.cron\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.atrun\",\n        \"apple:com.apple.cron\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "cron writes the file",
+          "event": {
+            "path": "/private/var/at/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/sbin/cron",
+            "teamID": "apple",
+            "signingID": "com.apple.cron"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "atrun writes the file",
+          "event": {
+            "path": "/private/var/at/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/libexec/atrun",
+            "teamID": "apple",
+            "signingID": "com.apple.atrun"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/private/var/at/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/private/var/at/tabs/alice",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/private/var/at/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/private/var/at/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    },
+    {
+      "id": "EFDA6E88-A410-42FF-AFBE-766D408E9253",
+      "title": "/usr/lib/cron",
+      "description": "The /usr/lib/cron path is the BSD location of the cron files. Only the Apple cron daemon may write to it; reads are not checked.",
+      "mitre": [
+        "T1053.003"
+      ],
+      "applies": {
+        "path": "/usr/lib/cron",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.cron\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.cron\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "cron writes the file",
+          "event": {
+            "path": "/usr/lib/cron/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/sbin/cron",
+            "teamID": "apple",
+            "signingID": "com.apple.cron"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/usr/lib/cron/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/usr/lib/cron/tabs/alice",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/usr/lib/cron/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/usr/lib/cron/tabs/alice",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

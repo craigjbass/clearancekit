@@ -286,13 +286,23 @@ struct PresetCatalogEquivalenceTests {
 
     // MARK: Tests
 
-    @Test("every preset rule ID is a translated-v1 rule ID")
-    func everyPresetRuleIDIsTranslated() throws {
+    private static let expectedPresetCount = 26
+    private static let expectedRuleCount = 48
+
+    @Test("the catalog holds 26 presets with 48 rules")
+    func catalogHoldsEveryPreset() throws {
+        let catalog = try Self.loadCatalog()
+
+        #expect(catalog.count == Self.expectedPresetCount)
+        #expect(catalog.flatMap(\.rules).count == Self.expectedRuleCount)
+    }
+
+    @Test("the preset rule IDs are the translated-v1 rule IDs")
+    func presetRuleIDsAreTranslated() throws {
         let previousRules = try Self.loadPreviousRules()
         let presetRules = try Self.loadCatalog().flatMap(\.rules)
 
-        #expect(!presetRules.isEmpty)
-        #expect(Set(presetRules.map(\.id)).isSubset(of: Set(previousRules.keys)))
+        #expect(Set(presetRules.map(\.id)) == Set(previousRules.keys))
     }
 
     @Test("each preset rule keeps the title, path, condition, session length and double-star matching of its translated-v1 rule")

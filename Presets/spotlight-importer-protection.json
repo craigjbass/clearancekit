@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "id": "spotlight-importer-protection",
+  "appName": "Spotlight Importer Protection",
+  "appBundlePath": null,
+  "description": "Blocks unauthorised Spotlight importer plugins from being dropped into your user Spotlight directory. Malicious .mdimporter bundles placed here execute code as you during file indexing.",
+  "symbolName": "magnifyingglass.circle.fill",
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "265DAC18-97D3-4637-B669-B767DBEC4FCF",
+      "title": "/Users/*/Library/Spotlight",
+      "description": "The user Spotlight folder holds Spotlight importer plug-ins, which run as the user when Spotlight indexes files. Only the Apple installer, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1546"
+      ],
+      "applies": {
+        "path": "/Users/*/Library/Spotlight",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "the Apple installer writes the file",
+          "event": {
+            "path": "/Users/alice/Library/Spotlight/Example.mdimporter/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/CoreServices/Installer.app/Contents/MacOS/Installer",
+            "teamID": "apple",
+            "signingID": "com.apple.installer"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "mdmclient writes the file",
+          "event": {
+            "path": "/Users/alice/Library/Spotlight/Example.mdimporter/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/libexec/mdmclient",
+            "teamID": "apple",
+            "signingID": "com.apple.mdmclient"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Spotlight/Example.mdimporter/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/Users/alice/Library/Spotlight/Example.mdimporter/Contents/Info.plist",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Spotlight/Example.mdimporter/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/Library/Spotlight/Example.mdimporter/Contents/Info.plist",
+            "access": "WRITE",
+            "operation": "create"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}

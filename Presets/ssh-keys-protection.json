@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "id": "ssh-keys-protection",
+  "appName": "SSH Keys",
+  "appBundlePath": null,
+  "description": "Prevents other processes from writing to your SSH key directory. Protects private keys from being replaced or injected by malicious software. Read protection for private keys is not included — the list of legitimate readers (git clients, terminal apps, deployment tools) is too environment-specific for a built-in preset.",
+  "symbolName": "key.fill",
+  "isExperimental": true,
+  "rules": [
+    {
+      "id": "D94B5E1E-C467-4AC9-9EB7-9AEFB7020749",
+      "title": "/Users/*/.ssh",
+      "description": "The .ssh folder holds SSH private keys and the authorized_keys file. Only the zsh, bash, sh and dash shells, the Apple SSH tools, and the Apple installer, software update and MDM services may write to it; reads are not checked.",
+      "mitre": [
+        "T1098.004",
+        "T1552.004"
+      ],
+      "applies": {
+        "path": "/Users/*/.ssh",
+        "when": "access == WRITE"
+      },
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.path in [\n            \"/bin/zsh\",\n            \"/bin/bash\",\n            \"/bin/sh\",\n            \"/bin/dash\"\n        ] ? ALLOW\n        : responsible.signature in [\n            \"apple:com.apple.ssh-agent\",\n            \"apple:com.apple.openssh\",\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.ssh\"\n        ] ? ALLOW\n        : DENY)\n    : process.path in [\n        \"/bin/zsh\",\n        \"/bin/bash\",\n        \"/bin/sh\",\n        \"/bin/dash\"\n    ] ? ALLOW\n    : process.signature in [\n        \"apple:com.apple.ssh-agent\",\n        \"apple:com.apple.openssh\",\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.ssh\"\n    ] ? ALLOW\n    : DENY",
+      "authorizationSessionSeconds": 300,
+      "tests": [
+        {
+          "name": "zsh writes the file",
+          "event": {
+            "path": "/Users/alice/.ssh/authorized_keys",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/zsh",
+            "teamID": "apple",
+            "signingID": "com.apple.zsh"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "ssh-agent writes the file",
+          "event": {
+            "path": "/Users/alice/.ssh/authorized_keys",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/ssh-agent",
+            "teamID": "apple",
+            "signingID": "com.apple.ssh-agent"
+          },
+          "expect": "ALLOW"
+        },
+        {
+          "name": "an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/.ssh/authorized_keys",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/usr/bin/curl",
+            "teamID": "apple",
+            "signingID": "com.apple.curl"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a read by an unknown process is not checked",
+          "event": {
+            "path": "/Users/alice/.ssh/authorized_keys",
+            "access": "READ",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "NOT_APPLICABLE"
+        },
+        {
+          "name": "a WebKit service with no responsible process is denied a write",
+          "event": {
+            "path": "/Users/alice/.ssh/authorized_keys",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "expect": "DENY"
+        },
+        {
+          "name": "a WebKit service for an unknown process is denied a write",
+          "event": {
+            "path": "/Users/alice/.ssh/authorized_keys",
+            "access": "WRITE",
+            "operation": "open"
+          },
+          "process": {
+            "path": "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent",
+            "teamID": "apple",
+            "signingID": "com.apple.WebKit.WebContent"
+          },
+          "responsible": {
+            "path": "/bin/cat",
+            "teamID": "apple",
+            "signingID": "com.apple.cat"
+          },
+          "expect": "DENY"
+        }
+      ]
+    }
+  ]
+}
