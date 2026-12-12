@@ -62,7 +62,7 @@ private func failedTestLines(of compiled: CompiledCELRuleDocument) -> [String] {
     return zip(tests, results).enumerated().compactMap { index, pair in
         CELRuleJSONErrorText.testReportLine(for: CELRuleEditorTestReport(
             index: index,
-            label: CELRuleJSONEditorState.testCaseLabel(of: pair.0, at: index),
+            label: CELRuleJSONErrorText.testCaseLabel(of: pair.0, at: index),
             expected: pair.0.expected,
             result: pair.1,
             location: .field(path: "tests[\(index)]")

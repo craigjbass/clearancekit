@@ -17,3 +17,25 @@ enum CELError: Error, Equatable, Sendable {
     case internalInvariant(String)
     case wrongResultType(expected: CELType, found: CELType)
 }
+
+extension CELError {
+    var sourceLocation: CELSourceLocation? {
+        switch self {
+        case .unexpectedCharacter(_, let location),
+             .unterminatedString(let location),
+             .invalidEscape(let location),
+             .integerOverflow(let location),
+             .unexpectedToken(_, let location),
+             .nestingTooDeep(_, let location),
+             .expressionTooTall(_, let location),
+             .unknownIdentifier(_, let location),
+             .unknownField(_, let location),
+             .unknownFunction(_, let location),
+             .typeMismatch(_, _, let location),
+             .unsupportedFeature(_, let location):
+            return location
+        case .sourceTooLong, .evaluationFailed, .costLimitExceeded, .internalInvariant, .wrongResultType:
+            return nil
+        }
+    }
+}
