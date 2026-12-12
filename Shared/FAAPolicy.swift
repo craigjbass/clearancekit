@@ -430,6 +430,50 @@ private let builtinPAMEvaluation = """
     ] ? ALLOW : DENY
     """
 
+private let builtinStorageFile = "/Library/Application Support/clearancekit/rules.db"
+private let builtinPAMFile = "/etc/pam.d/sudo"
+private let builtinWebKitSigningID = "com.apple.WebKit.Networking"
+
+private func builtinTestProcess(path: String, teamID: String, signingID: String) -> CELRuleTestProcess {
+    CELRuleTestProcess(path: path, teamID: teamID, signingID: signingID, ancestors: [])
+}
+
+private let builtinClearanceKitProcess = builtinTestProcess(path: "/Library/SystemExtensions/opfilter", teamID: clearancekitTeamID, signingID: XPCConstants.serviceName)
+private let builtinInstallerProcess = builtinTestProcess(path: "/usr/sbin/installer", teamID: appleTeamID, signingID: "com.apple.installer")
+private let builtinUnknownProcess = builtinTestProcess(path: "/tmp/unknown", teamID: "TEAMUNKNWN", signingID: "com.example.unknown")
+private let builtinWebKitProcess = builtinTestProcess(path: "/System/Library/Frameworks/WebKit.framework/XPCServices/com.apple.WebKit.Networking.xpc", teamID: appleTeamID, signingID: builtinWebKitSigningID)
+
+private func builtinTestCase(
+    _ name: String,
+    path: String,
+    access: CELRuleTestAccess,
+    process: CELRuleTestProcess,
+    responsible: CELRuleTestProcess? = nil,
+    expected: CELRuleTestOutcome
+) -> CELRuleTestCase {
+    CELRuleTestCase(
+        name: name,
+        event: CELRuleTestEvent(path: path, access: access, operation: .open),
+        process: process,
+        responsible: responsible,
+        expected: expected
+    )
+}
+
+private let builtinStorageTests: [CELRuleTestCase] = [
+    builtinTestCase("The ClearanceKit system extension opens the storage", path: builtinStorageFile, access: .read, process: builtinClearanceKitProcess, expected: .allow),
+    builtinTestCase("An unknown process opens the storage", path: builtinStorageFile, access: .read, process: builtinUnknownProcess, expected: .deny),
+    builtinTestCase("A WebKit service for ClearanceKit opens the storage", path: builtinStorageFile, access: .read, process: builtinWebKitProcess, responsible: builtinClearanceKitProcess, expected: .allow),
+    builtinTestCase("A WebKit service for an unknown process opens the storage", path: builtinStorageFile, access: .read, process: builtinWebKitProcess, responsible: builtinUnknownProcess, expected: .deny),
+]
+
+private let builtinPAMTests: [CELRuleTestCase] = [
+    builtinTestCase("The Apple installer writes to the PAM configuration", path: builtinPAMFile, access: .write, process: builtinInstallerProcess, expected: .allow),
+    builtinTestCase("An unknown process writes to the PAM configuration", path: builtinPAMFile, access: .write, process: builtinUnknownProcess, expected: .deny),
+    builtinTestCase("A WebKit service for the Apple installer writes to the PAM configuration", path: builtinPAMFile, access: .write, process: builtinWebKitProcess, responsible: builtinInstallerProcess, expected: .allow),
+    builtinTestCase("An unknown process reads the PAM configuration", path: builtinPAMFile, access: .read, process: builtinUnknownProcess, expected: .notApplicable),
+]
+
 /// The built-in rules, in CEL. Each rule keeps the ID of the FAARule built-in
 /// rule that it replaced. `BuiltinCELRulesDecisionTests` pins the decisions of
 /// each rule, also for every WebKit service process with each responsible
@@ -439,12 +483,12 @@ let builtinCELRules: [CELRuleDefinition] = [
         id: UUID(uuidString: "5DCEA92F-C4FB-4D5D-9E56-FD36D8F330DF")!,
         title: "Protect the ClearanceKit policy storage",
         ruleDescription: "Only the ClearanceKit system extension opens files in the ClearanceKit policy storage folder. Other processes cannot read or change the stored rules.",
-        mitreTechniqueIDs: [],
+        mitreTechniqueIDs: [MITRETechniqueID("T1685")!],
         appliesPath: "/Library/Application Support/clearancekit",
         appliesCondition: nil,
         evaluation: builtinStorageEvaluation,
         authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
-        tests: []
+        tests: builtinStorageTests
     ),
     CELRuleDefinition(
         id: UUID(uuidString: "A5816D31-EF55-4B7C-AF20-689D7AC3EF1A")!,
@@ -455,7 +499,7 @@ let builtinCELRules: [CELRuleDefinition] = [
         appliesCondition: "access == WRITE",
         evaluation: builtinPAMEvaluation,
         authorizationSessionDuration: CELRuleDefinition.defaultAuthorizationSessionDuration,
-        tests: []
+        tests: builtinPAMTests
     ),
 ]
 
