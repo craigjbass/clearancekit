@@ -1,0 +1,642 @@
+[
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Group Containers/group.com.apple.notes"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.Notes\", \"apple:com.apple.Notes.WidgetExtension\", \"apple:com.apple.Notes.QuickLookExtension\", \"apple:com.apple.Notes.SharingExtension\", \"apple:com.apple.Notes.SpotlightIndexExtension\", \"apple:com.apple.Notes.IntentsExtension\", \"apple:com.apple.LinkedNotesUIService\", \"apple:com.apple.accountsd\", \"apple:com.apple.PaperKit.extension.ui\", \"apple:com.apple.photolibraryd\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.Notes\", \"apple:com.apple.Notes.WidgetExtension\", \"apple:com.apple.Notes.QuickLookExtension\", \"apple:com.apple.Notes.SharingExtension\", \"apple:com.apple.Notes.SpotlightIndexExtension\", \"apple:com.apple.Notes.IntentsExtension\", \"apple:com.apple.LinkedNotesUIService\", \"apple:com.apple.accountsd\", \"apple:com.apple.PaperKit.extension.ui\", \"apple:com.apple.photolibraryd\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0002-0001-0001-000000000001",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Group Containers/group.com.apple.notes"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Safari"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\", \"apple:com.apple.UserEventAgent\", \"apple:com.apple.SafariNotificationAgent\", \"apple:com.apple.Passwords\", \"apple:com.apple.Passwords.MenuBarExtra\", \"apple:com.apple.Safari.SafariWidgetExtension\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\", \"apple:com.apple.UserEventAgent\", \"apple:com.apple.SafariNotificationAgent\", \"apple:com.apple.Passwords\", \"apple:com.apple.Passwords.MenuBarExtra\", \"apple:com.apple.Safari.SafariWidgetExtension\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0001-0001-0001-000000000001",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Safari"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Containers/com.apple.Safari"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\", \"apple:com.apple.Passwords\", \"apple:com.apple.Passwords.MenuBarExtra\", \"apple:com.apple.quicklook.ThumbnailsAgent\", \"apple:com.apple.quicklook.thumbnail.TextExtension\", \"apple:com.apple.SafariServices\", \"apple:com.apple.syncdefaultsd\", \"apple:com.apple.screencaptureui\", \"apple:com.apple.Safari.SafariLinkExtension\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\", \"apple:com.apple.Passwords\", \"apple:com.apple.Passwords.MenuBarExtra\", \"apple:com.apple.quicklook.ThumbnailsAgent\", \"apple:com.apple.quicklook.thumbnail.TextExtension\", \"apple:com.apple.SafariServices\", \"apple:com.apple.syncdefaultsd\", \"apple:com.apple.screencaptureui\", \"apple:com.apple.Safari.SafariLinkExtension\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0001-0001-0001-000000000002",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Containers/com.apple.Safari"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Group Containers/group.com.apple.safari"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0001-0001-0001-000000000003",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Group Containers/group.com.apple.safari"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Cookies/Cookies.binarycookies"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\", \"apple:com.apple.Passwords\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.Safari\", \"apple:com.apple.Safari.History\", \"apple:com.apple.Safari.SandboxBroker\", \"apple:com.apple.SafariBookmarksSyncAgent\", \"apple:com.apple.AuthenticationServicesCore.AuthenticationServicesAgent\", \"apple:com.apple.SafariPlatformSupport.Helper\", \"apple:com.apple.Safari.PasswordBreachAgent\", \"apple:com.apple.Safari.CacheDeleteExtension\", \"apple:com.apple.AuthenticationServices.Helper\", \"apple:com.apple.Passwords\"] ? ALLOW : DENY",
+    "id" : "B0267342-C6B1-4348-8412-C188DF765752",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Cookies/Cookies.binarycookies"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Mail"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.mail\", \"apple:com.apple.email.maild\", \"apple:com.apple.MailCacheDelete\", \"apple:com.apple.MailServiceAgent\", \"apple:com.apple.MailTrafficAgent\", \"apple:com.apple.mail.XPCHelper\", \"apple:com.apple.exchange.exchangesyncd\", \"apple:com.apple.accountsd\", \"apple:com.apple.IMCore\", \"apple:com.apple.textunderstandingd\", \"apple:com.apple.mds_stores\", \"apple:com.apple.Spotlight\", \"apple:com.apple.mail.SpotlightIndexExtension\", \"apple:com.apple.suggestd\", \"apple:com.apple.campo\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.mail\", \"apple:com.apple.email.maild\", \"apple:com.apple.MailCacheDelete\", \"apple:com.apple.MailServiceAgent\", \"apple:com.apple.MailTrafficAgent\", \"apple:com.apple.mail.XPCHelper\", \"apple:com.apple.exchange.exchangesyncd\", \"apple:com.apple.accountsd\", \"apple:com.apple.IMCore\", \"apple:com.apple.textunderstandingd\", \"apple:com.apple.mds_stores\", \"apple:com.apple.Spotlight\", \"apple:com.apple.mail.SpotlightIndexExtension\", \"apple:com.apple.suggestd\", \"apple:com.apple.campo\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0003-0001-0001-000000000001",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Mail"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Containers/com.apple.mail"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.mail\", \"apple:com.apple.email.maild\", \"apple:com.apple.MailCacheDelete\", \"apple:com.apple.MailServiceAgent\", \"apple:com.apple.MailTrafficAgent\", \"apple:com.apple.mail.XPCHelper\", \"apple:com.apple.exchange.exchangesyncd\", \"apple:com.apple.accountsd\", \"apple:com.apple.IMCore\", \"apple:com.apple.textunderstandingd\", \"apple:com.apple.syncdefaultsd\", \"apple:com.apple.quicklook.ThumbnailsAgent\", \"apple:com.apple.quicklook.thumbnail.ImageExtension\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.mail\", \"apple:com.apple.email.maild\", \"apple:com.apple.MailCacheDelete\", \"apple:com.apple.MailServiceAgent\", \"apple:com.apple.MailTrafficAgent\", \"apple:com.apple.mail.XPCHelper\", \"apple:com.apple.exchange.exchangesyncd\", \"apple:com.apple.accountsd\", \"apple:com.apple.IMCore\", \"apple:com.apple.textunderstandingd\", \"apple:com.apple.syncdefaultsd\", \"apple:com.apple.quicklook.ThumbnailsAgent\", \"apple:com.apple.quicklook.thumbnail.ImageExtension\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0003-0001-0001-000000000002",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Containers/com.apple.mail"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Group Containers/group.com.apple.mail.shared"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.mail\", \"apple:com.apple.email.maild\", \"apple:com.apple.MailCacheDelete\", \"apple:com.apple.MailServiceAgent\", \"apple:com.apple.MailTrafficAgent\", \"apple:com.apple.mail.XPCHelper\", \"apple:com.apple.exchange.exchangesyncd\", \"apple:com.apple.accountsd\", \"apple:com.apple.IMCore\", \"apple:com.apple.textunderstandingd\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.mail\", \"apple:com.apple.email.maild\", \"apple:com.apple.MailCacheDelete\", \"apple:com.apple.MailServiceAgent\", \"apple:com.apple.MailTrafficAgent\", \"apple:com.apple.mail.XPCHelper\", \"apple:com.apple.exchange.exchangesyncd\", \"apple:com.apple.accountsd\", \"apple:com.apple.IMCore\", \"apple:com.apple.textunderstandingd\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0003-0001-0001-000000000003",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Group Containers/group.com.apple.mail.shared"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/AddressBook"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.AddressBook\", \"apple:com.apple.AddressBook.abd\", \"apple:com.apple.contactsd\", \"apple:com.apple.accountsd\", \"apple:com.apple.AddressBookSourceSync\", \"apple:com.apple.ABAssistantService\", \"apple:com.apple.MobileSMS\", \"apple:com.apple.internetAccountsMigrator\", \"apple:com.apple.Family-Settings.extension\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.AddressBook\", \"apple:com.apple.AddressBook.abd\", \"apple:com.apple.contactsd\", \"apple:com.apple.accountsd\", \"apple:com.apple.AddressBookSourceSync\", \"apple:com.apple.ABAssistantService\", \"apple:com.apple.MobileSMS\", \"apple:com.apple.internetAccountsMigrator\", \"apple:com.apple.Family-Settings.extension\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0004-0001-0001-000000000001",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/AddressBook"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Containers/com.apple.AddressBook"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.AddressBook\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.AddressBook\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0004-0001-0001-000000000002",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Containers/com.apple.AddressBook"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Containers/com.apple.iCal"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.iCal\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.iCal\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0005-0001-0001-000000000002",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Containers/com.apple.iCal"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Group Containers/group.com.apple.calendar"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.iCal\", \"apple:com.apple.calaccessd\", \"apple:com.apple.dataaccess.dataaccessd\", \"apple:com.apple.CalendarWeatherKitService\", \"apple:com.apple.DataDetectorsViewService\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.iCal\", \"apple:com.apple.calaccessd\", \"apple:com.apple.dataaccess.dataaccessd\", \"apple:com.apple.CalendarWeatherKitService\", \"apple:com.apple.DataDetectorsViewService\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0005-0001-0001-000000000003",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Group Containers/group.com.apple.calendar"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Messages"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.MobileSMS\", \"apple:com.apple.imagent\", \"apple:com.apple.imdpersistence.IMDPersistenceAgent\", \"apple:com.apple.imtransferservices.IMTransferAgent\", \"apple:com.apple.imtranscoding.IMTranscoderAgent\", \"apple:com.apple.MessagesBlastDoorService\", \"apple:com.apple.AddressBook\", \"apple:com.apple.messages.AssistantExtension\", \"apple:com.apple.IMAutomaticHistoryDeletionAgent\", \"apple:com.apple.messagesescrowd\", \"apple:com.apple.mdwrite\", \"apple:com.apple.quicklook.ThumbnailsAgent\", \"apple:com.apple.quicklook.thumbnail.ImageExtension\", \"apple:com.apple.quicklook.QuickLookUIService\", \"apple:com.apple.quicklook.thumbnail.OfficeExtension\", \"apple:com.apple.mediaanalysisd\", \"apple:com.apple.photolibraryd\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.MobileSMS\", \"apple:com.apple.imagent\", \"apple:com.apple.imdpersistence.IMDPersistenceAgent\", \"apple:com.apple.imtransferservices.IMTransferAgent\", \"apple:com.apple.imtranscoding.IMTranscoderAgent\", \"apple:com.apple.MessagesBlastDoorService\", \"apple:com.apple.AddressBook\", \"apple:com.apple.messages.AssistantExtension\", \"apple:com.apple.IMAutomaticHistoryDeletionAgent\", \"apple:com.apple.messagesescrowd\", \"apple:com.apple.mdwrite\", \"apple:com.apple.quicklook.ThumbnailsAgent\", \"apple:com.apple.quicklook.thumbnail.ImageExtension\", \"apple:com.apple.quicklook.QuickLookUIService\", \"apple:com.apple.quicklook.thumbnail.OfficeExtension\", \"apple:com.apple.mediaanalysisd\", \"apple:com.apple.photolibraryd\"] ? ALLOW : DENY",
+    "id" : "A1B2C3D4-0007-0001-0001-000000000001",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Messages"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/Mullvad VPN"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"CKG9MXH72F:net.mullvad.vpn\", \"CKG9MXH72F:net.mullvad.vpn.helper\"] ? ALLOW : DENY) : process.signature in [\"CKG9MXH72F:net.mullvad.vpn\", \"CKG9MXH72F:net.mullvad.vpn.helper\"] ? ALLOW : DENY",
+    "id" : "DC713D06-077B-4243-A3C7-B713AD724E47",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/Mullvad VPN"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/HEY"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"473F8PJA84:com.hey.app.desktop\", \"473F8PJA84:com.hey.app.desktop.helper\", \"473F8PJA84:chrome_crashpad_handler\"] ? ALLOW : responsible.ancestors.exists(ancestor, ancestor.signature in [\"473F8PJA84:com.hey.app.desktop\"]) ? ALLOW : DENY) : process.signature in [\"473F8PJA84:com.hey.app.desktop\", \"473F8PJA84:com.hey.app.desktop.helper\", \"473F8PJA84:chrome_crashpad_handler\"] ? ALLOW : process.ancestors.exists(ancestor, ancestor.signature in [\"473F8PJA84:com.hey.app.desktop\"]) ? ALLOW : DENY",
+    "id" : "CBAA6EE3-009A-4969-B516-892162682F74",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/HEY"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/discord"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"53Q6R32WPB:com.hnc.Discord\", \"53Q6R32WPB:com.hnc.Discord.helper\", \"53Q6R32WPB:com.hnc.Discord.helper.Renderer\", \"53Q6R32WPB:chrome_crashpad_handler\", \"53Q6R32WPB:ShipIt\"] ? ALLOW : DENY) : process.signature in [\"53Q6R32WPB:com.hnc.Discord\", \"53Q6R32WPB:com.hnc.Discord.helper\", \"53Q6R32WPB:com.hnc.Discord.helper.Renderer\", \"53Q6R32WPB:chrome_crashpad_handler\", \"53Q6R32WPB:ShipIt\"] ? ALLOW : DENY",
+    "id" : "5E43F67E-2DB2-40EF-9AF8-E542193CECFC",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/discord"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Caches/com.hnc.Discord"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"53Q6R32WPB:com.hnc.Discord\"] ? ALLOW : DENY) : process.signature in [\"53Q6R32WPB:com.hnc.Discord\"] ? ALLOW : DENY",
+    "id" : "74F63DEF-A0A2-4C4A-AC7B-A5B47ADAA88A",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Caches/com.hnc.Discord"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Caches/com.hnc.Discord.ShipIt"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"53Q6R32WPB:com.hnc.Discord\", \"apple:com.apple.ditto\", \"apple:com.apple.xpc.proxy\", \"53Q6R32WPB:ShipIt\"] ? ALLOW : DENY) : process.signature in [\"53Q6R32WPB:com.hnc.Discord\", \"apple:com.apple.ditto\", \"apple:com.apple.xpc.proxy\", \"53Q6R32WPB:ShipIt\"] ? ALLOW : DENY",
+    "id" : "A181F1A5-B68C-4E0F-827F-61155A15CE98",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Caches/com.hnc.Discord.ShipIt"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/Signal"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"U68MSDN6DR:org.whispersystems.signal-desktop\", \"U68MSDN6DR:org.whispersystems.signal-desktop.helper.Renderer\", \"U68MSDN6DR:org.whispersystems.signal-desktop.helper\", \"apple:com.apple.usernoted\"] ? ALLOW : DENY) : process.signature in [\"U68MSDN6DR:org.whispersystems.signal-desktop\", \"U68MSDN6DR:org.whispersystems.signal-desktop.helper.Renderer\", \"U68MSDN6DR:org.whispersystems.signal-desktop.helper\", \"apple:com.apple.usernoted\"] ? ALLOW : DENY",
+    "id" : "D8D8D470-643F-41F3-8BF0-00D390002311",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/Signal"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/Google/Chrome"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"EQHXZ8M8AV:com.google.Chrome.helper\", \"EQHXZ8M8AV:com.google.Chrome\", \"EQHXZ8M8AV:com.google.GoogleUpdater\", \"EQHXZ8M8AV:chrome_crashpad_handler\", \"apple:com.apple.LoginItems-Settings.extension\", \"apple:com.apple.Safari.BrowserDataImportingService\"] ? ALLOW : responsible.ancestors.exists(ancestor, ancestor.signature in [\"EQHXZ8M8AV:com.google.GoogleUpdater\"]) ? ALLOW : DENY) : process.signature in [\"EQHXZ8M8AV:com.google.Chrome.helper\", \"EQHXZ8M8AV:com.google.Chrome\", \"EQHXZ8M8AV:com.google.GoogleUpdater\", \"EQHXZ8M8AV:chrome_crashpad_handler\", \"apple:com.apple.LoginItems-Settings.extension\", \"apple:com.apple.Safari.BrowserDataImportingService\"] ? ALLOW : process.ancestors.exists(ancestor, ancestor.signature in [\"EQHXZ8M8AV:com.google.GoogleUpdater\"]) ? ALLOW : DENY",
+    "id" : "2E8546E3-C08A-4877-986D-3E676A4B96F3",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/Google/Chrome"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/Google/GoogleUpdater"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"EQHXZ8M8AV:com.google.Chrome.helper\", \"EQHXZ8M8AV:com.google.Chrome\", \"EQHXZ8M8AV:com.google.GoogleUpdater\", \"EQHXZ8M8AV:chrome_crashpad_handler\", \"apple:com.apple.LoginItems-Settings.extension\", \"apple:com.apple.Safari.BrowserDataImportingService\", \"apple:com.apple.nehelper\", \"apple:com.apple.ecosystemanalyticsd\", \"apple:com.apple.backgroundtaskmanagementd\"] ? ALLOW : responsible.ancestors.exists(ancestor, ancestor.signature in [\"EQHXZ8M8AV:com.google.GoogleUpdater\"]) ? ALLOW : DENY) : process.signature in [\"EQHXZ8M8AV:com.google.Chrome.helper\", \"EQHXZ8M8AV:com.google.Chrome\", \"EQHXZ8M8AV:com.google.GoogleUpdater\", \"EQHXZ8M8AV:chrome_crashpad_handler\", \"apple:com.apple.LoginItems-Settings.extension\", \"apple:com.apple.Safari.BrowserDataImportingService\", \"apple:com.apple.nehelper\", \"apple:com.apple.ecosystemanalyticsd\", \"apple:com.apple.backgroundtaskmanagementd\"] ? ALLOW : process.ancestors.exists(ancestor, ancestor.signature in [\"EQHXZ8M8AV:com.google.GoogleUpdater\"]) ? ALLOW : DENY",
+    "id" : "DF5BFEFE-4CE8-4FFF-BD16-000F3EEA1618",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/Google/GoogleUpdater"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Caches/Google/Chrome"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"EQHXZ8M8AV:com.google.Chrome.helper\", \"EQHXZ8M8AV:com.google.Chrome\"] ? ALLOW : DENY) : process.signature in [\"EQHXZ8M8AV:com.google.Chrome.helper\", \"EQHXZ8M8AV:com.google.Chrome\"] ? ALLOW : DENY",
+    "id" : "09627815-1A42-4ABD-968E-F2AE94745282",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Caches/Google/Chrome"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/Slack"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"BQR82RBBHL:com.tinyspeck.slackmacgap\", \"BQR82RBBHL:com.tinyspeck.slackmacgap.helper\", \"BQR82RBBHL:chrome_crashpad_handler\"] ? ALLOW : DENY) : process.signature in [\"BQR82RBBHL:com.tinyspeck.slackmacgap\", \"BQR82RBBHL:com.tinyspeck.slackmacgap.helper\", \"BQR82RBBHL:chrome_crashpad_handler\"] ? ALLOW : DENY",
+    "id" : "AEB805E5-F1F5-4717-B0E5-42FA599FCDB6",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/Slack"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Caches/com.tinyspeck.slackmacgap"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"BQR82RBBHL:com.tinyspeck.slackmacgap\"] ? ALLOW : DENY) : process.signature in [\"BQR82RBBHL:com.tinyspeck.slackmacgap\"] ? ALLOW : DENY",
+    "id" : "4B6583B8-A7A0-4C7B-A3F2-7B6AB1D4DD7B",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Caches/com.tinyspeck.slackmacgap"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/Firefox"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"43AQ936H96:org.mozilla.firefox\", \"43AQ936H96:org.mozilla.updater\", \"43AQ936H96:org.mozilla.crashreporter\", \"43AQ936H96:org.mozilla.plugincontainer\"] ? ALLOW : DENY) : process.signature in [\"43AQ936H96:org.mozilla.firefox\", \"43AQ936H96:org.mozilla.updater\", \"43AQ936H96:org.mozilla.crashreporter\", \"43AQ936H96:org.mozilla.plugincontainer\"] ? ALLOW : DENY",
+    "id" : "640EEB1F-E28A-464B-961C-82D21CD9BD22",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/Firefox"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Caches/Firefox"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"43AQ936H96:org.mozilla.firefox\", \"43AQ936H96:org.mozilla.updater\", \"43AQ936H96:org.mozilla.crashreporter\", \"43AQ936H96:org.mozilla.plugincontainer\"] ? ALLOW : DENY) : process.signature in [\"43AQ936H96:org.mozilla.firefox\", \"43AQ936H96:org.mozilla.updater\", \"43AQ936H96:org.mozilla.crashreporter\", \"43AQ936H96:org.mozilla.plugincontainer\"] ? ALLOW : DENY",
+    "id" : "8472F3F9-521D-48F2-9E0F-171B1FD8CF54",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Caches/Firefox"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Group Containers/group.com.docker"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.team_id in [\"9BNSXJN65R\"] ? ALLOW : DENY) : process.team_id in [\"9BNSXJN65R\"] ? ALLOW : DENY",
+    "id" : "63555107-DFE5-4A2F-8CA9-8115D3B8DF64",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Group Containers/group.com.docker"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/.docker"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.team_id in [\"9BNSXJN65R\"] ? ALLOW : DENY) : process.team_id in [\"9BNSXJN65R\"] ? ALLOW : DENY",
+    "id" : "9D7FB36C-2F6A-4612-B9C0-6AA92E7F3215",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/.docker"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Group Containers/2BUA8C4S2C.com.agilebits"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"2BUA8C4S2C:com.1password.1password\", \"2BUA8C4S2C:com.1password.1password.helper\", \"2BUA8C4S2C:com.1password.1password.helper.xpc\", \"2BUA8C4S2C:com.agilebits.onepassword7\", \"2BUA8C4S2C:com.agilebits.onepassword7-helper\"] ? ALLOW : DENY) : process.signature in [\"2BUA8C4S2C:com.1password.1password\", \"2BUA8C4S2C:com.1password.1password.helper\", \"2BUA8C4S2C:com.1password.1password.helper.xpc\", \"2BUA8C4S2C:com.agilebits.onepassword7\", \"2BUA8C4S2C:com.agilebits.onepassword7-helper\"] ? ALLOW : DENY",
+    "id" : "19B1892A-245D-4EB1-A283-B68AA5501049",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Group Containers/2BUA8C4S2C.com.agilebits"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Application Support/1Password 4"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"2BUA8C4S2C:com.1password.1password\", \"2BUA8C4S2C:com.1password.1password.helper\", \"2BUA8C4S2C:com.1password.1password.helper.xpc\", \"2BUA8C4S2C:com.agilebits.onepassword7\", \"2BUA8C4S2C:com.agilebits.onepassword7-helper\"] ? ALLOW : DENY) : process.signature in [\"2BUA8C4S2C:com.1password.1password\", \"2BUA8C4S2C:com.1password.1password.helper\", \"2BUA8C4S2C:com.1password.1password.helper.xpc\", \"2BUA8C4S2C:com.agilebits.onepassword7\", \"2BUA8C4S2C:com.agilebits.onepassword7-helper\"] ? ALLOW : DENY",
+    "id" : "44D409E4-E140-4659-BA66-CF1F2481B8A8",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Application Support/1Password 4"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Group Containers/2BUA8C4S2C.com.agilebits.onepassword4-helper"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"2BUA8C4S2C:com.1password.1password\", \"2BUA8C4S2C:com.1password.1password.helper\", \"2BUA8C4S2C:com.1password.1password.helper.xpc\", \"2BUA8C4S2C:com.agilebits.onepassword7\", \"2BUA8C4S2C:com.agilebits.onepassword7-helper\"] ? ALLOW : DENY) : process.signature in [\"2BUA8C4S2C:com.1password.1password\", \"2BUA8C4S2C:com.1password.1password.helper\", \"2BUA8C4S2C:com.1password.1password.helper.xpc\", \"2BUA8C4S2C:com.agilebits.onepassword7\", \"2BUA8C4S2C:com.agilebits.onepassword7-helper\"] ? ALLOW : DENY",
+    "id" : "C3FF2E82-40D3-4A45-9E5D-A87B7BD4283C",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Group Containers/2BUA8C4S2C.com.agilebits.onepassword4-helper"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/.ssh",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : responsible.signature in [\"apple:com.apple.ssh-agent\", \"apple:com.apple.openssh\", \"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.ssh\"] ? ALLOW : DENY) : process.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : process.signature in [\"apple:com.apple.ssh-agent\", \"apple:com.apple.openssh\", \"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.ssh\"] ? ALLOW : DENY",
+    "id" : "D94B5E1E-C467-4AC9-9EB7-9AEFB7020749",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/.ssh"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/LaunchAgents",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : responsible.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY) : process.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : process.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY",
+    "id" : "B9502AA4-0578-467A-B505-1A972B9749C7",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/LaunchAgents"
+  },
+  {
+    "applies" : {
+      "path" : "/Library/LaunchAgents",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : responsible.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY) : process.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : process.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY",
+    "id" : "E1FE1B25-EAB5-4C97-8C7F-F9EAC8A59225",
+    "mitre" : [
+
+    ],
+    "title" : "/Library/LaunchAgents"
+  },
+  {
+    "applies" : {
+      "path" : "/Library/LaunchDaemons",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : responsible.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY) : process.path in [\"/bin/zsh\", \"/bin/bash\", \"/bin/sh\", \"/bin/dash\"] ? ALLOW : process.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY",
+    "id" : "6362F2C6-AEC7-4803-861C-9E6199A45B55",
+    "mitre" : [
+
+    ],
+    "title" : "/Library/LaunchDaemons"
+  },
+  {
+    "applies" : {
+      "path" : "/System/Library/LaunchDaemons",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.team_id in [\"apple\"] ? ALLOW : DENY) : process.team_id in [\"apple\"] ? ALLOW : DENY",
+    "id" : "8C044D2E-CE3B-473D-9D75-DEE2A6B24B21",
+    "mitre" : [
+
+    ],
+    "title" : "/System/Library/LaunchDaemons"
+  },
+  {
+    "applies" : {
+      "path" : "/private/var/at",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.atrun\", \"apple:com.apple.cron\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.atrun\", \"apple:com.apple.cron\"] ? ALLOW : DENY",
+    "id" : "5F0E370E-FE19-4531-8958-DC39D2CEACA9",
+    "mitre" : [
+
+    ],
+    "title" : "/private/var/at"
+  },
+  {
+    "applies" : {
+      "path" : "/usr/lib/cron",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.cron\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.cron\"] ? ALLOW : DENY",
+    "id" : "EFDA6E88-A410-42FF-AFBE-766D408E9253",
+    "mitre" : [
+
+    ],
+    "title" : "/usr/lib/cron"
+  },
+  {
+    "applies" : {
+      "path" : "/var/db/dslocal/nodes/Default/users"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.opendirectoryd\", \"apple:com.apple.dirhelper\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.opendirectoryd\", \"apple:com.apple.dirhelper\"] ? ALLOW : DENY",
+    "id" : "D7917924-5B84-472B-B45D-15C3FC2F727D",
+    "mitre" : [
+
+    ],
+    "title" : "/var/db/dslocal/nodes/Default/users"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Keychains",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.secd\", \"apple:com.apple.security\", \"apple:com.apple.keychainsyncingoverictransport\", \"apple:com.apple.securityd\", \"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.secd\", \"apple:com.apple.security\", \"apple:com.apple.keychainsyncingoverictransport\", \"apple:com.apple.securityd\", \"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY",
+    "id" : "7D2D7879-5F65-4CE1-9556-CDC2EE9DFD43",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Keychains"
+  },
+  {
+    "applies" : {
+      "path" : "/Library/Keychains",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.secd\", \"apple:com.apple.security\", \"apple:com.apple.keychainsyncingoverictransport\", \"apple:com.apple.securityd\", \"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.secd\", \"apple:com.apple.security\", \"apple:com.apple.keychainsyncingoverictransport\", \"apple:com.apple.securityd\", \"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY",
+    "id" : "C3AF22BA-6377-47B6-AB6E-56C015D821CE",
+    "mitre" : [
+
+    ],
+    "title" : "/Library/Keychains"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/Library/Spotlight",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY",
+    "id" : "265DAC18-97D3-4637-B669-B767DBEC4FCF",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/Library/Spotlight"
+  },
+  {
+    "applies" : {
+      "path" : "/Library/Audio/Plug-Ins/Components",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY",
+    "id" : "B878A528-7415-494C-AA5B-A6553C6ABC56",
+    "mitre" : [
+
+    ],
+    "title" : "/Library/Audio/Plug-Ins/Components"
+  },
+  {
+    "applies" : {
+      "path" : "/Library/Audio/Plug-Ins/HAL",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\", \"apple:com.apple.packagekit\"] ? ALLOW : DENY",
+    "id" : "2A17D6B5-1820-4FEE-B080-8564D6D85760",
+    "mitre" : [
+
+    ],
+    "title" : "/Library/Audio/Plug-Ins/HAL"
+  },
+  {
+    "applies" : {
+      "path" : "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "doubleStarParentMatching" : "stop_at_double_star",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : DENY) : DENY",
+    "id" : "7F541614-31BF-4525-803F-794C578771E5",
+    "mitre" : [
+
+    ],
+    "title" : "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/.aws/credentials"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.path in [\"/usr/local/bin/aws\", \"/opt/homebrew/bin/aws\"] ? ALLOW : responsible.signature in [\"apple:com.apple.installer\"] ? ALLOW : DENY) : process.path in [\"/usr/local/bin/aws\", \"/opt/homebrew/bin/aws\"] ? ALLOW : process.signature in [\"apple:com.apple.installer\"] ? ALLOW : DENY",
+    "id" : "6D58827A-3B16-420A-82E9-47E84427C44A",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/.aws/credentials"
+  },
+  {
+    "applies" : {
+      "path" : "/Users/*/.aws/config",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.path in [\"/usr/local/bin/aws\", \"/opt/homebrew/bin/aws\"] ? ALLOW : responsible.signature in [\"apple:com.apple.installer\"] ? ALLOW : DENY) : process.path in [\"/usr/local/bin/aws\", \"/opt/homebrew/bin/aws\"] ? ALLOW : process.signature in [\"apple:com.apple.installer\"] ? ALLOW : DENY",
+    "id" : "395A05E6-8973-455E-B1BA-C320AE1F43DA",
+    "mitre" : [
+
+    ],
+    "title" : "/Users/*/.aws/config"
+  },
+  {
+    "applies" : {
+      "path" : "/etc/ssh/",
+      "when" : "access == WRITE"
+    },
+    "authorizationSessionSeconds" : 300,
+    "description" : "",
+    "evaluate" : "process.signature in [\"apple:com.apple.WebKit.Networking\", \"apple:com.apple.WebKit.WebContent\", \"apple:com.apple.WebKit.GPU\", \"apple:com.apple.WebKit.WebContent.CaptivePortal\", \"apple:com.apple.WebKit.WebContent.Development\", \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"] ? (responsible == null ? DENY : responsible.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY) : process.signature in [\"apple:com.apple.installer\", \"apple:com.apple.SoftwareUpdateAgent\", \"apple:com.apple.mdmclient\"] ? ALLOW : DENY",
+    "id" : "A8B38897-26F0-40CB-901C-F7EF765213C8",
+    "mitre" : [
+
+    ],
+    "title" : "/etc/ssh/"
+  }
+]
