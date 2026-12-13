@@ -300,8 +300,8 @@ struct FAARuleTranslationDecisionTests {
         #expect(Self.digest(of: lines) == Self.pinnedDecisionDigest)
     }
 
-    private static let pinnedDecisionKindCounts = ["allow": 10_313, "deny": 81_525, "requireAuthorization": 4_867, "noRuleApplies": 15_615]
-    private static let pinnedDecisionDigest = "e324aacb4b97c064c239cddabb54d504ef2c45bdf6811807ea3403fbd0440957"
+    private static let pinnedDecisionKindCounts = ["allow": 10_293, "deny": 81_555, "requireAuthorization": 4_867, "noRuleApplies": 15_605]
+    private static let pinnedDecisionDigest = "5d7a5655d89384ae80b39b89f1a5f0f8b28d0b62912cc27d5401e890dfb99197"
 
     @Test("subtree reach separates allNestedDirectories from stopAtDoubleStar")
     func subtreeReachSeparatesDoubleStarModes() throws {

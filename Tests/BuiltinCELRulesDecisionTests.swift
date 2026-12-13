@@ -100,31 +100,41 @@ struct BuiltinCELRulesDecisionTests {
         #expect(Self.decide(path: "/tmp/file", access: .write, process: Self.stranger, responsible: nil) == .noRuleApplies)
     }
 
-    // A WebKit service process opens files for the app that started it, so
-    // each built-in rule decides on the responsible process.
-    @Test("a WebKit service process opens the policy storage only for the ClearanceKit system extension")
-    func storageChecksResponsibleOfWebKitService() {
+    @Test("a WebKit service process is denied the policy storage whichever process is responsible")
+    func storageDeniesWebKitService() {
         for signature in defaultResponsibleProcessChecks {
             let service = Self.webKitService(signature)
             for access in [CELAccessKind.read, .write] {
-                #expect(Self.decide(path: Self.storageFile, access: access, process: service, responsible: Self.clearancekitService) == .allow(ruleID: Self.storageRuleID, checkedProcess: .responsible(Self.clearancekitService)))
-                #expect(Self.decide(path: Self.storageFile, access: access, process: service, responsible: Self.installer) == .deny(ruleID: Self.storageRuleID, checkedProcess: .responsible(Self.installer)))
-                #expect(Self.decide(path: Self.storageFile, access: access, process: service, responsible: Self.stranger) == .deny(ruleID: Self.storageRuleID, checkedProcess: .responsible(Self.stranger)))
-                #expect(Self.decide(path: Self.storageFile, access: access, process: service, responsible: nil) == .deny(ruleID: Self.storageRuleID, checkedProcess: .unknownResponsible))
+                for responsible in [Self.clearancekitService, Self.installer, Self.stranger] {
+                    #expect(Self.decide(path: Self.storageFile, access: access, process: service, responsible: responsible) == .deny(ruleID: Self.storageRuleID, checkedProcess: .itself))
+                }
+                #expect(Self.decide(path: Self.storageFile, access: access, process: service, responsible: nil) == .deny(ruleID: Self.storageRuleID, checkedProcess: .itself))
             }
         }
     }
 
-    @Test("a WebKit service process writes the PAM configuration only for an Apple installer")
-    func pamChecksResponsibleOfWebKitService() {
+    @Test("a WebKit service process is denied the PAM configuration whichever process is responsible")
+    func pamDeniesWebKitService() {
         for signature in defaultResponsibleProcessChecks {
             let service = Self.webKitService(signature)
-            #expect(Self.decide(path: Self.pamFile, access: .write, process: service, responsible: Self.installer) == .allow(ruleID: Self.pamRuleID, checkedProcess: .responsible(Self.installer)))
-            #expect(Self.decide(path: Self.pamFile, access: .write, process: service, responsible: Self.clearancekitService) == .deny(ruleID: Self.pamRuleID, checkedProcess: .responsible(Self.clearancekitService)))
-            #expect(Self.decide(path: Self.pamFile, access: .write, process: service, responsible: Self.stranger) == .deny(ruleID: Self.pamRuleID, checkedProcess: .responsible(Self.stranger)))
-            #expect(Self.decide(path: Self.pamFile, access: .write, process: service, responsible: nil) == .deny(ruleID: Self.pamRuleID, checkedProcess: .unknownResponsible))
+            for responsible in [Self.installer, Self.clearancekitService, Self.stranger] {
+                #expect(Self.decide(path: Self.pamFile, access: .write, process: service, responsible: responsible) == .deny(ruleID: Self.pamRuleID, checkedProcess: .itself))
+            }
+            #expect(Self.decide(path: Self.pamFile, access: .write, process: service, responsible: nil) == .deny(ruleID: Self.pamRuleID, checkedProcess: .itself))
             #expect(Self.decide(path: Self.pamFile, access: .read, process: service, responsible: Self.stranger) == .noRuleApplies)
         }
+    }
+
+    @Test("no built-in rule reads the responsible process")
+    func builtinRulesNeverReadResponsible() {
+        let deciding = CELDecidingPolicy(CELPolicySources(builtinRules: builtinCELRules, managedRules: [], userRules: []))
+        for rule in deciding.policy.rules {
+            guard case .never = rule.responsibleRead else {
+                Issue.record("\(rule.title) reads the responsible process: \(rule.responsibleRead)")
+                continue
+            }
+        }
+        #expect(deciding.policy.rules.count == 2)
     }
 
     @Test("the WebKit service list is the six WebKit service processes")

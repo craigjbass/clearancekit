@@ -390,39 +390,14 @@ public let clearancekitTeamID = XPCConstants.teamID
 
 // MARK: - Built-in CEL rules
 
-// A WebKit service process opens files for the app that started it, so each
-// built-in rule checks the responsible process of a WebKit service process.
+// Each rule allows only listed process signatures. No WebKit service process
+// has a listed signature, so the rules deny every WebKit service process.
 private let builtinStorageEvaluation = """
-    process.signature in [
-        "apple:com.apple.WebKit.Networking",
-        "apple:com.apple.WebKit.WebContent",
-        "apple:com.apple.WebKit.GPU",
-        "apple:com.apple.WebKit.WebContent.CaptivePortal",
-        "apple:com.apple.WebKit.WebContent.Development",
-        "apple:com.apple.WebKit.WebContent.EnhancedSecurity"
-    ]
-    ? (responsible == null ? DENY
-        : responsible.signature == "\(clearancekitTeamID):\(XPCConstants.serviceName)" ? ALLOW : DENY)
-    : process.signature == "\(clearancekitTeamID):\(XPCConstants.serviceName)" ? ALLOW : DENY
+    process.signature == "\(clearancekitTeamID):\(XPCConstants.serviceName)" ? ALLOW : DENY
     """
 
 private let builtinPAMEvaluation = """
     process.signature in [
-        "apple:com.apple.WebKit.Networking",
-        "apple:com.apple.WebKit.WebContent",
-        "apple:com.apple.WebKit.GPU",
-        "apple:com.apple.WebKit.WebContent.CaptivePortal",
-        "apple:com.apple.WebKit.WebContent.Development",
-        "apple:com.apple.WebKit.WebContent.EnhancedSecurity"
-    ]
-    ? (responsible == null ? DENY
-        : responsible.signature in [
-            "apple:com.apple.installer",
-            "apple:com.apple.SoftwareUpdateAgent",
-            "apple:com.apple.mdmclient",
-            "apple:com.apple.packagekit"
-        ] ? ALLOW : DENY)
-    : process.signature in [
         "apple:com.apple.installer",
         "apple:com.apple.SoftwareUpdateAgent",
         "apple:com.apple.mdmclient",
@@ -463,14 +438,14 @@ private func builtinTestCase(
 private let builtinStorageTests: [CELRuleTestCase] = [
     builtinTestCase("The ClearanceKit system extension opens the storage", path: builtinStorageFile, access: .read, process: builtinClearanceKitProcess, expected: .allow),
     builtinTestCase("An unknown process opens the storage", path: builtinStorageFile, access: .read, process: builtinUnknownProcess, expected: .deny),
-    builtinTestCase("A WebKit service for ClearanceKit opens the storage", path: builtinStorageFile, access: .read, process: builtinWebKitProcess, responsible: builtinClearanceKitProcess, expected: .allow),
+    builtinTestCase("A WebKit service for ClearanceKit opens the storage", path: builtinStorageFile, access: .read, process: builtinWebKitProcess, responsible: builtinClearanceKitProcess, expected: .deny),
     builtinTestCase("A WebKit service for an unknown process opens the storage", path: builtinStorageFile, access: .read, process: builtinWebKitProcess, responsible: builtinUnknownProcess, expected: .deny),
 ]
 
 private let builtinPAMTests: [CELRuleTestCase] = [
     builtinTestCase("The Apple installer writes to the PAM configuration", path: builtinPAMFile, access: .write, process: builtinInstallerProcess, expected: .allow),
     builtinTestCase("An unknown process writes to the PAM configuration", path: builtinPAMFile, access: .write, process: builtinUnknownProcess, expected: .deny),
-    builtinTestCase("A WebKit service for the Apple installer writes to the PAM configuration", path: builtinPAMFile, access: .write, process: builtinWebKitProcess, responsible: builtinInstallerProcess, expected: .allow),
+    builtinTestCase("A WebKit service for the Apple installer writes to the PAM configuration", path: builtinPAMFile, access: .write, process: builtinWebKitProcess, responsible: builtinInstallerProcess, expected: .deny),
     builtinTestCase("An unknown process reads the PAM configuration", path: builtinPAMFile, access: .read, process: builtinUnknownProcess, expected: .notApplicable),
 ]
 

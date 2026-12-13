@@ -54,8 +54,8 @@ struct CELDecidingPolicyDecisionTests {
         #expect(FAARuleTranslationDecisionTests.digest(of: lines) == Self.pinnedDecisionDigest)
     }
 
-    private static let pinnedDecisionKindCounts = ["allowed": 10_313, "denied": 81_525, "requiresAuthorization": 4_867, "noRuleApplies": 15_615]
-    private static let pinnedDecisionDigest = "bcab6a7533cd7e1170be0cee5c1fe8d9e958c9e4b0d340e37e0e75ed1c6efe9e"
+    private static let pinnedDecisionKindCounts = ["allowed": 10_293, "denied": 81_555, "requiresAuthorization": 4_867, "noRuleApplies": 15_605]
+    private static let pinnedDecisionDigest = "2a2d2650cebdfbe9bd9330c8b9d4eb3691a39d581ac71f01f4a213d57ee6ac2d"
 
     @Test("the decision with a cache scope equals the decision without one for every scenario")
     func decisionWithCacheScopeEqualsDecisionWithout() {
