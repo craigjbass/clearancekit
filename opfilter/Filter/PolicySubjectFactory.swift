@@ -10,30 +10,27 @@ struct PolicySubjectFactory {
         ProcessFacts(processPath: event.processPath, teamID: event.teamID, signingID: event.signingID)
     }
 
-    func responsibleRecord(of event: FileAuthEvent) -> ProcessRecord? {
+    private func responsibleRecord(of event: FileAuthEvent) -> ProcessRecord? {
         guard event.responsibleIdentity != event.processIdentity else { return nil }
         guard let record = processTree.record(of: event.responsibleIdentity) else { return nil }
         guard record.identity != event.processIdentity else { return nil }
         return record
     }
 
-    func responsibleAncestors(of responsibleRecord: ProcessRecord?) -> [AncestorInfo] {
-        guard let responsibleRecord else { return [] }
-        return processTree.ancestors(of: responsibleRecord.identity)
+    // The responsible process and its ancestors share one record lookup.
+    func policySubject(for event: FileAuthEvent) -> PolicySubject {
+        let responsibleRecord = MemoizedLookup { self.responsibleRecord(of: event) }
+        return PolicySubject(
+            process: Self.processFacts(of: event),
+            ancestors: { self.processTree.ancestors(of: event.processIdentity) },
+            responsibleProcess: { Self.responsibleProcess(from: responsibleRecord.value()) },
+            responsibleAncestors: { self.responsibleAncestors(of: responsibleRecord.value()) }
+        )
     }
 
-    func policySubject(
-        for event: FileAuthEvent,
-        ancestors: [AncestorInfo],
-        responsibleRecord: ProcessRecord?,
-        responsibleAncestors: [AncestorInfo]
-    ) -> PolicySubject {
-        PolicySubject(
-            process: Self.processFacts(of: event),
-            ancestors: ancestors,
-            responsibleProcess: Self.responsibleProcess(from: responsibleRecord),
-            responsibleAncestors: responsibleAncestors
-        )
+    private func responsibleAncestors(of responsibleRecord: ProcessRecord?) -> [AncestorInfo] {
+        guard let responsibleRecord else { return [] }
+        return processTree.ancestors(of: responsibleRecord.identity)
     }
 
     private static func responsibleProcess(from responsibleRecord: ProcessRecord?) -> ResponsibleProcess {

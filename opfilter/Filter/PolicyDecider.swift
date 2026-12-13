@@ -45,7 +45,7 @@ enum PolicyDecider {
         if isGloballyAllowed(allowlist: allowlist, processPath: process.processPath, signingID: process.signingID, teamID: process.teamID) {
             return PolicyOutcome(decision: .globallyAllowed, ruleAllowCacheability: .notCacheable)
         }
-        if !ancestorAllowlist.isEmpty, isGloballyAllowedByAncestry(ancestorAllowlist: ancestorAllowlist, ancestors: query.subject.ancestors) {
+        if !ancestorAllowlist.isEmpty, isGloballyAllowedByAncestry(ancestorAllowlist: ancestorAllowlist, ancestors: query.subject.loadAncestors()) {
             return PolicyOutcome(decision: .globallyAllowed, ruleAllowCacheability: .notCacheable)
         }
         let cacheableDecision = policy.deciding.policy.decide(CELEventBinding.request(for: query), cacheScope: query.allowCacheScope)

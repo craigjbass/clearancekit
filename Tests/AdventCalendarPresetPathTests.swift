@@ -181,9 +181,9 @@ struct AdventCalendarPresetPathTests {
             reach: .subtree,
             subject: PolicySubject(
                 process: ProcessFacts(processPath: "/usr/bin/ditto", teamID: "apple", signingID: "com.apple.ditto"),
-                ancestors: [],
-                responsibleProcess: .unknown,
-                responsibleAncestors: []
+                ancestors: { [] },
+                responsibleProcess: { .unknown },
+                responsibleAncestors: { [] }
             ),
             accessKind: .write
         )

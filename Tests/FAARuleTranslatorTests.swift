@@ -50,7 +50,7 @@ struct FAARuleTranslatorTests {
             operation: "open",
             process: process,
             processAncestors: { [] },
-            responsible: nil,
+            responsible: { nil },
             responsibleAncestors: { [] }
         )
         return try program.expression.evaluate(context).get()

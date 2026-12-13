@@ -56,7 +56,7 @@ struct CELPolicyAncestryLazinessTests {
             access: .read,
             operation: "open",
             process: process,
-            responsible: responsible,
+            responsible: { responsible },
             processAncestors: processAncestors.read,
             responsibleAncestors: responsibleAncestors.read
         )

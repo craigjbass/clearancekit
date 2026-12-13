@@ -43,7 +43,7 @@ enum CELRuleTestRunner {
             access: accessKind(of: testCase.event.access),
             operation: testCase.event.operation.rawValue,
             process: facts(of: process),
-            responsible: responsible.map(facts(of:)),
+            responsible: { responsible.map(facts(of:)) },
             processAncestors: { process.ancestors.map(facts(of:)) },
             responsibleAncestors: { (responsible?.ancestors ?? []).map(facts(of:)) }
         )

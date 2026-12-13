@@ -135,7 +135,7 @@ private enum CELProcessMatchContext {
             operation: unusedOperation,
             process: process,
             processAncestors: { [] },
-            responsible: nil,
+            responsible: { nil },
             responsibleAncestors: { [] }
         )
     }

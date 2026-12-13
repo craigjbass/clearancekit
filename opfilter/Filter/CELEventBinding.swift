@@ -13,9 +13,9 @@ enum CELEventBinding {
             access: celAccessKind(of: query.accessKind),
             operation: query.operation,
             process: celProcessFacts(of: subject.process),
-            responsible: celResponsibleFacts(of: subject.responsibleProcess),
-            processAncestors: { subject.ancestors.map(celProcessFacts) },
-            responsibleAncestors: { subject.responsibleAncestors.map(celProcessFacts) }
+            responsible: { celResponsibleFacts(of: subject.loadResponsibleProcess()) },
+            processAncestors: { subject.loadAncestors().map(celProcessFacts) },
+            responsibleAncestors: { subject.loadResponsibleAncestors().map(celProcessFacts) }
         )
     }
 

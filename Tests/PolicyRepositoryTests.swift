@@ -1885,7 +1885,7 @@ private func migrationRequest(path: String, access: CELAccessKind, process: CELP
         access: access,
         operation: "open",
         process: process,
-        responsible: nil,
+        responsible: { nil },
         processAncestors: { [] },
         responsibleAncestors: { [] }
     )

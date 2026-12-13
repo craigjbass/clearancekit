@@ -18,7 +18,7 @@ struct PolicyDecisionAuthorizationTests {
         let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
-                ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
+                ancestors: { [] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -39,7 +39,7 @@ struct PolicyDecisionAuthorizationTests {
         let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
-                ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
+                ancestors: { [] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -58,7 +58,7 @@ struct PolicyDecisionAuthorizationTests {
         let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "", signingID: ""),
-                ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
+                ancestors: { [] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -80,7 +80,7 @@ struct PolicyDecisionAuthorizationTests {
         let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
-                ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
+                ancestors: { [] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -99,7 +99,7 @@ struct PolicyDecisionAuthorizationTests {
         let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
-                ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
+                ancestors: { [] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] }
             ),
             accessKind: .read
         )
@@ -120,7 +120,7 @@ struct PolicyDecisionAuthorizationTests {
             reach: .subtree,
             subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
-                ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
+                ancestors: { [] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -137,7 +137,7 @@ struct PolicyDecisionAuthorizationTests {
         let decision = decideTranslatedRules(
             rules: [rule], path: "/Secrets/file.txt", subject: PolicySubject(
                 process: ProcessFacts(processPath: "/Apps/Example", teamID: "ABCDE12345", signingID: "com.example.app"),
-                ancestors: [], responsibleProcess: .unknown, responsibleAncestors: []
+                ancestors: { [] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] }
             ),
             accessKind: .write
         )

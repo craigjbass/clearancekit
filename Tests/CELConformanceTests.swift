@@ -111,7 +111,7 @@ struct CELConformanceTests {
             operation: "rename",
             process: editor,
             processAncestors: { ancestors },
-            responsible: responsible,
+            responsible: { responsible },
             responsibleAncestors: { [launchd] }
         )
     }

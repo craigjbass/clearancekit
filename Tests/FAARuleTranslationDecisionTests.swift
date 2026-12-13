@@ -173,7 +173,7 @@ struct FAARuleTranslationDecisionTests {
         let responsibleAncestors: [AncestorInfo]
 
         var subject: PolicySubject {
-            PolicySubject(process: process, ancestors: ancestors, responsibleProcess: responsibleProcess, responsibleAncestors: responsibleAncestors)
+            PolicySubject(process: process, ancestors: { ancestors }, responsibleProcess: { responsibleProcess }, responsibleAncestors: { responsibleAncestors })
         }
 
         var description: String {
@@ -213,7 +213,7 @@ struct FAARuleTranslationDecisionTests {
             access: celAccess(scenario.accessKind),
             operation: "open",
             process: celFacts(scenario.process),
-            responsible: celResponsible(scenario.responsibleProcess),
+            responsible: { celResponsible(scenario.responsibleProcess) },
             processAncestors: { processAncestors },
             responsibleAncestors: { responsibleAncestors }
         )

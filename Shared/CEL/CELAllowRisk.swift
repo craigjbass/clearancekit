@@ -180,7 +180,7 @@ private struct CELAllowRiskProber {
             operation: CELAllowRiskProbeFacts.operation,
             process: probe.process,
             processAncestors: { probe.processAncestors },
-            responsible: probe.responsible,
+            responsible: { probe.responsible },
             responsibleAncestors: { probe.responsibleAncestors }
         )
     }

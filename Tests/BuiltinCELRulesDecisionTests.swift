@@ -42,7 +42,7 @@ struct BuiltinCELRulesDecisionTests {
             access: access,
             operation: "open",
             process: process,
-            responsible: responsible,
+            responsible: { responsible },
             processAncestors: { [] },
             responsibleAncestors: { [] }
         )

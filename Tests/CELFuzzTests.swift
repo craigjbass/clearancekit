@@ -58,7 +58,7 @@ struct CELFuzzTests {
             operation: "rename",
             process: CELProcessFacts(path: "/usr/bin/vim", teamID: "apple", signingID: "com.apple.vim"),
             processAncestors: { ancestors },
-            responsible: CELProcessFacts(path: "/sbin/launchd", teamID: "apple", signingID: "com.apple.xpc.launchd"),
+            responsible: { CELProcessFacts(path: "/sbin/launchd", teamID: "apple", signingID: "com.apple.xpc.launchd") },
             responsibleAncestors: { ancestors }
         )
     }

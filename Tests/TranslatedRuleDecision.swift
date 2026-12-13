@@ -119,7 +119,7 @@ func decideTranslatedRules(
         access: TranslatedRulePolicy.celAccessKind(of: accessKind),
         operation: TranslatedRulePolicy.operation,
         process: CELEventBinding.celProcessFacts(of: process),
-        responsible: TranslatedRulePolicy.celResponsibleFacts(of: responsibleProcess),
+        responsible: { TranslatedRulePolicy.celResponsibleFacts(of: responsibleProcess) },
         processAncestors: { ancestryProvider().map(TranslatedRulePolicy.celProcessFacts(of:)) },
         responsibleAncestors: { responsibleAncestryProvider().map(TranslatedRulePolicy.celProcessFacts(of:)) }
     )

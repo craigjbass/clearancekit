@@ -23,7 +23,7 @@ struct CELDecisionCacheabilityTests {
             access: access,
             operation: FileOperationName.open,
             process: process,
-            responsible: responsible,
+            responsible: { responsible },
             processAncestors: { [] },
             responsibleAncestors: { [] }
         )

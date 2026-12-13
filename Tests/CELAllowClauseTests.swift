@@ -135,7 +135,7 @@ struct CELAllowClauseTests {
             operation: "open",
             process: process,
             processAncestors: { [] },
-            responsible: responsible,
+            responsible: { responsible },
             responsibleAncestors: { [] }
         )
         guard case .success(let value) = program.expression.evaluate(context) else { return nil }

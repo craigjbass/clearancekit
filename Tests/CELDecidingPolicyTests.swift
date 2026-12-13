@@ -52,7 +52,7 @@ struct CELDecidingPolicyTests {
             access: .read,
             operation: "open",
             process: Self.editor,
-            responsible: nil,
+            responsible: { nil },
             processAncestors: { [] },
             responsibleAncestors: { [] }
         )
@@ -201,7 +201,7 @@ struct CELDecidingPolicyTests {
             operation: "open",
             process: Self.editor,
             processAncestors: { [] },
-            responsible: nil,
+            responsible: { nil },
             responsibleAncestors: { [] }
         )
 

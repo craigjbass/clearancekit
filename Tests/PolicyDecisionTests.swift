@@ -1161,9 +1161,9 @@ struct TranslatedRuleDualPathTests {
             reach: .singlePath,
             subject: PolicySubject(
                 process: ProcessFacts(processPath: "/unauthorized", teamID: "", signingID: ""),
-                ancestors: [],
-                responsibleProcess: .unknown,
-                responsibleAncestors: []
+                ancestors: { [] },
+                responsibleProcess: { .unknown },
+                responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -1180,9 +1180,9 @@ struct TranslatedRuleDualPathTests {
             reach: .singlePath,
             subject: PolicySubject(
                 process: ProcessFacts(processPath: "/allowed", teamID: "", signingID: ""),
-                ancestors: [],
-                responsibleProcess: .unknown,
-                responsibleAncestors: []
+                ancestors: { [] },
+                responsibleProcess: { .unknown },
+                responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -1202,9 +1202,9 @@ struct TranslatedRuleDualPathTests {
             reach: .singlePath,
             subject: PolicySubject(
                 process: ProcessFacts(processPath: "/unauthorized", teamID: "", signingID: ""),
-                ancestors: [],
-                responsibleProcess: .unknown,
-                responsibleAncestors: []
+                ancestors: { [] },
+                responsibleProcess: { .unknown },
+                responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -1221,9 +1221,9 @@ struct TranslatedRuleDualPathTests {
             reach: .singlePath,
             subject: PolicySubject(
                 process: ProcessFacts(processPath: "/unauthorized", teamID: "", signingID: ""),
-                ancestors: [],
-                responsibleProcess: .unknown,
-                responsibleAncestors: []
+                ancestors: { [] },
+                responsibleProcess: { .unknown },
+                responsibleAncestors: { [] }
             ),
             accessKind: .write
         )
@@ -1355,9 +1355,9 @@ struct SubtreeOperationTests {
             reach: reach,
             subject: PolicySubject(
                 process: ProcessFacts(processPath: processPath, teamID: teamID, signingID: signingID),
-                ancestors: [],
-                responsibleProcess: .unknown,
-                responsibleAncestors: []
+                ancestors: { [] },
+                responsibleProcess: { .unknown },
+                responsibleAncestors: { [] }
             ),
             accessKind: accessKind
         )
@@ -1611,9 +1611,9 @@ struct ResponsibleProcessCheckTests {
     ) -> PolicySubject {
         PolicySubject(
             process: process,
-            ancestors: ancestors,
-            responsibleProcess: responsibleProcess,
-            responsibleAncestors: responsibleAncestors
+            ancestors: { ancestors },
+            responsibleProcess: { responsibleProcess },
+            responsibleAncestors: { responsibleAncestors }
         )
     }
 

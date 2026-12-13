@@ -236,8 +236,7 @@ final class FileAuthPipeline: @unchecked Sendable {
             postRespondHandler(event, .noRuleApplies, ancestors, 0)
 
         case .processLevelOnly where ancestorAllowlist.isEmpty:
-            let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
-            let subject = policySubjectFactory.policySubject(for: event, ancestors: [], responsibleRecord: responsibleRecord, responsibleAncestors: [])
+            let subject = policySubjectFactory.policySubject(for: event)
             let outcome = PolicyDecider.decide(
                 PolicyQuery(event: event, subject: subject, allowCacheScope: ruleAllowCacheScope(for: event, policy: policy)),
                 policy: policy,
@@ -304,22 +303,14 @@ final class FileAuthPipeline: @unchecked Sendable {
         let event = workItem.fileEvent
         let dwellNanoseconds = waitForProcess(event.processIdentity, deadline: event.deadline)
 
-        let ancestors = processTree.ancestors(of: event.processIdentity)
-        let responsibleRecord = policySubjectFactory.responsibleRecord(of: event)
-
-        let subject = policySubjectFactory.policySubject(
-            for: event,
-            ancestors: ancestors,
-            responsibleRecord: responsibleRecord,
-            responsibleAncestors: policySubjectFactory.responsibleAncestors(of: responsibleRecord)
-        )
+        let subject = policySubjectFactory.policySubject(for: event)
         let ruleOutcome = PolicyDecider.decide(
             PolicyQuery(event: event, subject: subject, allowCacheScope: ruleAllowCacheScope(for: event, policy: workItem.policy)),
             policy: workItem.policy,
             allowlist: workItem.allowlist,
             ancestorAllowlist: workItem.ancestorAllowlist
         )
-        let bundleDecision = bundleProtectionDecision(for: event, ancestors: ancestors)
+        let bundleDecision = bundleProtectionDecision(for: event, subject: subject)
         let decision = combinedDecision(bundleDecision: bundleDecision, ruleDecision: ruleOutcome.decision)
 
         let logAncestors = processTree.ancestors(of: event.processIdentity)
@@ -395,7 +386,7 @@ final class FileAuthPipeline: @unchecked Sendable {
         return policy.deciding.readsResponsible(for: CELEventBinding.celProcessFacts(of: process))
     }
 
-    private func bundleProtectionDecision(for event: FileAuthEvent, ancestors: [AncestorInfo]) -> PolicyDecision? {
+    private func bundleProtectionDecision(for event: FileAuthEvent, subject: PolicySubject) -> PolicyDecision? {
         event.bundleWritePaths
             .compactMap { writtenPath in
                 bundleProtectionEvaluator.evaluate(
@@ -403,7 +394,7 @@ final class FileAuthPipeline: @unchecked Sendable {
                     processTeamID: event.teamID,
                     processSigningID: event.signingID,
                     processUID: event.uid,
-                    ancestors: ancestors
+                    ancestors: subject.loadAncestors()
                 )
             }
             .reduce(nil) { combined, pathDecision in

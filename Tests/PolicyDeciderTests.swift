@@ -15,7 +15,7 @@ struct PolicyDeciderTests {
             accessKind: .write,
             operation: Self.operation,
             allowCacheScope: allowCacheScope,
-            subject: PolicySubject(process: Self.stranger, ancestors: [Self.launcher], responsibleProcess: .unknown, responsibleAncestors: [])
+            subject: PolicySubject(process: Self.stranger, ancestors: { [Self.launcher] }, responsibleProcess: { .unknown }, responsibleAncestors: { [] })
         )
     }
 

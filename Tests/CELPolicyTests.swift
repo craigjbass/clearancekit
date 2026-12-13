@@ -105,7 +105,7 @@ struct CELPolicyTests {
             access: access,
             operation: "open",
             process: Self.editor,
-            responsible: responsible,
+            responsible: { responsible },
             processAncestors: processAncestors,
             responsibleAncestors: { [] }
         )

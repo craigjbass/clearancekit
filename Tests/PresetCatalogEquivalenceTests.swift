@@ -292,7 +292,7 @@ struct PresetCatalogEquivalenceTests {
             access: event.access,
             operation: event.operation.rawValue,
             process: scenario.process.facts,
-            responsible: scenario.responsible?.facts,
+            responsible: { scenario.responsible?.facts },
             processAncestors: { scenario.process.ancestors },
             responsibleAncestors: { scenario.responsible?.ancestors ?? [] }
         )
@@ -372,7 +372,7 @@ struct PresetCatalogEquivalenceTests {
             access: request.access,
             operation: request.operation,
             process: request.process,
-            responsible: nil,
+            responsible: { nil },
             processAncestors: request.processAncestors,
             responsibleAncestors: { [] }
         )

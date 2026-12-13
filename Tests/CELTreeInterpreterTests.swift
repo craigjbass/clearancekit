@@ -55,7 +55,7 @@ struct CELTreeInterpreterTests {
             operation: "rename",
             process: process,
             processAncestors: processAncestors.ancestors,
-            responsible: responsible,
+            responsible: { responsible },
             responsibleAncestors: responsibleAncestors.ancestors
         )
     }
@@ -270,7 +270,7 @@ struct CELTreeInterpreterTests {
                 operation: "open",
                 process: Self.editor,
                 processAncestors: { [] },
-                responsible: nil,
+                responsible: { nil },
                 responsibleAncestors: { [] }
             )
             box.outcomes = rules.map { $0.evaluate(context) }

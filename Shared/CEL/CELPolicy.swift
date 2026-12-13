@@ -7,7 +7,7 @@ struct CELPolicyRequest {
     let access: CELAccessKind
     let operation: String
     let process: CELProcessFacts
-    let responsible: CELProcessFacts?
+    let responsible: () -> CELProcessFacts?
     let processAncestors: () -> [CELProcessFacts]
     let responsibleAncestors: () -> [CELProcessFacts]
 }
@@ -182,19 +182,24 @@ private enum CELPolicyFailure {
     }
 }
 
-private final class CELMemoizedAncestry {
-    private let read: () -> [CELProcessFacts]
-    private var cached: [CELProcessFacts]?
+private final class CELMemoizedRead<Value> {
+    private enum Cache {
+        case notRead
+        case read(Value)
+    }
 
-    init(_ read: @escaping () -> [CELProcessFacts]) {
+    private let read: () -> Value
+    private var cache = Cache.notRead
+
+    init(_ read: @escaping () -> Value) {
         self.read = read
     }
 
-    func ancestry() -> [CELProcessFacts] {
-        if let cached { return cached }
-        let ancestry = read()
-        cached = ancestry
-        return ancestry
+    func value() -> Value {
+        if case .read(let value) = cache { return value }
+        let value = read()
+        cache = .read(value)
+        return value
     }
 }
 
@@ -224,14 +229,16 @@ private extension CELPolicyRequest {
 }
 
 // One evaluation builds a context for each path and access kind. All of them
-// share one ancestry cache, so each ancestry closure runs at most one time.
+// share one cache for the responsible process and for each ancestry, so each
+// of those closures runs at most one time.
 // The evaluation reads input volatility from every context it built, so a
 // volatile read in any consulted rule on any path marks the whole evaluation.
 private final class CELPolicyContexts {
     let requestedAccess: CELAccessKind
     private let request: CELPolicyRequest
-    private let processAncestry: CELMemoizedAncestry
-    private let responsibleAncestry: CELMemoizedAncestry
+    private let processAncestry: CELMemoizedRead<[CELProcessFacts]>
+    private let responsible: CELMemoizedRead<CELProcessFacts?>
+    private let responsibleAncestry: CELMemoizedRead<[CELProcessFacts]>
     private var builtContexts: [CELEvaluationContext] = []
 
     var inputVolatility: CELInputVolatility {
@@ -241,8 +248,9 @@ private final class CELPolicyContexts {
     init(_ request: CELPolicyRequest) {
         self.request = request
         self.requestedAccess = request.access
-        self.processAncestry = CELMemoizedAncestry(request.processAncestors)
-        self.responsibleAncestry = CELMemoizedAncestry(request.responsibleAncestors)
+        self.processAncestry = CELMemoizedRead(request.processAncestors)
+        self.responsible = CELMemoizedRead(request.responsible)
+        self.responsibleAncestry = CELMemoizedRead(request.responsibleAncestors)
     }
 
     func context(path: String, access: CELAccessKind) -> CELEvaluationContext {
@@ -251,9 +259,9 @@ private final class CELPolicyContexts {
             access: access,
             operation: request.operation,
             process: request.process,
-            processAncestors: processAncestry.ancestry,
-            responsible: request.responsible,
-            responsibleAncestors: responsibleAncestry.ancestry
+            processAncestors: processAncestry.value,
+            responsible: responsible.value,
+            responsibleAncestors: responsibleAncestry.value
         )
         builtContexts.append(context)
         return context
