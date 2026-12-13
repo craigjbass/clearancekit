@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Application Support/AddressBook"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.AddressBook\",\n            \"apple:com.apple.AddressBook.abd\",\n            \"apple:com.apple.contactsd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.AddressBookSourceSync\",\n            \"apple:com.apple.ABAssistantService\",\n            \"apple:com.apple.MobileSMS\",\n            \"apple:com.apple.internetAccountsMigrator\",\n            \"apple:com.apple.Family-Settings.extension\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.AddressBook\",\n        \"apple:com.apple.AddressBook.abd\",\n        \"apple:com.apple.contactsd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.AddressBookSourceSync\",\n        \"apple:com.apple.ABAssistantService\",\n        \"apple:com.apple.MobileSMS\",\n        \"apple:com.apple.internetAccountsMigrator\",\n        \"apple:com.apple.Family-Settings.extension\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.AddressBook\",\n    \"apple:com.apple.AddressBook.abd\",\n    \"apple:com.apple.contactsd\",\n    \"apple:com.apple.accountsd\",\n    \"apple:com.apple.AddressBookSourceSync\",\n    \"apple:com.apple.ABAssistantService\",\n    \"apple:com.apple.MobileSMS\",\n    \"apple:com.apple.internetAccountsMigrator\",\n    \"apple:com.apple.Family-Settings.extension\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -63,7 +63,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service opens the file for Contacts",
+          "name": "a WebKit service is denied for Contacts",
           "event": {
             "path": "/Users/alice/Library/Application Support/AddressBook/AddressBook-v22.abcddb",
             "access": "READ",
@@ -79,7 +79,7 @@
             "teamID": "apple",
             "signingID": "com.apple.AddressBook"
           },
-          "expect": "ALLOW"
+          "expect": "DENY"
         },
         {
           "name": "a WebKit service with no responsible process is denied",
@@ -126,7 +126,7 @@
       "applies": {
         "path": "/Users/*/Library/Containers/com.apple.AddressBook"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.AddressBook\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.AddressBook\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.AddressBook\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -172,7 +172,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service opens the file for Contacts",
+          "name": "a WebKit service is denied for Contacts",
           "event": {
             "path": "/Users/alice/Library/Containers/com.apple.AddressBook/Data/Library/Preferences/com.apple.AddressBook.plist",
             "access": "READ",
@@ -188,7 +188,7 @@
             "teamID": "apple",
             "signingID": "com.apple.AddressBook"
           },
-          "expect": "ALLOW"
+          "expect": "DENY"
         },
         {
           "name": "a WebKit service with no responsible process is denied",

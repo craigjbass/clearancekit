@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Application Support/Signal"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"U68MSDN6DR:org.whispersystems.signal-desktop\",\n            \"U68MSDN6DR:org.whispersystems.signal-desktop.helper.Renderer\",\n            \"U68MSDN6DR:org.whispersystems.signal-desktop.helper\",\n            \"apple:com.apple.usernoted\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"U68MSDN6DR:org.whispersystems.signal-desktop\",\n        \"U68MSDN6DR:org.whispersystems.signal-desktop.helper.Renderer\",\n        \"U68MSDN6DR:org.whispersystems.signal-desktop.helper\",\n        \"apple:com.apple.usernoted\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"U68MSDN6DR:org.whispersystems.signal-desktop\",\n    \"U68MSDN6DR:org.whispersystems.signal-desktop.helper.Renderer\",\n    \"U68MSDN6DR:org.whispersystems.signal-desktop.helper\",\n    \"apple:com.apple.usernoted\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {

@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Group Containers/group.com.docker"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.team_id in [\n            \"9BNSXJN65R\"\n        ] ? ALLOW\n        : DENY)\n    : process.team_id in [\n        \"9BNSXJN65R\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.team_id in [\n    \"9BNSXJN65R\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -107,7 +107,7 @@
       "applies": {
         "path": "/Users/*/.docker"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.team_id in [\n            \"9BNSXJN65R\"\n        ] ? ALLOW\n        : DENY)\n    : process.team_id in [\n        \"9BNSXJN65R\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.team_id in [\n    \"9BNSXJN65R\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {

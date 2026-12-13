@@ -18,7 +18,7 @@
         "path": "/Users/*/Library/Keychains",
         "when": "access == WRITE"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.secd\",\n            \"apple:com.apple.security\",\n            \"apple:com.apple.keychainsyncingoverictransport\",\n            \"apple:com.apple.securityd\",\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.secd\",\n        \"apple:com.apple.security\",\n        \"apple:com.apple.keychainsyncingoverictransport\",\n        \"apple:com.apple.securityd\",\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.secd\",\n    \"apple:com.apple.security\",\n    \"apple:com.apple.keychainsyncingoverictransport\",\n    \"apple:com.apple.securityd\",\n    \"apple:com.apple.installer\",\n    \"apple:com.apple.SoftwareUpdateAgent\",\n    \"apple:com.apple.mdmclient\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -123,7 +123,7 @@
         "path": "/Library/Keychains",
         "when": "access == WRITE"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.secd\",\n            \"apple:com.apple.security\",\n            \"apple:com.apple.keychainsyncingoverictransport\",\n            \"apple:com.apple.securityd\",\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.secd\",\n        \"apple:com.apple.security\",\n        \"apple:com.apple.keychainsyncingoverictransport\",\n        \"apple:com.apple.securityd\",\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.secd\",\n    \"apple:com.apple.security\",\n    \"apple:com.apple.keychainsyncingoverictransport\",\n    \"apple:com.apple.securityd\",\n    \"apple:com.apple.installer\",\n    \"apple:com.apple.SoftwareUpdateAgent\",\n    \"apple:com.apple.mdmclient\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {

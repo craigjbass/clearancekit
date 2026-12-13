@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Group Containers/group.com.apple.notes"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.Notes\",\n            \"apple:com.apple.Notes.WidgetExtension\",\n            \"apple:com.apple.Notes.QuickLookExtension\",\n            \"apple:com.apple.Notes.SharingExtension\",\n            \"apple:com.apple.Notes.SpotlightIndexExtension\",\n            \"apple:com.apple.Notes.IntentsExtension\",\n            \"apple:com.apple.LinkedNotesUIService\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.PaperKit.extension.ui\",\n            \"apple:com.apple.photolibraryd\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.Notes\",\n        \"apple:com.apple.Notes.WidgetExtension\",\n        \"apple:com.apple.Notes.QuickLookExtension\",\n        \"apple:com.apple.Notes.SharingExtension\",\n        \"apple:com.apple.Notes.SpotlightIndexExtension\",\n        \"apple:com.apple.Notes.IntentsExtension\",\n        \"apple:com.apple.LinkedNotesUIService\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.PaperKit.extension.ui\",\n        \"apple:com.apple.photolibraryd\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.Notes\",\n    \"apple:com.apple.Notes.WidgetExtension\",\n    \"apple:com.apple.Notes.QuickLookExtension\",\n    \"apple:com.apple.Notes.SharingExtension\",\n    \"apple:com.apple.Notes.SpotlightIndexExtension\",\n    \"apple:com.apple.Notes.IntentsExtension\",\n    \"apple:com.apple.LinkedNotesUIService\",\n    \"apple:com.apple.accountsd\",\n    \"apple:com.apple.PaperKit.extension.ui\",\n    \"apple:com.apple.photolibraryd\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -63,7 +63,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service opens the file for Notes",
+          "name": "a WebKit service is denied for Notes",
           "event": {
             "path": "/Users/alice/Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
             "access": "READ",
@@ -79,7 +79,7 @@
             "teamID": "apple",
             "signingID": "com.apple.Notes"
           },
-          "expect": "ALLOW"
+          "expect": "DENY"
         },
         {
           "name": "a WebKit service with no responsible process is denied",

@@ -11,6 +11,16 @@ struct PresetCatalogEquivalenceTests {
     private static let orderFileName = "order.json"
     private static let orderFile = presetFolder.appendingPathComponent(orderFileName)
     private static let previousFile = presetFolder.appendingPathComponent("previous/translated-v1.json")
+    private static let catalogV1File = presetFolder.appendingPathComponent("previous/catalog-v1.json")
+
+    // Only the Safari preset keeps the branch that allows a WebKit service
+    // for a listed responsible process.
+    private static let safariRuleIDs: Set<UUID> = [
+        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000001")!,
+        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000002")!,
+        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000003")!,
+        UUID(uuidString: "B0267342-C6B1-4348-8412-C188DF765752")!,
+    ]
 
     private static let insideName = "item"
     private static let outsidePath = "/private/tmp/outside-every-preset/item"
@@ -45,8 +55,8 @@ struct PresetCatalogEquivalenceTests {
         return catalog
     }
 
-    private static func loadPreviousRules() throws -> [UUID: CELRuleDefinition] {
-        let fileData = try Data(contentsOf: previousFile)
+    private static func loadPreviousRules(in file: URL = previousFile) throws -> [UUID: CELRuleDefinition] {
+        let fileData = try Data(contentsOf: file)
         let items = try #require(try JSONSerialization.jsonObject(with: fileData) as? [Any])
         let definitions = try items.map { item in
             let itemData = try JSONSerialization.data(withJSONObject: item)
@@ -318,19 +328,78 @@ struct PresetCatalogEquivalenceTests {
         }
     }
 
+    private enum WebKitServiceScope {
+        case allowedForListedResponsible
+        case denied
+    }
+
+    private static func webKitServiceScope(of ruleID: UUID) -> WebKitServiceScope {
+        safariRuleIDs.contains(ruleID) ? .allowedForListedResponsible : .denied
+    }
+
+    private static let webKitServiceFacts = Set(defaultResponsibleProcessChecks.map { "\($0.teamID):\($0.signingID)" })
+
+    private static func isWebKitService(_ process: CELProcessFacts) -> Bool {
+        webKitServiceFacts.contains("\(process.teamID):\(process.signingID)")
+    }
+
+    private enum Outcome: Equatable {
+        case notApplicable
+        case decided(CELDecision)
+        case failed
+    }
+
+    private static func outcome(of decision: CELPolicyDecision) -> Outcome {
+        switch decision {
+        case .noRuleApplies: .notApplicable
+        case .decided(let verdict): .decided(verdict.decision)
+        case .failed: .failed
+        }
+    }
+
+    // The translated-v1 rule denies a WebKit service that has no responsible
+    // process. A rule without the WebKit branch decides so for every
+    // responsible process.
+    private static func withoutResponsible(_ request: CELPolicyRequest) -> CELPolicyRequest {
+        CELPolicyRequest(
+            path: request.path,
+            secondaryPath: request.secondaryPath,
+            reach: request.reach,
+            access: request.access,
+            operation: request.operation,
+            process: request.process,
+            responsible: nil,
+            processAncestors: request.processAncestors,
+            responsibleAncestors: { [] }
+        )
+    }
+
+    private static func describe(_ request: CELPolicyRequest) -> String {
+        "\(request.access) \(request.operation) \(request.path) \(String(describing: request.secondaryPath)) by \(request.process) for \(String(describing: request.responsible))"
+    }
+
     // Each request is one decision of each rule, so the test collects the
     // requests that decide differently and checks the list once per rule.
     private static func mismatches(of rule: CELRuleDefinition, against previous: CELRuleDefinition) throws -> [String] {
         let presetPolicy = CELPolicy(rules: [try compile(rule)])
         let previousPolicy = CELPolicy(rules: [try compile(previous)])
+        let scope = webKitServiceScope(of: rule.id)
         var mismatches: [String] = []
-        for request in requests(for: previous, and: rule) where presetPolicy.decide(request) != previousPolicy.decide(request) {
-            mismatches.append("\(request.access) \(request.operation) \(request.path) \(String(describing: request.secondaryPath)) by \(request.process) for \(String(describing: request.responsible))")
+        for request in requests(for: previous, and: rule) {
+            let presetDecision = presetPolicy.decide(request)
+            switch (scope, isWebKitService(request.process)) {
+            case (.denied, true):
+                let expected = outcome(of: previousPolicy.decide(withoutResponsible(request)))
+                let actual = outcome(of: presetDecision)
+                if actual != expected { mismatches.append("\(describe(request)): expected \(expected), got \(actual)") }
+            case (.denied, false), (.allowedForListedResponsible, _):
+                if presetDecision != previousPolicy.decide(request) { mismatches.append(describe(request)) }
+            }
         }
         return mismatches
     }
 
-    @Test("each preset rule decides as its translated-v1 rule")
+    @Test("each preset rule decides as its translated-v1 rule, and only a Safari rule allows a WebKit service")
     func eachPresetRuleDecidesAsTranslated() async throws {
         let previousRules = try Self.loadPreviousRules()
         let pairs = try Self.loadCatalog().flatMap(\.rules).map { rule in
@@ -404,11 +473,13 @@ struct PresetCatalogEquivalenceTests {
         }
     }
 
-    @Test("each preset rule keeps the responsible guard")
-    func eachPresetRuleKeepsResponsibleGuard() throws {
+    @Test("each Safari rule keeps the responsible guard of its translated-v1 rule")
+    func eachSafariRuleKeepsResponsibleGuard() throws {
         let previousRules = try Self.loadPreviousRules()
         let processes = defaultResponsibleProcessChecks.map(Self.webKitService) + [Self.stranger.facts]
-        for rule in try Self.loadCatalog().flatMap(\.rules) {
+        let safariRules = try Self.loadCatalog().flatMap(\.rules).filter { Self.safariRuleIDs.contains($0.id) }
+        #expect(safariRules.count == 4)
+        for rule in safariRules {
             let previous = try #require(previousRules[rule.id])
             let presetRead = try Self.compile(rule).responsibleRead
             let previousRead = try Self.compile(previous).responsibleRead
@@ -423,6 +494,60 @@ struct PresetCatalogEquivalenceTests {
             for process in processes {
                 #expect(presetMatch.matches(process) == previousMatch.matches(process), "rule \(rule.id): \(process)")
             }
+        }
+    }
+
+    @Test("each rule that is not a Safari rule never reads responsible")
+    func eachOtherRuleNeverReadsResponsible() throws {
+        let otherRules = try Self.loadCatalog().flatMap(\.rules).filter { !Self.safariRuleIDs.contains($0.id) }
+        #expect(otherRules.count == 44)
+        for rule in otherRules {
+            let read = try Self.compile(rule).responsibleRead
+            guard case .never = read else {
+                Issue.record("rule \(rule.id): the preset rule reads responsible as \(read)")
+                continue
+            }
+        }
+    }
+
+    // The catalog-v1 evaluation of each rule is `<WebKit guard> ? (<responsible
+    // branch>) : <process branch>`. The tokens after the first colon outside
+    // every parenthesis and bracket are the process branch.
+    private static func processBranchTokens(of evaluation: String) throws -> [CELTokenKind] {
+        let kinds = try tokens(of: evaluation)
+        var depth = 0
+        for (index, kind) in kinds.enumerated() {
+            switch kind {
+            case .leftParen, .leftBracket:
+                depth += 1
+            case .rightParen, .rightBracket:
+                depth -= 1
+            case .colon where depth == 0:
+                return Array(kinds[(index + 1)...])
+            default:
+                continue
+            }
+        }
+        Issue.record("the evaluation has no top-level colon: \(evaluation)")
+        return []
+    }
+
+    // The /System/Library/LaunchDaemons rule allows every Apple process, so it
+    // denies the Apple-signed WebKit services before its process branch.
+    private static let ruleIDsWithExplicitWebKitDeny: Set<UUID> = [
+        UUID(uuidString: "8C044D2E-CE3B-473D-9D75-DEE2A6B24B21")!,
+    ]
+
+    @Test("each rule that is not a Safari rule evaluates the process branch of its catalog-v1 rule, token for token")
+    func eachOtherRuleKeepsTheCatalogV1ProcessBranch() throws {
+        let catalogV1Rules = try Self.loadPreviousRules(in: Self.catalogV1File)
+        let otherRules = try Self.loadCatalog().flatMap(\.rules).filter { rule in
+            !Self.safariRuleIDs.contains(rule.id) && !Self.ruleIDsWithExplicitWebKitDeny.contains(rule.id)
+        }
+        #expect(otherRules.count == 43)
+        for rule in otherRules {
+            let catalogV1Rule = try #require(catalogV1Rules[rule.id])
+            #expect(try Self.tokens(of: rule.evaluation) == Self.processBranchTokens(of: catalogV1Rule.evaluation), "rule \(rule.id)")
         }
     }
 }

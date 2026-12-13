@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Containers/com.apple.iCal"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.iCal\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.iCal\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.iCal\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -63,7 +63,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service opens the file for Calendar",
+          "name": "a WebKit service is denied for Calendar",
           "event": {
             "path": "/Users/alice/Library/Containers/com.apple.iCal/Data/Library/Preferences/com.apple.iCal.plist",
             "access": "READ",
@@ -79,7 +79,7 @@
             "teamID": "apple",
             "signingID": "com.apple.iCal"
           },
-          "expect": "ALLOW"
+          "expect": "DENY"
         },
         {
           "name": "a WebKit service with no responsible process is denied",
@@ -126,7 +126,7 @@
       "applies": {
         "path": "/Users/*/Library/Group Containers/group.com.apple.calendar"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.iCal\",\n            \"apple:com.apple.calaccessd\",\n            \"apple:com.apple.dataaccess.dataaccessd\",\n            \"apple:com.apple.CalendarWeatherKitService\",\n            \"apple:com.apple.DataDetectorsViewService\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.iCal\",\n        \"apple:com.apple.calaccessd\",\n        \"apple:com.apple.dataaccess.dataaccessd\",\n        \"apple:com.apple.CalendarWeatherKitService\",\n        \"apple:com.apple.DataDetectorsViewService\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.iCal\",\n    \"apple:com.apple.calaccessd\",\n    \"apple:com.apple.dataaccess.dataaccessd\",\n    \"apple:com.apple.CalendarWeatherKitService\",\n    \"apple:com.apple.DataDetectorsViewService\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -172,7 +172,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service opens the file for Calendar",
+          "name": "a WebKit service is denied for Calendar",
           "event": {
             "path": "/Users/alice/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb",
             "access": "READ",
@@ -188,7 +188,7 @@
             "teamID": "apple",
             "signingID": "com.apple.iCal"
           },
-          "expect": "ALLOW"
+          "expect": "DENY"
         },
         {
           "name": "a WebKit service with no responsible process is denied",

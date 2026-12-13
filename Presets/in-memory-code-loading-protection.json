@@ -18,7 +18,7 @@
         "path": "/private/var/folders/**/NSCreateObjectFileImageFromMemory-*",
         "when": "access == WRITE"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : DENY)\n    : DENY",
+      "evaluate": "DENY",
       "authorizationSessionSeconds": 300,
       "doubleStarParentMatching": "stop_at_double_star",
       "tests": [

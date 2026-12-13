@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Messages"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.MobileSMS\",\n            \"apple:com.apple.imagent\",\n            \"apple:com.apple.imdpersistence.IMDPersistenceAgent\",\n            \"apple:com.apple.imtransferservices.IMTransferAgent\",\n            \"apple:com.apple.imtranscoding.IMTranscoderAgent\",\n            \"apple:com.apple.MessagesBlastDoorService\",\n            \"apple:com.apple.AddressBook\",\n            \"apple:com.apple.messages.AssistantExtension\",\n            \"apple:com.apple.IMAutomaticHistoryDeletionAgent\",\n            \"apple:com.apple.messagesescrowd\",\n            \"apple:com.apple.mdwrite\",\n            \"apple:com.apple.quicklook.ThumbnailsAgent\",\n            \"apple:com.apple.quicklook.thumbnail.ImageExtension\",\n            \"apple:com.apple.quicklook.QuickLookUIService\",\n            \"apple:com.apple.quicklook.thumbnail.OfficeExtension\",\n            \"apple:com.apple.mediaanalysisd\",\n            \"apple:com.apple.photolibraryd\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.MobileSMS\",\n        \"apple:com.apple.imagent\",\n        \"apple:com.apple.imdpersistence.IMDPersistenceAgent\",\n        \"apple:com.apple.imtransferservices.IMTransferAgent\",\n        \"apple:com.apple.imtranscoding.IMTranscoderAgent\",\n        \"apple:com.apple.MessagesBlastDoorService\",\n        \"apple:com.apple.AddressBook\",\n        \"apple:com.apple.messages.AssistantExtension\",\n        \"apple:com.apple.IMAutomaticHistoryDeletionAgent\",\n        \"apple:com.apple.messagesescrowd\",\n        \"apple:com.apple.mdwrite\",\n        \"apple:com.apple.quicklook.ThumbnailsAgent\",\n        \"apple:com.apple.quicklook.thumbnail.ImageExtension\",\n        \"apple:com.apple.quicklook.QuickLookUIService\",\n        \"apple:com.apple.quicklook.thumbnail.OfficeExtension\",\n        \"apple:com.apple.mediaanalysisd\",\n        \"apple:com.apple.photolibraryd\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.MobileSMS\",\n    \"apple:com.apple.imagent\",\n    \"apple:com.apple.imdpersistence.IMDPersistenceAgent\",\n    \"apple:com.apple.imtransferservices.IMTransferAgent\",\n    \"apple:com.apple.imtranscoding.IMTranscoderAgent\",\n    \"apple:com.apple.MessagesBlastDoorService\",\n    \"apple:com.apple.AddressBook\",\n    \"apple:com.apple.messages.AssistantExtension\",\n    \"apple:com.apple.IMAutomaticHistoryDeletionAgent\",\n    \"apple:com.apple.messagesescrowd\",\n    \"apple:com.apple.mdwrite\",\n    \"apple:com.apple.quicklook.ThumbnailsAgent\",\n    \"apple:com.apple.quicklook.thumbnail.ImageExtension\",\n    \"apple:com.apple.quicklook.QuickLookUIService\",\n    \"apple:com.apple.quicklook.thumbnail.OfficeExtension\",\n    \"apple:com.apple.mediaanalysisd\",\n    \"apple:com.apple.photolibraryd\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -63,7 +63,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service opens the file for Messages",
+          "name": "a WebKit service is denied for Messages",
           "event": {
             "path": "/Users/alice/Library/Messages/chat.db",
             "access": "READ",
@@ -79,7 +79,7 @@
             "teamID": "apple",
             "signingID": "com.apple.MobileSMS"
           },
-          "expect": "ALLOW"
+          "expect": "DENY"
         },
         {
           "name": "a WebKit service with no responsible process is denied",

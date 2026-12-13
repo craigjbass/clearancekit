@@ -18,7 +18,7 @@
         "path": "/Users/*/Library/LaunchAgents",
         "when": "access == WRITE"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.path in [\n            \"/bin/zsh\",\n            \"/bin/bash\",\n            \"/bin/sh\",\n            \"/bin/dash\"\n        ] ? ALLOW\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.path in [\n        \"/bin/zsh\",\n        \"/bin/bash\",\n        \"/bin/sh\",\n        \"/bin/dash\"\n    ] ? ALLOW\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.path in [\n    \"/bin/zsh\",\n    \"/bin/bash\",\n    \"/bin/sh\",\n    \"/bin/dash\"\n] ? ALLOW\n: process.signature in [\n    \"apple:com.apple.installer\",\n    \"apple:com.apple.SoftwareUpdateAgent\",\n    \"apple:com.apple.mdmclient\",\n    \"apple:com.apple.packagekit\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -123,7 +123,7 @@
         "path": "/Library/LaunchAgents",
         "when": "access == WRITE"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.path in [\n            \"/bin/zsh\",\n            \"/bin/bash\",\n            \"/bin/sh\",\n            \"/bin/dash\"\n        ] ? ALLOW\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.path in [\n        \"/bin/zsh\",\n        \"/bin/bash\",\n        \"/bin/sh\",\n        \"/bin/dash\"\n    ] ? ALLOW\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.path in [\n    \"/bin/zsh\",\n    \"/bin/bash\",\n    \"/bin/sh\",\n    \"/bin/dash\"\n] ? ALLOW\n: process.signature in [\n    \"apple:com.apple.installer\",\n    \"apple:com.apple.SoftwareUpdateAgent\",\n    \"apple:com.apple.mdmclient\",\n    \"apple:com.apple.packagekit\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -228,7 +228,7 @@
         "path": "/Library/LaunchDaemons",
         "when": "access == WRITE"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.path in [\n            \"/bin/zsh\",\n            \"/bin/bash\",\n            \"/bin/sh\",\n            \"/bin/dash\"\n        ] ? ALLOW\n        : responsible.signature in [\n            \"apple:com.apple.installer\",\n            \"apple:com.apple.SoftwareUpdateAgent\",\n            \"apple:com.apple.mdmclient\",\n            \"apple:com.apple.packagekit\"\n        ] ? ALLOW\n        : DENY)\n    : process.path in [\n        \"/bin/zsh\",\n        \"/bin/bash\",\n        \"/bin/sh\",\n        \"/bin/dash\"\n    ] ? ALLOW\n    : process.signature in [\n        \"apple:com.apple.installer\",\n        \"apple:com.apple.SoftwareUpdateAgent\",\n        \"apple:com.apple.mdmclient\",\n        \"apple:com.apple.packagekit\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.path in [\n    \"/bin/zsh\",\n    \"/bin/bash\",\n    \"/bin/sh\",\n    \"/bin/dash\"\n] ? ALLOW\n: process.signature in [\n    \"apple:com.apple.installer\",\n    \"apple:com.apple.SoftwareUpdateAgent\",\n    \"apple:com.apple.mdmclient\",\n    \"apple:com.apple.packagekit\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -333,7 +333,7 @@
         "path": "/System/Library/LaunchDaemons",
         "when": "access == WRITE"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.team_id in [\n            \"apple\"\n        ] ? ALLOW\n        : DENY)\n    : process.team_id in [\n        \"apple\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n] ? DENY\n: process.team_id in [\n    \"apple\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {

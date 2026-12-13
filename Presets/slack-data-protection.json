@@ -18,7 +18,7 @@
       "applies": {
         "path": "/Users/*/Library/Application Support/Slack"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"BQR82RBBHL:com.tinyspeck.slackmacgap\",\n            \"BQR82RBBHL:com.tinyspeck.slackmacgap.helper\",\n            \"BQR82RBBHL:chrome_crashpad_handler\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"BQR82RBBHL:com.tinyspeck.slackmacgap\",\n        \"BQR82RBBHL:com.tinyspeck.slackmacgap.helper\",\n        \"BQR82RBBHL:chrome_crashpad_handler\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"BQR82RBBHL:com.tinyspeck.slackmacgap\",\n    \"BQR82RBBHL:com.tinyspeck.slackmacgap.helper\",\n    \"BQR82RBBHL:chrome_crashpad_handler\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -108,7 +108,7 @@
       "applies": {
         "path": "/Users/*/Library/Caches/com.tinyspeck.slackmacgap"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"BQR82RBBHL:com.tinyspeck.slackmacgap\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"BQR82RBBHL:com.tinyspeck.slackmacgap\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"BQR82RBBHL:com.tinyspeck.slackmacgap\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {

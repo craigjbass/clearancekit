@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Application Support/Mullvad VPN"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"CKG9MXH72F:net.mullvad.vpn\",\n            \"CKG9MXH72F:net.mullvad.vpn.helper\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"CKG9MXH72F:net.mullvad.vpn\",\n        \"CKG9MXH72F:net.mullvad.vpn.helper\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"CKG9MXH72F:net.mullvad.vpn\",\n    \"CKG9MXH72F:net.mullvad.vpn.helper\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {

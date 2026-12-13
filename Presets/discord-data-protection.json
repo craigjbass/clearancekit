@@ -18,7 +18,7 @@
       "applies": {
         "path": "/Users/*/Library/Application Support/discord"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"53Q6R32WPB:com.hnc.Discord\",\n            \"53Q6R32WPB:com.hnc.Discord.helper\",\n            \"53Q6R32WPB:com.hnc.Discord.helper.Renderer\",\n            \"53Q6R32WPB:chrome_crashpad_handler\",\n            \"53Q6R32WPB:ShipIt\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"53Q6R32WPB:com.hnc.Discord\",\n        \"53Q6R32WPB:com.hnc.Discord.helper\",\n        \"53Q6R32WPB:com.hnc.Discord.helper.Renderer\",\n        \"53Q6R32WPB:chrome_crashpad_handler\",\n        \"53Q6R32WPB:ShipIt\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"53Q6R32WPB:com.hnc.Discord\",\n    \"53Q6R32WPB:com.hnc.Discord.helper\",\n    \"53Q6R32WPB:com.hnc.Discord.helper.Renderer\",\n    \"53Q6R32WPB:chrome_crashpad_handler\",\n    \"53Q6R32WPB:ShipIt\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -108,7 +108,7 @@
       "applies": {
         "path": "/Users/*/Library/Caches/com.hnc.Discord"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"53Q6R32WPB:com.hnc.Discord\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"53Q6R32WPB:com.hnc.Discord\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"53Q6R32WPB:com.hnc.Discord\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -198,7 +198,7 @@
       "applies": {
         "path": "/Users/*/Library/Caches/com.hnc.Discord.ShipIt"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"53Q6R32WPB:com.hnc.Discord\",\n            \"apple:com.apple.ditto\",\n            \"apple:com.apple.xpc.proxy\",\n            \"53Q6R32WPB:ShipIt\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"53Q6R32WPB:com.hnc.Discord\",\n        \"apple:com.apple.ditto\",\n        \"apple:com.apple.xpc.proxy\",\n        \"53Q6R32WPB:ShipIt\"\n    ] ? ALLOW\n    : DENY",
+      "evaluate": "process.signature in [\n    \"53Q6R32WPB:com.hnc.Discord\",\n    \"apple:com.apple.ditto\",\n    \"apple:com.apple.xpc.proxy\",\n    \"53Q6R32WPB:ShipIt\"\n] ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
