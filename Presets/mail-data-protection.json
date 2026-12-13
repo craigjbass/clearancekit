@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Mail"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.mail\",\n    \"apple:com.apple.email.maild\",\n    \"apple:com.apple.MailCacheDelete\",\n    \"apple:com.apple.MailServiceAgent\",\n    \"apple:com.apple.MailTrafficAgent\",\n    \"apple:com.apple.mail.XPCHelper\",\n    \"apple:com.apple.exchange.exchangesyncd\",\n    \"apple:com.apple.accountsd\",\n    \"apple:com.apple.IMCore\",\n    \"apple:com.apple.textunderstandingd\",\n    \"apple:com.apple.mds_stores\",\n    \"apple:com.apple.Spotlight\",\n    \"apple:com.apple.mail.SpotlightIndexExtension\",\n    \"apple:com.apple.suggestd\",\n    \"apple:com.apple.campo\"\n] ? ALLOW\n: DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.mail\",\n            \"apple:com.apple.email.maild\",\n            \"apple:com.apple.MailCacheDelete\",\n            \"apple:com.apple.MailServiceAgent\",\n            \"apple:com.apple.MailTrafficAgent\",\n            \"apple:com.apple.mail.XPCHelper\",\n            \"apple:com.apple.exchange.exchangesyncd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.IMCore\",\n            \"apple:com.apple.textunderstandingd\",\n            \"apple:com.apple.mds_stores\",\n            \"apple:com.apple.Spotlight\",\n            \"apple:com.apple.mail.SpotlightIndexExtension\",\n            \"apple:com.apple.suggestd\",\n            \"apple:com.apple.campo\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.mail\",\n        \"apple:com.apple.email.maild\",\n        \"apple:com.apple.MailCacheDelete\",\n        \"apple:com.apple.MailServiceAgent\",\n        \"apple:com.apple.MailTrafficAgent\",\n        \"apple:com.apple.mail.XPCHelper\",\n        \"apple:com.apple.exchange.exchangesyncd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.IMCore\",\n        \"apple:com.apple.textunderstandingd\",\n        \"apple:com.apple.mds_stores\",\n        \"apple:com.apple.Spotlight\",\n        \"apple:com.apple.mail.SpotlightIndexExtension\",\n        \"apple:com.apple.suggestd\",\n        \"apple:com.apple.campo\"\n    ] ? ALLOW\n    : DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -63,7 +63,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service is denied for Mail",
+          "name": "a WebKit service opens the file for Mail",
           "event": {
             "path": "/Users/alice/Library/Mail/V10/MailData/Envelope Index",
             "access": "READ",
@@ -79,7 +79,7 @@
             "teamID": "apple",
             "signingID": "com.apple.mail"
           },
-          "expect": "DENY"
+          "expect": "ALLOW"
         },
         {
           "name": "a WebKit service with no responsible process is denied",
@@ -126,7 +126,7 @@
       "applies": {
         "path": "/Users/*/Library/Containers/com.apple.mail"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.mail\",\n    \"apple:com.apple.email.maild\",\n    \"apple:com.apple.MailCacheDelete\",\n    \"apple:com.apple.MailServiceAgent\",\n    \"apple:com.apple.MailTrafficAgent\",\n    \"apple:com.apple.mail.XPCHelper\",\n    \"apple:com.apple.exchange.exchangesyncd\",\n    \"apple:com.apple.accountsd\",\n    \"apple:com.apple.IMCore\",\n    \"apple:com.apple.textunderstandingd\",\n    \"apple:com.apple.syncdefaultsd\",\n    \"apple:com.apple.quicklook.ThumbnailsAgent\",\n    \"apple:com.apple.quicklook.thumbnail.ImageExtension\"\n] ? ALLOW\n: DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.mail\",\n            \"apple:com.apple.email.maild\",\n            \"apple:com.apple.MailCacheDelete\",\n            \"apple:com.apple.MailServiceAgent\",\n            \"apple:com.apple.MailTrafficAgent\",\n            \"apple:com.apple.mail.XPCHelper\",\n            \"apple:com.apple.exchange.exchangesyncd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.IMCore\",\n            \"apple:com.apple.textunderstandingd\",\n            \"apple:com.apple.syncdefaultsd\",\n            \"apple:com.apple.quicklook.ThumbnailsAgent\",\n            \"apple:com.apple.quicklook.thumbnail.ImageExtension\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.mail\",\n        \"apple:com.apple.email.maild\",\n        \"apple:com.apple.MailCacheDelete\",\n        \"apple:com.apple.MailServiceAgent\",\n        \"apple:com.apple.MailTrafficAgent\",\n        \"apple:com.apple.mail.XPCHelper\",\n        \"apple:com.apple.exchange.exchangesyncd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.IMCore\",\n        \"apple:com.apple.textunderstandingd\",\n        \"apple:com.apple.syncdefaultsd\",\n        \"apple:com.apple.quicklook.ThumbnailsAgent\",\n        \"apple:com.apple.quicklook.thumbnail.ImageExtension\"\n    ] ? ALLOW\n    : DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -172,7 +172,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service is denied for Mail",
+          "name": "a WebKit service opens the file for Mail",
           "event": {
             "path": "/Users/alice/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/attachment.pdf",
             "access": "READ",
@@ -188,7 +188,7 @@
             "teamID": "apple",
             "signingID": "com.apple.mail"
           },
-          "expect": "DENY"
+          "expect": "ALLOW"
         },
         {
           "name": "a WebKit service with no responsible process is denied",
@@ -235,7 +235,7 @@
       "applies": {
         "path": "/Users/*/Library/Group Containers/group.com.apple.mail.shared"
       },
-      "evaluate": "process.signature in [\n    \"apple:com.apple.mail\",\n    \"apple:com.apple.email.maild\",\n    \"apple:com.apple.MailCacheDelete\",\n    \"apple:com.apple.MailServiceAgent\",\n    \"apple:com.apple.MailTrafficAgent\",\n    \"apple:com.apple.mail.XPCHelper\",\n    \"apple:com.apple.exchange.exchangesyncd\",\n    \"apple:com.apple.accountsd\",\n    \"apple:com.apple.IMCore\",\n    \"apple:com.apple.textunderstandingd\"\n] ? ALLOW\n: DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n]\n    ? (responsible == null\n        ? DENY\n        : responsible.signature in [\n            \"apple:com.apple.mail\",\n            \"apple:com.apple.email.maild\",\n            \"apple:com.apple.MailCacheDelete\",\n            \"apple:com.apple.MailServiceAgent\",\n            \"apple:com.apple.MailTrafficAgent\",\n            \"apple:com.apple.mail.XPCHelper\",\n            \"apple:com.apple.exchange.exchangesyncd\",\n            \"apple:com.apple.accountsd\",\n            \"apple:com.apple.IMCore\",\n            \"apple:com.apple.textunderstandingd\"\n        ] ? ALLOW\n        : DENY)\n    : process.signature in [\n        \"apple:com.apple.mail\",\n        \"apple:com.apple.email.maild\",\n        \"apple:com.apple.MailCacheDelete\",\n        \"apple:com.apple.MailServiceAgent\",\n        \"apple:com.apple.MailTrafficAgent\",\n        \"apple:com.apple.mail.XPCHelper\",\n        \"apple:com.apple.exchange.exchangesyncd\",\n        \"apple:com.apple.accountsd\",\n        \"apple:com.apple.IMCore\",\n        \"apple:com.apple.textunderstandingd\"\n    ] ? ALLOW\n    : DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
@@ -281,7 +281,7 @@
           "expect": "DENY"
         },
         {
-          "name": "a WebKit service is denied for Mail",
+          "name": "a WebKit service opens the file for Mail",
           "event": {
             "path": "/Users/alice/Library/Group Containers/group.com.apple.mail.shared/Library/Preferences/group.com.apple.mail.shared.plist",
             "access": "READ",
@@ -297,7 +297,7 @@
             "teamID": "apple",
             "signingID": "com.apple.mail"
           },
-          "expect": "DENY"
+          "expect": "ALLOW"
         },
         {
           "name": "a WebKit service with no responsible process is denied",

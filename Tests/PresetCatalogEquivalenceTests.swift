@@ -13,14 +13,6 @@ struct PresetCatalogEquivalenceTests {
     private static let previousFile = presetFolder.appendingPathComponent("previous/translated-v1.json")
     private static let catalogV1File = presetFolder.appendingPathComponent("previous/catalog-v1.json")
 
-    // Only the Safari preset keeps the branch that allows a WebKit service
-    // for a listed responsible process.
-    private static let safariRuleIDs: Set<UUID> = [
-        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000001")!,
-        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000002")!,
-        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000003")!,
-        UUID(uuidString: "B0267342-C6B1-4348-8412-C188DF765752")!,
-    ]
 
     private static let insideName = "item"
     private static let outsidePath = "/private/tmp/outside-every-preset/item"
@@ -346,7 +338,7 @@ struct PresetCatalogEquivalenceTests {
     }
 
     private static func webKitServiceScope(of ruleID: UUID) -> WebKitServiceScope {
-        safariRuleIDs.contains(ruleID) ? .allowedForListedResponsible : .denied
+        PresetWebKitBranchRules.ruleIDs.contains(ruleID) ? .allowedForListedResponsible : .denied
     }
 
     private static let webKitServiceFacts = Set(defaultResponsibleProcessChecks.map { "\($0.teamID):\($0.signingID)" })
@@ -411,7 +403,7 @@ struct PresetCatalogEquivalenceTests {
         return mismatches
     }
 
-    @Test("each preset rule decides as its translated-v1 rule, and only a Safari rule allows a WebKit service")
+    @Test("each preset rule decides as its translated-v1 rule, and only a Safari or Mail rule allows a WebKit service")
     func eachPresetRuleDecidesAsTranslated() async throws {
         let previousRules = try Self.loadPreviousRules()
         let pairs = try Self.loadCatalog().flatMap(\.rules).map { rule in
@@ -485,13 +477,13 @@ struct PresetCatalogEquivalenceTests {
         }
     }
 
-    @Test("each Safari rule keeps the responsible guard of its translated-v1 rule")
-    func eachSafariRuleKeepsResponsibleGuard() throws {
+    @Test("each Safari and Mail rule keeps the responsible guard of its translated-v1 rule")
+    func eachWebKitBranchRuleKeepsResponsibleGuard() throws {
         let previousRules = try Self.loadPreviousRules()
         let processes = defaultResponsibleProcessChecks.map(Self.webKitService) + [Self.stranger.facts]
-        let safariRules = try Self.loadCatalog().flatMap(\.rules).filter { Self.safariRuleIDs.contains($0.id) }
-        #expect(safariRules.count == 4)
-        for rule in safariRules {
+        let webKitBranchRules = try Self.loadCatalog().flatMap(\.rules).filter { PresetWebKitBranchRules.ruleIDs.contains($0.id) }
+        #expect(webKitBranchRules.count == 7)
+        for rule in webKitBranchRules {
             let previous = try #require(previousRules[rule.id])
             let presetRead = try Self.compile(rule).responsibleRead
             let previousRead = try Self.compile(previous).responsibleRead
@@ -509,10 +501,10 @@ struct PresetCatalogEquivalenceTests {
         }
     }
 
-    @Test("each rule that is not a Safari rule never reads responsible")
+    @Test("each rule that is not a Safari or Mail rule never reads responsible")
     func eachOtherRuleNeverReadsResponsible() throws {
-        let otherRules = try Self.loadCatalog().flatMap(\.rules).filter { !Self.safariRuleIDs.contains($0.id) }
-        #expect(otherRules.count == 44)
+        let otherRules = try Self.loadCatalog().flatMap(\.rules).filter { !PresetWebKitBranchRules.ruleIDs.contains($0.id) }
+        #expect(otherRules.count == 41)
         for rule in otherRules {
             let read = try Self.compile(rule).responsibleRead
             guard case .never = read else {
@@ -554,13 +546,13 @@ struct PresetCatalogEquivalenceTests {
         UUID(uuidString: "CBAA6EE3-009A-4969-B516-892162682F74")!,
     ]
 
-    @Test("each rule that is not a Safari rule evaluates the process branch of its catalog-v1 rule, token for token")
+    @Test("each rule that is not a Safari or Mail rule evaluates the process branch of its catalog-v1 rule, token for token")
     func eachOtherRuleKeepsTheCatalogV1ProcessBranch() throws {
         let catalogV1Rules = try Self.loadPreviousRules(in: Self.catalogV1File)
         let otherRules = try Self.loadCatalog().flatMap(\.rules).filter { rule in
-            !Self.safariRuleIDs.contains(rule.id) && !Self.ruleIDsWithExplicitWebKitDeny.contains(rule.id)
+            !PresetWebKitBranchRules.ruleIDs.contains(rule.id) && !Self.ruleIDsWithExplicitWebKitDeny.contains(rule.id)
         }
-        #expect(otherRules.count == 40)
+        #expect(otherRules.count == 37)
         for rule in otherRules {
             let catalogV1Rule = try #require(catalogV1Rules[rule.id])
             #expect(try Self.tokens(of: rule.evaluation) == Self.processBranchTokens(of: catalogV1Rule.evaluation), "rule \(rule.id)")

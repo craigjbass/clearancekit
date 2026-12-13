@@ -37,7 +37,7 @@ struct PresetTranslatedV1Tests {
         #expect(PresetCatalogValidator.validatePrevious([file]) == .valid(try Self.decodeFrozenRules()))
     }
 
-    @Test("catalog-v1 holds 48 rules with the IDs of the present catalog, and only the 4 Safari rules are unchanged")
+    @Test("catalog-v1 holds 48 rules with the IDs of the present catalog, and only the 7 Safari and Mail rules are unchanged")
     func catalogV1IsAFrozenVersionOfThePresentCatalog() throws {
         let decoded = try Self.decodeFrozenRules(in: Self.catalogV1File)
         let presentRules = builtInPresetCatalog.flatMap(\.rules)
@@ -46,12 +46,7 @@ struct PresetTranslatedV1Tests {
 
         #expect(decoded.count == 48)
         #expect(decoded.map(\.id) == presentRules.map(\.id))
-        #expect(unchangedIDs == [
-            UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000001")!,
-            UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000002")!,
-            UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000003")!,
-            UUID(uuidString: "B0267342-C6B1-4348-8412-C188DF765752")!,
-        ])
+        #expect(unchangedIDs == PresetWebKitBranchRules.ruleIDs)
     }
 
     @Test("the generated declaration holds the translated-v1 version, then the catalog-v1 version, of each rule")

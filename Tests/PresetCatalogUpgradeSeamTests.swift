@@ -15,13 +15,6 @@ struct PresetCatalogUpgradeSeamTests {
         }
     }
 
-    private static let safariRuleIDs: Set<UUID> = [
-        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000001")!,
-        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000002")!,
-        UUID(uuidString: "A1B2C3D4-0001-0001-0001-000000000003")!,
-        UUID(uuidString: "B0267342-C6B1-4348-8412-C188DF765752")!,
-    ]
-
     @Test("each catalog rule differs from its translated-v1 version")
     func catalogRulesDifferFromTranslatedV1Version() {
         #expect(Self.catalogRules.count == 48)
@@ -32,20 +25,20 @@ struct PresetCatalogUpgradeSeamTests {
         }
     }
 
-    @Test("each of the 44 rules that are not Safari rules differs from its catalog-v1 version")
+    @Test("each of the 41 rules that are not Safari or Mail rules differs from its catalog-v1 version")
     func otherRulesDifferFromCatalogV1Version() {
-        let otherRules = Self.catalogRules.filter { !Self.safariRuleIDs.contains($0.id) }
-        #expect(otherRules.count == 44)
+        let otherRules = Self.catalogRules.filter { !PresetWebKitBranchRules.ruleIDs.contains($0.id) }
+        #expect(otherRules.count == 41)
         for rule in otherRules {
             #expect(previousPresetRuleDefinitions[rule.id]?.last != rule, "\(rule.id)")
         }
     }
 
-    @Test("each of the 4 Safari rules equals its catalog-v1 version")
-    func safariRulesEqualCatalogV1Version() {
-        let safariRules = Self.catalogRules.filter { Self.safariRuleIDs.contains($0.id) }
-        #expect(safariRules.count == 4)
-        for rule in safariRules {
+    @Test("each of the 7 Safari and Mail rules equals its catalog-v1 version")
+    func webKitBranchRulesEqualCatalogV1Version() {
+        let webKitBranchRules = Self.catalogRules.filter { PresetWebKitBranchRules.ruleIDs.contains($0.id) }
+        #expect(webKitBranchRules.count == 7)
+        for rule in webKitBranchRules {
             #expect(previousPresetRuleDefinitions[rule.id]?.last == rule, "\(rule.id)")
         }
     }
