@@ -4,9 +4,9 @@ struct CELProcessFacts: Equatable, Sendable {
     let signingID: String
 }
 
-private enum CELReadCache<Value> {
+private enum CELAncestryCache {
     case notRead
-    case read(Value)
+    case read([CELProcessFacts])
 }
 
 private enum CELContextFailure {
@@ -21,9 +21,8 @@ final class CELEvaluationContext {
     private let responsible: () -> CELProcessFacts?
     private let processAncestors: () -> [CELProcessFacts]
     private let responsibleAncestors: () -> [CELProcessFacts]
-    private var responsibleCache = CELReadCache<CELProcessFacts?>.notRead
-    private var processAncestryCache = CELReadCache<[CELProcessFacts]>.notRead
-    private var responsibleAncestryCache = CELReadCache<[CELProcessFacts]>.notRead
+    private var processAncestryCache = CELAncestryCache.notRead
+    private var responsibleAncestryCache = CELAncestryCache.notRead
     private(set) var checkedProcess = CELCheckedProcess.itself
     private(set) var inputVolatility = CELInputVolatility.stableOnly
 
@@ -53,7 +52,7 @@ final class CELEvaluationContext {
     // checked, so a decision can name it in the audit log and in Touch ID.
     func loadResponsible() -> CELValue {
         inputVolatility = inputVolatility.combined(with: .readsVolatileInput)
-        guard let responsible = readResponsible() else {
+        guard let responsible = responsible() else {
             checkedProcess = .unknownResponsible
             return .null
         }
@@ -70,7 +69,7 @@ final class CELEvaluationContext {
         case .process:
             return .success(process)
         case .responsible:
-            guard let responsible = readResponsible() else {
+            guard let responsible = responsible() else {
                 return .failure(.evaluationFailed(CELContextFailure.responsibleIsNull))
             }
             return .success(responsible)
@@ -82,20 +81,11 @@ final class CELEvaluationContext {
         case .process:
             return .success(readProcessAncestry())
         case .responsible:
-            guard readResponsible() != nil else {
+            guard responsible() != nil else {
                 return .failure(.evaluationFailed(CELContextFailure.responsibleIsNull))
             }
             return .success(readResponsibleAncestry())
         }
-    }
-
-    private func readResponsible() -> CELProcessFacts? {
-        if case .read(let facts) = responsibleCache {
-            return facts
-        }
-        let facts = responsible()
-        responsibleCache = .read(facts)
-        return facts
     }
 
     private func readProcessAncestry() -> [CELProcessFacts] {

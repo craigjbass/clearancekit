@@ -63,39 +63,6 @@ public enum IdentifiedProcess: Equatable, Sendable {
     }
 }
 
-// The ancestors and the responsible process come from the process tree. Each
-// lookup runs only when a reader asks for the value, and at most one time.
-public struct PolicySubject: Sendable {
-    public let process: ProcessFacts
-    private let ancestors: MemoizedLookup<[AncestorInfo]>
-    private let responsibleProcess: MemoizedLookup<ResponsibleProcess>
-    private let responsibleAncestors: MemoizedLookup<[AncestorInfo]>
-
-    public init(
-        process: ProcessFacts,
-        ancestors: @escaping @Sendable () -> [AncestorInfo],
-        responsibleProcess: @escaping @Sendable () -> ResponsibleProcess,
-        responsibleAncestors: @escaping @Sendable () -> [AncestorInfo]
-    ) {
-        self.process = process
-        self.ancestors = MemoizedLookup(ancestors)
-        self.responsibleProcess = MemoizedLookup(responsibleProcess)
-        self.responsibleAncestors = MemoizedLookup(responsibleAncestors)
-    }
-
-    public func loadAncestors() -> [AncestorInfo] {
-        ancestors.value()
-    }
-
-    public func loadResponsibleProcess() -> ResponsibleProcess {
-        responsibleProcess.value()
-    }
-
-    public func loadResponsibleAncestors() -> [AncestorInfo] {
-        responsibleAncestors.value()
-    }
-}
-
 // MARK: - PolicyDecision
 
 public enum PolicyDecision {

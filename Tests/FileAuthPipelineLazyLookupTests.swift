@@ -31,7 +31,7 @@ struct FileAuthPipelineLazyLookupTests {
         var responsibleAncestors = 0
     }
 
-    private final class FakeCountingProcessTree: @unchecked Sendable, ProcessTreeProtocol {
+    private final class FakeCountingProcessTree: Sendable, ProcessTreeProtocol {
         private let recordsByIdentity: [ProcessIdentity: ProcessRecord]
         private let ancestorsByIdentity: [ProcessIdentity: [AncestorInfo]]
         private let countStorage = OSAllocatedUnfairLock(initialState: LookupCounts())
@@ -161,6 +161,7 @@ struct FileAuthPipelineLazyLookupTests {
     private func outcome(
         policy: EnforcedPolicy,
         processTree: FakeCountingProcessTree,
+        ancestorAllowlist: [AncestorAllowlistEntry] = [],
         event makeEvent: (@escaping @Sendable (Bool, Bool) -> Void) -> FileAuthEvent
     ) -> PipelineOutcome? {
         let postRespondCalled = DispatchSemaphore(value: 0)
@@ -169,7 +170,7 @@ struct FileAuthPipelineLazyLookupTests {
             processTree: processTree,
             policyProvider: { policy },
             allowlistProvider: { [] },
-            ancestorAllowlistProvider: { [] },
+            ancestorAllowlistProvider: { ancestorAllowlist },
             postRespond: { _, decision, _, _ in
                 capturedDecision.withLock { $0 = decision }
                 postRespondCalled.signal()
@@ -214,8 +215,27 @@ struct FileAuthPipelineLazyLookupTests {
 
         #expect(allowedRuleID(result?.decision) == readsAncestors.id)
         #expect(result?.metrics.slowPathProcessedCount == 1)
-        #expect(result?.counts.responsibleRecords == 0)
-        #expect(result?.counts.responsibleAncestors == 0)
+        #expect(result?.counts == LookupCounts(processAncestors: 2, responsibleRecords: 0, responsibleAncestors: 0))
+    }
+
+    // One lookup serves the ancestor allowlist and the rule. The event log
+    // reads the process ancestors one more time after the decision.
+    @Test("the ancestor allowlist and the rule evaluation share one process ancestry lookup")
+    func ancestorAllowlistAndRuleShareOneAncestryLookup() {
+        let readsAncestors = definition(evaluation: "process.ancestors.exists(ancestor, ancestor.path == \"/usr/bin/parent\") ? ALLOW : DENY")
+        let processTree = FakeCountingProcessTree(
+            responsibleRecord: strangerRecord(),
+            processAncestors: [AncestorInfo(path: Self.parentPath, teamID: "", signingID: "")]
+        )
+        let unmatchedAncestor = AncestorAllowlistEntry(id: UUID(), signingID: "com.example.unmatched", processPath: "", platformBinary: false, teamID: "UNMATCHED1")
+
+        let result = outcome(policy: policy([readsAncestors]), processTree: processTree, ancestorAllowlist: [unmatchedAncestor]) {
+            event(path: "\(Self.protectedPath)/file", respond: $0)
+        }
+
+        #expect(allowedRuleID(result?.decision) == readsAncestors.id)
+        #expect(result?.metrics.slowPathProcessedCount == 1)
+        #expect(result?.counts == LookupCounts(processAncestors: 2, responsibleRecords: 0, responsibleAncestors: 0))
     }
 
     // The event log reads the process ancestors one time after the decision.
