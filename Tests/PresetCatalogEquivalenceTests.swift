@@ -207,10 +207,22 @@ struct PresetCatalogEquivalenceTests {
         let firstProcess = listed.first { !$0.isAncestor && !$0.isWebKitService }
         let firstAncestor = listed.first { $0.isAncestor }
         let coreProcesses = distinct((firstProcess?.processes ?? []) + (firstAncestor?.processes ?? []) + [stranger])
+        let listedAncestors = listed.filter(\.isAncestor).compactMap { $0.processes.first?.ancestors }
         return ScenarioMatrix(
-            all: scenarios(of: candidates, services: defaultResponsibleProcessChecks),
+            all: scenarios(of: candidates, services: defaultResponsibleProcessChecks)
+                + webKitServiceScenarios(withAncestors: listedAncestors),
             core: scenarios(of: coreProcesses, services: Array(defaultResponsibleProcessChecks.prefix(1)))
         )
+    }
+
+    // A WebKit service whose ancestors hold a listed ancestor, so a rule that
+    // allows by ancestry shows if it allows the WebKit service.
+    private static func webKitServiceScenarios(withAncestors ancestorLists: [[CELProcessFacts]]) -> [Scenario] {
+        defaultResponsibleProcessChecks.flatMap { signature in
+            ancestorLists.map { ancestors in
+                Scenario(process: ScenarioProcess(facts: webKitService(signature), ancestors: ancestors), responsible: nil)
+            }
+        }
     }
 
     private static func scenarios(of processes: [ScenarioProcess], services: [ProcessSignature]) -> [Scenario] {
@@ -532,10 +544,14 @@ struct PresetCatalogEquivalenceTests {
         return []
     }
 
-    // The /System/Library/LaunchDaemons rule allows every Apple process, so it
-    // denies the Apple-signed WebKit services before its process branch.
+    // These rules allow every Apple process or allow by ancestry, which a
+    // WebKit service can match, so each rule denies the WebKit services
+    // before its process branch.
     private static let ruleIDsWithExplicitWebKitDeny: Set<UUID> = [
         UUID(uuidString: "8C044D2E-CE3B-473D-9D75-DEE2A6B24B21")!,
+        UUID(uuidString: "2E8546E3-C08A-4877-986D-3E676A4B96F3")!,
+        UUID(uuidString: "DF5BFEFE-4CE8-4FFF-BD16-000F3EEA1618")!,
+        UUID(uuidString: "CBAA6EE3-009A-4969-B516-892162682F74")!,
     ]
 
     @Test("each rule that is not a Safari rule evaluates the process branch of its catalog-v1 rule, token for token")
@@ -544,10 +560,21 @@ struct PresetCatalogEquivalenceTests {
         let otherRules = try Self.loadCatalog().flatMap(\.rules).filter { rule in
             !Self.safariRuleIDs.contains(rule.id) && !Self.ruleIDsWithExplicitWebKitDeny.contains(rule.id)
         }
-        #expect(otherRules.count == 43)
+        #expect(otherRules.count == 40)
         for rule in otherRules {
             let catalogV1Rule = try #require(catalogV1Rules[rule.id])
             #expect(try Self.tokens(of: rule.evaluation) == Self.processBranchTokens(of: catalogV1Rule.evaluation), "rule \(rule.id)")
+        }
+    }
+
+    @Test("each rule with an explicit WebKit deny evaluates the process branch of its catalog-v1 rule after the deny, token for token")
+    func eachExplicitDenyRuleKeepsTheCatalogV1ProcessBranch() throws {
+        let catalogV1Rules = try Self.loadPreviousRules(in: Self.catalogV1File)
+        let explicitDenyRules = try Self.loadCatalog().flatMap(\.rules).filter { Self.ruleIDsWithExplicitWebKitDeny.contains($0.id) }
+        #expect(explicitDenyRules.count == 4)
+        for rule in explicitDenyRules {
+            let catalogV1Rule = try #require(catalogV1Rules[rule.id])
+            #expect(try Self.processBranchTokens(of: rule.evaluation) == Self.processBranchTokens(of: catalogV1Rule.evaluation), "rule \(rule.id)")
         }
     }
 }

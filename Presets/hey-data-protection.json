@@ -17,7 +17,7 @@
       "applies": {
         "path": "/Users/*/Library/Application Support/HEY"
       },
-      "evaluate": "process.signature in [\n    \"473F8PJA84:com.hey.app.desktop\",\n    \"473F8PJA84:com.hey.app.desktop.helper\",\n    \"473F8PJA84:chrome_crashpad_handler\"\n] ? ALLOW\n: process.ancestors.exists(ancestor, ancestor.signature in [\n    \"473F8PJA84:com.hey.app.desktop\"\n]) ? ALLOW\n: DENY",
+      "evaluate": "process.signature in [\n    \"apple:com.apple.WebKit.Networking\",\n    \"apple:com.apple.WebKit.WebContent\",\n    \"apple:com.apple.WebKit.GPU\",\n    \"apple:com.apple.WebKit.WebContent.CaptivePortal\",\n    \"apple:com.apple.WebKit.WebContent.Development\",\n    \"apple:com.apple.WebKit.WebContent.EnhancedSecurity\"\n] ? DENY\n: process.signature in [\n    \"473F8PJA84:com.hey.app.desktop\",\n    \"473F8PJA84:com.hey.app.desktop.helper\",\n    \"473F8PJA84:chrome_crashpad_handler\"\n] ? ALLOW\n: process.ancestors.exists(ancestor, ancestor.signature in [\n    \"473F8PJA84:com.hey.app.desktop\"\n]) ? ALLOW\n: DENY",
       "authorizationSessionSeconds": 300,
       "tests": [
         {
